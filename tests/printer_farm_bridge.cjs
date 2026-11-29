@@ -59,3 +59,15 @@ vm.runInContext(source.replace('startFarm().catch(()=>report(\'unavailable\'));'
  assert.equal(messages.at(-1).message.status,'unavailable');
  console.log('Druckerfarm bridge: PASS');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+// Regression: compact native printer cards display actual, estimated and missing power distinctly.
+const nativeSource=fs.readFileSync(path.join(__dirname,'../print_pulse_druckplaner/web/app.js'),'utf8');
+const powerStart=nativeSource.indexOf('function renderConnectPower('),powerEnd=nativeSource.indexOf('function renderConnectCard(',powerStart);
+assert.ok(powerStart>=0&&powerEnd>powerStart);
+const renderPower=vm.runInNewContext(nativeSource.slice(powerStart,powerEnd)+';renderConnectPower',{esc:String});
+assert.match(renderPower({watts:69,amps:.314,amps_source:'shelly'}),/69 W/);
+assert.match(renderPower({watts:69,amps:.314,amps_source:'shelly'}),/0,314 A/);
+assert.match(renderPower({watts:0,amps:0,amps_source:'shelly'}),/neutral/);
+assert.match(renderPower(null),/– W/);
+assert.match(renderPower(null),/– A/);
+assert.match(renderPower({watts:69,amps:.3,amps_source:'calculated'}),/≈ 0,3 A/);

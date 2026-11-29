@@ -2667,6 +2667,18 @@ function printerLine(label,value){
 }
 function printerTemp(t){return Number.isFinite(t)?t.toLocaleString('de-DE',{maximumFractionDigits:1})+' °C':'–';}
 const connectImages={'P1S Old':'p1s-old.png','P1S New':'p1s-new.png','H2D':'h2d.png','H2D No2':'h2d.png','Snapmaker U1':'u1.png','X2D':'x2d.png','A1':'a1.png'};
+function renderConnectPower(reading){
+ const valid=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
+ const chip=(value,unit,icon,estimated=false)=>{
+  const available=valid(value);
+  const tone=!available||value===0?'neutral':estimated?'estimate':'live';
+  const display=available?(estimated?'≈ ':'')+value.toLocaleString('de-DE',{maximumFractionDigits:unit==='W'?1:3})+' '+unit:'– '+unit;
+  const hint=!available?'Kein aktueller Messwert':estimated?'Berechneter Ersatzwert aus Watt / 230 V':'Direkt vom Shelly gemessen';
+  return '<span class="pp-connect-power-chip '+tone+'" title="'+esc(hint)+'"><span aria-hidden="true">'+icon+'</span>'+esc(display)+'</span>';
+ };
+ return '<span class="pp-connect-power">'+chip(reading?.watts,'W','ϟ')+
+  chip(reading?.amps,'A','⌁',reading?.amps_source==='calculated')+'</span>';
+}
 function renderConnectCard(p){
  const state=printerStateLabels[p.state]||'Status unklar';
  const active=['printing','paused','preparing'].includes(p.state);
@@ -2683,7 +2695,7 @@ function renderConnectCard(p){
  (bed?'<small>'+esc(bed)+'</small>':'')+'<span class="pp-connect-state">'+esc(state)+'</span>'+
  (active?'<span class="pp-connect-meta"><span>'+esc(progress===null?'–':progress+'%')+'</span><span>'+esc(layer)+'</span><span>'+esc(printerRemaining(p.remaining_seconds))+'</span></span>'+
  (progress!==null?'<span class="pp-connect-track" role="progressbar" aria-label="Druckfortschritt" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+progress+'%"></span></span>':'')+
- (p.filename?'<span class="pp-connect-file" title="'+esc(p.filename)+'">'+esc(p.filename)+'</span>':''):'')+'</span></button>';
+ (p.filename?'<span class="pp-connect-file" title="'+esc(p.filename)+'">'+esc(p.filename)+'</span>':''):'')+'</span>'+renderConnectPower(p.power)+'</button>';
 }
 function renderPrinterMonitor(){
  const rows=printerRows();
@@ -2739,7 +2751,7 @@ async function loadPrinters(force=false){
  if(printerLoading||document.hidden)return;
  printerLoading=true;
  try{printerLive=await api('printers'+(force?'?refresh=1':''));renderPrinterMonitor();}
- catch(err){printerLive={connected:false,error:err.message,printers:printerRows().map(p=>({...p,state:p.configured?'offline':'setup',progress:null,remaining_seconds:null}))};renderPrinterMonitor();}
+ catch(err){printerLive={connected:false,error:err.message,printers:printerRows().map(p=>({...p,state:p.configured?'offline':'setup',progress:null,remaining_seconds:null,power:null}))};renderPrinterMonitor();}
  finally{printerLoading=false;}
  if(typeof renderPriorityUI==='function'&&model)renderPriorityUI();
 }

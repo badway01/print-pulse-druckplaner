@@ -41,6 +41,37 @@ class PrinterMonitorTests(unittest.TestCase):
         self.assertTrue(all(p['state']=='setup' and p['progress'] is None for p in data['printers']))
         self.assertEqual([p['id'] for p in data['printers']],list(app.MONITOR_PRINTERS))
 
+    def test_printer_power_uses_exact_active_registry(self):
+        import json
+        registry = [
+            {"name":"H2D","kind":"printer","enabled":True,"power_entity":"sensor.old_power","current_entity":"sensor.old_current"},
+            {"name":"H2D No2","kind":"printer","enabled":True,"power_entity":"sensor.new_power","current_entity":"sensor.new_current"},
+            {"name":"A1","kind":"printer","enabled":False,"power_entity":"sensor.a1_power"}
+        ]
+        with app.connect() as db:
+            app.put_cfg(db,app.tablet_monitor.REGISTRY_KEY,json.dumps({"items":registry}))
+        states={}
+        for name,value,unit,kind in [
+            ("sensor.old_power",0,"W","power"),("sensor.old_current",0,"A","current"),
+            ("sensor.new_power",69,"W","power"),("sensor.new_current",.314,"A","current"),
+            ("sensor.a1_power",42,"W","power")]:
+            states[name]=entity(name,value,unit)
+            states[name]["attributes"]["device_class"]=kind
+        with patch.object(app,"homeassistant_states",return_value=states):
+            data=app.printer_dashboard()
+        rows={p["id"]:p for p in data["printers"]}
+        self.assertEqual(rows["H2D"]["power"]["watts"],0)
+        self.assertEqual(rows["H2D No2"]["power"],{"watts":69,"amps":.314,"amps_source":"shelly"})
+        self.assertIsNone(rows["A1"]["power"])
+        del states["sensor.new_current"]
+        with patch.object(app,"homeassistant_states",return_value=states):
+            data=app.printer_dashboard()
+        rows={p["id"]:p for p in data["printers"]}
+        self.assertEqual(rows["H2D No2"]["power"]["amps_source"],"calculated")
+        with patch.object(app,"homeassistant_states",side_effect=RuntimeError("Offline")):
+            data=app.printer_dashboard()
+        self.assertTrue(all(p["power"] is None for p in data["printers"]))
+
     def test_two_h2d_devices_discovered_separately(self):
         states={x['entity_id']:x for x in (
             entity('sensor.keller_h2d_druckstatus','running'),

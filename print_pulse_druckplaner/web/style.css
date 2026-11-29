@@ -3810,3 +3810,15 @@ html[data-theme="dark"] .pp-connect-card.paused .pp-connect-state,html[data-them
 .tm-unplanned{padding-left:17px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}.tm-unplanned li{margin:4px 0}
 @media(max-width:1100px){.tm-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.tm-layout>aside{grid-column:1/-1;grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.tm-layout{grid-template-columns:1fr}.tm-layout>aside{grid-template-columns:1fr}.tm-header h2{font-size:22px}}
+
+/* Printer farm: read-only live power chips, equal-width bottom row. */
+.pp-connect-card{display:grid;grid-template-columns:64px minmax(0,1fr);grid-template-rows:1fr auto;align-items:center;column-gap:8px;row-gap:7px;min-height:132px}
+.pp-connect-power{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:100%;align-self:end}
+.pp-connect-power-chip{display:flex;align-items:center;justify-content:center;gap:4px;padding:4px 3px;border-radius:6px;min-width:0;font:650 11px/1.2 system-ui,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pp-connect-power-chip>span{font-size:13px;line-height:1}
+.pp-connect-power-chip.live{background:#e5f3e8;color:#226540}
+.pp-connect-power-chip.neutral{background:#eff1ef;color:#68736b}
+.pp-connect-power-chip.estimate{background:#faf0d9;color:#85601e}
+html[data-theme="dark"] .pp-connect-power-chip.live{background:#234735;color:#a8e7ba}
+html[data-theme="dark"] .pp-connect-power-chip.neutral{background:#303a34;color:#b1beb4}
+html[data-theme="dark"] .pp-connect-power-chip.estimate{background:#493b20;color:#f0d496}

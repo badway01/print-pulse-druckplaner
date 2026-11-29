@@ -1,3 +1,7 @@
+## 0.14.22 – Live-Stromwerte in Druckerkarten
+
+- Unter jeder kompakten Druckerkarte Watt und Ampere aus derselben aktiven Shelly-Zuordnung wie in der Stromüberwachung. Dezente grüne Chips bei Messwerten über null, grau bei null/fehlenden Werten, gelb und ≈ bei errechneten Ampere-Ersatzwerten. Auch bei Drucker-Offline werden vorhandene Shelly-Messwerte gezeigt. Keine zusätzlichen HA-Abfragen, keine Schaltaktionen, keine Änderungen an Warnschwellen oder Geräteauswahl.
+
 ## 0.14.21 – Wartungsstatus und Farm-Geräte
 
 - Wartung manuell in der Gerätekonfiguration umschaltbar, violetter Status in der Stromübersicht. Verfügbare Messwerte und Schutzmeldungen bleiben aktiv. Einmalige lokale Anpassung der vorhandenen Farm mit H2D No2: A1 nicht mehr aktiv überwachen, alten H2D auf Wartung setzen. Historie und Sensorzuordnungen bleiben erhalten; keine Steckdose wird geschaltet.

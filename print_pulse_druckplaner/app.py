@@ -79,7 +79,7 @@ except ImportError:
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.21'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.22'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -2937,6 +2937,16 @@ H2D_NO2_DIAGNOSTICS={
 }
 
 
+def printer_power_readings(states):
+    """Reuse the active tablet registry and exact Shelly mapping, read only."""
+    with connect() as db:
+        settings = power_monitor.config(db, cfg)
+    snapshot = tablet_monitor.enrich_currents(power_monitor.snapshot(states, settings), states)
+    return {d["name"]: {"watts": d.get("watts"), "amps": d.get("amps"),
+                        "amps_source": d.get("amps_source")}
+            for d in snapshot["devices"] if d.get("kind") == "printer"}
+
+
 def printer_dashboard(force=False):
     bindings=saved_printer_bindings()
     try:
@@ -2951,6 +2961,12 @@ def printer_dashboard(force=False):
         bindings,confirmed=apply_confirmed_printer_bindings(bindings,states)
         bindings,detected=automatic_printer_bindings(bindings,candidates)
         assigned=confirmed+detected
+    readings={}
+    if connected:
+        try:
+            readings=printer_power_readings(states)
+        except (sqlite3.Error, ValueError, TypeError):
+            log.warning('Strommesswerte für Druckerkarten derzeit nicht verfügbar.')
     rows=[]
     for printer in MONITOR_PRINTERS:
         selected=bindings.get(printer,{})
@@ -2983,7 +2999,8 @@ def printer_dashboard(force=False):
                      'configured':configured,'state':status,'raw_status':sensor_text(sensor_value(states,selected,'status')) if connected else None,
                      'progress':progress,'remaining_seconds':remaining,'filename':file,'stage':sensor_text(sensor_value(states,selected,'stage')) if status not in ('offline','setup') else None,
                      'active_tray':sensor_text(sensor_value(states,selected,'active_tray')) if status not in ('offline','setup') else None,
-                     'temps':extras,'layers':layers,'ams':slots})
+                     'temps':extras,'layers':layers,'ams':slots,
+                     'power':readings.get(printer)})
     return {'connected':connected,'error':error,'printers':rows,'bindings':bindings,
             'candidates':candidates,'auto_assigned':assigned,
             'updated':int(time.time()) if connected else None}
