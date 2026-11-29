@@ -41,6 +41,13 @@ class PeakResetTest(unittest.TestCase):
             ]
         }
 
+    def test_partial_zero_is_not_total_zero(self):
+        power=module("power_monitor")
+        state={"state":"0","attributes":{"unit_of_measurement":"W","device_class":"power"}}
+        settings={"bindings":{"A":"sensor.a","B":"sensor.b"},"registry":[{"name":"A","kind":"other"},{"name":"B","kind":"other"}],"warning_w":2500,"critical_w":3200,"ntfy_topic":""}
+        self.assertIsNone(power.snapshot({"sensor.a":state},settings)["watts"])
+        self.assertEqual(power.snapshot({"sensor.a":state,"sensor.b":state},settings)["watts"],0)
+
     def test_connection_outage(self):
         self.assertIsNone(monitor.observe_connection(self.db,False,1000))
         self.assertIsNone(monitor.observe_connection(self.db,False,1119))

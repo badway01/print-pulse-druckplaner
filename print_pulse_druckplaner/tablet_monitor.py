@@ -896,7 +896,8 @@ def record_sample(db, snapshot, now=None):
                  and isinstance(x.get("amps"),(int,float))
                  and not isinstance(x["amps"],bool)
                  and math.isfinite(x["amps"]) and x["amps"]>=0]
-    observed=round(sum(real_values),3) if real_values and (sum(real_values)>0 or fully_measured) else None
+    # A directly observed zero is a valid partial peak with explicit coverage.
+    observed=round(sum(real_values),3) if real_values else None
     if observed is not None:
         db.execute("""INSERT INTO pp_power_total_amps_peak
             (id,max_amps,at,measured,expected) VALUES (1,?,?,?,?)

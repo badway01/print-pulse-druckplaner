@@ -26,6 +26,51 @@ class PrinterMonitorTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_h2d_no1_migration_and_new_meter(self):
+        import json
+        old_power="sensor.old_meter_power"
+        old_binding={"status":"sensor.h2d_print_status"}
+        with app.connect() as db:
+            app.put_cfg(db,"printer_monitor_bindings",json.dumps({"H2D":old_binding}))
+            app.put_cfg(db,app.tablet_monitor.REGISTRY_KEY,json.dumps({"items":[
+                {"id":"h2d-old","name":"H2D","kind":"printer","enabled":True,"power_entity":old_power},
+                {"id":"h2d-no2","name":"H2D No2","kind":"printer","enabled":True,"power_entity":"sensor.no2_power"}]}))
+            app.put_cfg(db,app.power_monitor.CONF_KEY,json.dumps({"bindings":{"H2D":old_power,"H2D No2":"sensor.no2_power"}}))
+            db.execute("INSERT INTO pp_farm_energy_config VALUES('H2D','sensor.old_energy')")
+            db.execute("INSERT INTO pp_farm_energy_daily VALUES('H2D','2026-11-28',2.5,2)")
+            db.execute("INSERT INTO pp_farm_events(printer,happened,result) VALUES('H2D',1000,'finished')")
+        app.migrate_h2d_no1()
+        app.migrate_h2d_no1()
+        self.assertEqual(app.saved_printer_bindings()["H2D No1"]["status"],old_binding["status"])
+        prefix="sensor.shellyplugsg3_abcdefabcdef_"
+        power="sensor.keller_h2d_no1_leistung"
+        switch="switch.keller_h2d_no1"
+        current=prefix+"stromstarke"
+        energy=prefix+"energieverbrauch"
+        def state(value,cls,unit,label):
+            return {"state":str(value),"attributes":{"device_class":cls,"unit_of_measurement":unit,"friendly_name":label}}
+        states={power:state(13.7,"power","W","H2D No1 Leistung"),
+                switch:{"state":"on"},
+                current:state(.246,"current","A","H2D No1 Stromstärke"),
+                energy:state(.004,"energy","kWh","H2D No1 Energieverbrauch"),
+                prefix+"temperatur":state(39,"temperature","°C","H2D No1 Temperatur")}
+        app.provision_h2d_no1(states)
+        with app.connect() as db:
+            settings=app.power_monitor.config(db,app.cfg)
+            target=next(x for x in settings["registry"] if x["name"]=="H2D No1")
+            self.assertEqual(target["id"],"h2d-old")
+            self.assertEqual(target["power_entity"],power)
+            self.assertEqual(target["current_entity"],current)
+            self.assertEqual(target["switch_entity"],switch)
+            self.assertEqual(db.execute("SELECT kwh FROM pp_farm_energy_daily WHERE printer='H2D No1'").fetchone()[0],2.5)
+            self.assertEqual(db.execute("SELECT entity FROM pp_farm_energy_config WHERE printer='H2D No1'").fetchone()[0],energy)
+            snapshot=app.tablet_monitor.enrich_currents(app.power_monitor.snapshot(states,settings),states)
+            reading=next(x for x in snapshot["devices"] if x["name"]=="H2D No1")
+            self.assertEqual(reading["watts"],13.7)
+            self.assertEqual(reading["amps"],.246)
+            self.assertEqual(app.tablet_monitor.shelly_temperature(reading,states),39)
+            self.assertEqual(reading["history_key"],power)
+
     def test_s6_start_restores_supervisor_access_token(self):
         """Regression: bare CMD hides the Supervisor token in S6."""
         root=Path(__file__).resolve().parents[1]/'print_pulse_druckplaner'

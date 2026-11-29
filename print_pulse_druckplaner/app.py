@@ -79,7 +79,7 @@ except ImportError:
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.25'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.26'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -379,7 +379,7 @@ def init_db():
         if expected.issubset(old_columns):
             db.execute("""INSERT OR IGNORE INTO pp_master_filament_profiles
                 (listing_id,variant_id,printer,sources_json,updated)
-                SELECT listing_id,variant_id,printer,sources_json,updated
+                SELECT listing_id,variant_id,CASE WHEN printer='H2D' AND EXISTS(SELECT 1 FROM config WHERE k='h2d_no1_name_01425' AND value='1') THEN 'H2D No1' ELSE printer END,sources_json,updated
                 FROM print_profiles""")
         elif old_columns:
             log.info('Alte print_profiles-Tabelle hat anderes Schema; bleibt unverändert erhalten.')

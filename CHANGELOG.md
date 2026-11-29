@@ -1,3 +1,7 @@
+## 0.14.26 – Peak-Kompatibilität und Migrationsprüfung
+
+- Direkt gemessene Teilpeaks von 0 A bleiben mit Messabdeckung gültig; fehlende Gesamtlast wird nicht als Null dargestellt. Regressionstest zur H2D-No1-Migration und neuen Shelly-Zuordnung.
+
 ## 0.14.25 – H2D No1 und stabile Live-Anzeige
 
 - H2D No1: logische Druckerbezeichnung vereinheitlicht, bestehende Druckerbindungen, 3MF-Datei-IDs, Dateipfade und Produktionshistorie bleiben erhalten. Eindeutige neue Shelly-Zuordnung nach HA-Entitäten; alter Messpunkt bleibt historisch separat.
