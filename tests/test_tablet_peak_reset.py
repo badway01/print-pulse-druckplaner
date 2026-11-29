@@ -41,6 +41,29 @@ class PeakResetTest(unittest.TestCase):
             ]
         }
 
+    def test_consumption_overview_reused_socket_and_missing_values(self):
+        from datetime import datetime
+        now=int(datetime(2026,11,29,12,0,tzinfo=history.TZ).timestamp())
+        sample={"devices":[{"name":"A1","entity":self.a,"kind":"printer","watts":240,"amps":1,"amps_source":"shelly"}]}
+        history.record_sample(self.db,sample,now=now-7200)
+        sample["devices"][0].update(name="H2D",watts=120,amps=.5)
+        history.record_sample(self.db,sample,now=now-3600)
+        sample["devices"][0].update(watts=0,amps=0)
+        history.record_sample(self.db,sample,now=now-1800)
+        devices=sample["devices"]+[{"name":"X2D","entity":self.b,"kind":"printer"}]
+        data=history.overview_statistics(self.db,devices,[{"from":"2026-01-01","rate":.4}],now)
+        self.assertEqual(data["devices"]["H2D"]["avg_amps"],.25)
+        self.assertEqual(data["devices"]["H2D"]["today_kwh"],.0005)
+        self.assertIsNone(data["devices"]["X2D"]["today_kwh"])
+        for period in ("today","week","month"):
+            result=data["periods"][period]
+            self.assertAlmostEqual(result["kwh"],.0005)
+            self.assertAlmostEqual(result["cost"],.0002)
+            self.assertEqual((result["measured"],result["expected"]),(1,2))
+        states={"sensor.shellyplugsg3_abcdefabcdef_temperature":{"state":"42","attributes":{"device_class":"temperature","unit_of_measurement":"°C"}}}
+        self.assertEqual(monitor.shelly_temperature({"entity":"sensor.shellyplugsg3_abcdefabcdef_power"},states),42)
+        self.assertIsNone(monitor.shelly_temperature({"entity":"sensor.other"},states))
+
     def test_reset_preserves_history_and_watt_peak(self):
         first = self.snapshot(500., 250., 3.250, 1.600)
         monitor.record_sample(self.db, first, now=self.now)

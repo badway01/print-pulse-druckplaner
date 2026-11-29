@@ -79,7 +79,7 @@ except ImportError:
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.22'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.23'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -3415,7 +3415,17 @@ class Handler(BaseHTTPRequestHandler):
                     result['print_energy_summary']=farm_stats.print_energy_summary(db)
                     result['energy_tariffs']=farm_stats.job_tariffs(db,cfg)
                     result['active_energy_tariff']=farm_stats.rate_at(result['energy_tariffs'],int(time.time()))
+                    overview=tablet_history.overview_statistics(db,result['devices'],result['energy_tariffs'])
+                    result['consumption_statistics']=overview['periods']
+                    tablet_printer_detail.ensure(db)
                     for entry in result['devices']:
+                        entry.update(overview['devices'].get(entry['name'],{}))
+                        key=entry.get('history_key') or entry.get('entity')
+                        peak=peaks.get(key,{})
+                        for metric,at in (('watts',peak.get('watts_at')),('amps',peak.get('at'))):
+                            entry['max_'+metric+'_context']=tablet_printer_detail.peak_context(db,key,metric,at) if key and at else None
+                        entry['max_watts_at']=peak.get('watts_at')
+                        entry['shelly_temperature']=tablet_monitor.shelly_temperature(entry,states)
                         if entry.get('kind')=='printer' and entry.get('history_key'):
                             entry['last_print_energy']=farm_stats.last_print_energy(db,entry['history_key'])
                 records=tablet_monitor.devices(states,settings)

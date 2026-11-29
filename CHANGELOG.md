@@ -1,3 +1,7 @@
+## 0.14.23 – Verbrauchsstatistik und Geräteübersicht
+
+- Geräteübersicht: statt letztem Druckpreis und kumuliertem Energiezähler jetzt Ø A (24 h) und geschätzte kWh heute. Peak-Tooltips mit Zeit und verfügbarer Druckphase. Gesamtzähler und optionaler Shelly-Temperaturwert in Gerätedetails. Aufklappbare Drucker-Verbrauchsstatistik heute/Woche/Monat mit tarifbasierten geschätzten Kosten, Messzeit und Balken je Drucker. Keine Hochrechnung von Messlücken. Bestehende Historie, Warnungen und Druckkostenaufzeichnung bleiben erhalten.
+
 ## 0.14.22 – Live-Stromwerte in Druckerkarten
 
 - Unter jeder kompakten Druckerkarte Watt und Ampere aus derselben aktiven Shelly-Zuordnung wie in der Stromüberwachung. Dezente grüne Chips bei Messwerten über null, grau bei null/fehlenden Werten, gelb und ≈ bei errechneten Ampere-Ersatzwerten. Auch bei Drucker-Offline werden vorhandene Shelly-Messwerte gezeigt. Keine zusätzlichen HA-Abfragen, keine Schaltaktionen, keine Änderungen an Warnschwellen oder Geräteauswahl.

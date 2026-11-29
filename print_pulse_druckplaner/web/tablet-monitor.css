@@ -716,3 +716,18 @@ body[data-theme=dark] [data-card-level=critical]{--card-accent:#ff9b9e!important
 .devices-table .pill.maintenance,.pd-state-maintenance{background:#e5ddf3;color:#67498d}
 body[data-theme=dark] .devices-table tbody tr.state-maintenance td{background:#30283f}
 body[data-theme=dark] .devices-table .pill.maintenance,body[data-theme=dark] .pd-state-maintenance{background:#514064;color:#e8d9ff}
+
+/* Consumption history is collapsed by default; keep the live dashboard compact. */
+.consumption-panel{margin-top:8px}
+.consumption-body{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:12px;margin-top:6px}
+.consumption-controls{width:max-content;margin-bottom:10px}
+.consumption-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.consumption-kpis>div{border:1px solid var(--border);background:var(--soft);border-radius:8px;padding:10px}
+.consumption-kpis small,.consumption-kpis strong{display:block}
+.consumption-kpis small{font-size:11px;color:var(--muted)}
+.consumption-kpis strong{font-size:23px;margin-top:3px}
+.consumption-row{padding:7px 0;border-bottom:1px solid var(--border)}
+.consumption-row>div:first-child{display:flex;justify-content:space-between;gap:7px;flex-wrap:wrap;font-size:12px}
+.consumption-track{height:7px;background:var(--soft);border-radius:10px;margin:5px 0;overflow:hidden}
+.consumption-track i{height:100%;display:block;background:var(--green);border-radius:10px}
+.consumption-row small{color:var(--muted);font-size:10px}

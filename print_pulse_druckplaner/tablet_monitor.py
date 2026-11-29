@@ -362,6 +362,29 @@ def resolve_switch_state(device, states):
     return state if state in ("on", "off") else None
 
 
+def shelly_temperature(device, states):
+    """Only unambiguous internal temperature from the exact mapped Shelly."""
+    match = next((m for field in ("configured_current_entity","current_entity","entity","switch_entity")
+                  if (m := SHELLY_ID.search(device.get(field) or ""))),None)
+    if not match:
+        return None
+    prefix="sensor.shellyplugsg3_"+match.group(1)+"_"
+    candidates=[]
+    for key,item in states.items():
+        if not key.startswith(prefix) or not isinstance(item,dict):
+            continue
+        attrs=item.get("attributes") or {}
+        if attrs.get("device_class")!="temperature" or attrs.get("unit_of_measurement")!="°C":
+            continue
+        try:
+            value=float(item.get("state"))
+        except (ValueError,TypeError):
+            continue
+        if math.isfinite(value) and -40<=value<=150:
+            candidates.append(value)
+    return candidates[0] if len(candidates)==1 else None
+
+
 def enrich_currents(snapshot, states):
     """Prefer actual current from the same Shelly, fallback to W/230 if absent.
 

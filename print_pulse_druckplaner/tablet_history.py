@@ -137,6 +137,69 @@ def _local_midnight(timestamp):
                         tzinfo=TZ).timestamp())
 
 
+def overview_statistics(db, devices, tariffs, now=None):
+    """Calendar-period estimates from stored samples; never fill missing time.
+
+    Match current device name AND history key, so a reused socket does not
+    include old device-labelled buckets. A mixed reassignment bucket cannot
+    be separated retrospectively.
+    """
+    now = int(time.time() if now is None else now)
+    ensure(db)
+    local = datetime.fromtimestamp(now, TZ)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    starts = {"today": int(midnight.timestamp()),
+              "week": int((midnight-timedelta(days=midnight.weekday())).timestamp()),
+              "month": int(midnight.replace(day=1).timestamp())}
+    active = {(d.get("history_key") or d.get("entity"), d["name"]): d
+              for d in devices if d.get("entity")}
+    stats = {d["name"]: {"avg_amps": None, "avg_estimated": False,
+                         "avg_samples": 0, "today_kwh": None} for d in devices}
+    periods = {k: {"rows": [], "kwh": None, "cost": None} for k in starts}
+    # The first partial 5-minute bucket may include <5 min before the 24h window.
+    for row in db.execute("""SELECT device_key,device_name,SUM(amps_count) AS n,
+            SUM(amps_sum) AS a,SUM(amps_direct_count) AS direct
+            FROM pp_power_trend_5m WHERE bucket>=? AND bucket<=?
+            GROUP BY device_key,device_name""", ((now-86400)//300*300,now)):
+        if (row["device_key"],row["device_name"]) in active and row["n"]:
+            stats[row["device_name"]].update(avg_amps=round(row["a"]/row["n"],3),
+                avg_estimated=row["direct"]<row["n"],avg_samples=row["n"])
+    for period,start in starts.items():
+        table = SCHEMAS[300 if period=="today" else 3600]
+        acc = {}
+        for row in db.execute(f"""SELECT bucket,device_key,device_name,watts_count,energy_est_kwh
+                FROM {table} WHERE bucket>=? AND bucket<=? AND watts_count>0
+                ORDER BY bucket""", (start,now)):
+            device = active.get((row["device_key"],row["device_name"]))
+            if not device:
+                continue
+            name=device["name"]
+            item=acc.setdefault(name,{"name":name,"kwh":0.0,"cost":0.0,"hours":0.0})
+            energy=row["energy_est_kwh"]
+            item["kwh"]+=energy
+            item["hours"]+=row["watts_count"]*15/3600
+            day=datetime.fromtimestamp(row["bucket"],TZ).date().isoformat()
+            rate=next((x["rate"] for x in reversed(tariffs) if x["from"]<=day),None)
+            if rate is None:
+                item["cost"]=None
+            elif item["cost"] is not None:
+                item["cost"]+=energy*rate
+        rows=[]
+        for d in devices:
+            entry=acc.get(d["name"])
+            if period=="today" and entry:
+                stats[d["name"]]["today_kwh"]=round(entry["kwh"],4)
+            if d.get("kind")=="printer":
+                rows.append(entry or {"name":d["name"],"kwh":None,"cost":None,"hours":0})
+        measured=[x for x in rows if x["kwh"] is not None]
+        total=sum(x["kwh"] for x in measured) if measured else None
+        cost=(sum(x["cost"] for x in measured)
+              if measured and all(x["cost"] is not None for x in measured) else None)
+        periods[period]={"rows":sorted(rows,key=lambda x:-(x["kwh"] if x["kwh"] is not None else -1)),
+                         "kwh":total,"cost":cost,"measured":len(measured),"expected":len(rows)}
+    return {"devices":stats,"periods":periods}
+
+
 def collect(db, period, now=None):
     if period not in PERIODS:
         raise ValueError("Ungültiger Exportzeitraum.")

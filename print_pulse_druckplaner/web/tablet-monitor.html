@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f8f5">
 <title>Print &amp; Pulse | Stromüberwachung Live</title>
-<link rel="stylesheet" href="tablet-monitor.css?v=0.14.21">
-<script src="homescreen-link.js?v=0.14.1" defer></script><script src="tablet-monitor.js?v=0.14.21" defer></script>
+<link rel="stylesheet" href="tablet-monitor.css?v=0.14.23">
+<script src="homescreen-link.js?v=0.14.1" defer></script><script src="tablet-monitor.js?v=0.14.23" defer></script>
 </head>
 <body data-theme="light">
 <div class="monitor-shell">
@@ -82,10 +82,10 @@
    <section class="panel devices-panel">
     <div class="panel-title"><h2>Geräteübersicht</h2><span id="device-summary">Gerät anklicken für Details</span></div>
     <div class="table-wrap"><table class="devices-table">
-     <thead><tr><th>Gerät</th><th>Leistung</th><th>Strom*</th><th title="Höchste beobachtete Leistung seit Watt-Reset">Max W</th><th title="Höchster beobachteter Strom seit dem letzten Max-A-Reset">Max A*</th><th>Energie</th><th title="Stromkosten des letzten erfolgreich abgeschlossenen Drucks">Letzter Druck €</th><th>Status</th></tr></thead>
+     <thead><tr><th>Gerät</th><th>Leistung</th><th>Strom*</th><th title="Höchste beobachtete Leistung seit Watt-Reset">Max W</th><th title="Höchster beobachteter Strom seit dem letzten Max-A-Reset">Max A*</th><th title="Durchschnitt der verfügbaren Strommessungen über 24 Stunden">Ø A (24h)</th><th title="Geschätzter Verbrauch seit Mitternacht">Heute kWh</th><th>Status</th></tr></thead>
      <tbody id="device-rows"><tr><td colspan="8" class="placeholder">Geräte werden geladen …</td></tr></tbody>
     </table></div>
-    <p class="table-note">Letzter Druck: gemessene kWh × Arbeitspreis; – = keine vollständige Aufzeichnung. Ampere direkt aus dem Shelly-Stromsensor, falls verfügbar. ≈ kennzeichnet Ersatzwerte aus Watt / 230 V. Max A zeigt den höchsten Strom je Shelly seit dem letzten Reset (15-Sekunden-Abfrage). Frühere Peaks bleiben im Protokoll und CSV-Export. Nicht verfügbare Sensoren zählen nicht als 0.</p>
+    <p class="table-note">Heute kWh: geschätzt aus erfassten 15-Sekunden-Messungen seit Mitternacht; Ø A: verfügbare Messungen der letzten 24 h. – = keine Daten. Ampere direkt aus dem Shelly-Stromsensor, falls verfügbar. ≈ kennzeichnet Ersatzwerte aus Watt / 230 V. Max A zeigt den höchsten Strom je Shelly seit dem letzten Reset (15-Sekunden-Abfrage). Frühere Peaks bleiben im Protokoll und CSV-Export. Nicht verfügbare Sensoren zählen nicht als 0.</p>
    </section>
    <div class="side-panels">
     <section class="panel faults-panel">
@@ -99,6 +99,18 @@
     </section>
    </div>
   </div>
+  <details class="kpi-more consumption-panel" id="consumption-panel">
+   <summary><span class="kpi-more-label">⌄ Energieverbrauch der Druckerfarm</span><span class="kpi-more-count">Heute · Woche · Monat</span></summary>
+   <div class="consumption-body">
+    <div class="chart-metric-switch consumption-controls" role="group" aria-label="Verbrauchszeitraum">
+     <button type="button" id="consumption-today" aria-pressed="true">Heute</button><button type="button" id="consumption-week" aria-pressed="false">Woche</button><button type="button" id="consumption-month" aria-pressed="false">Monat</button>
+    </div>
+    <div class="consumption-kpis"><div><small>Verbrauch</small><strong id="consumption-kwh">– kWh</strong></div><div><small>Stromkosten</small><strong id="consumption-cost">– €</strong></div></div>
+    <p id="consumption-coverage" class="table-note">Warte auf Messhistorie</p>
+    <div id="consumption-rows"></div>
+    <p class="table-note">Nur aktuell zugeordnete Drucker mit vorhandener Historie. Kalenderzeiträume (Europe/Berlin), Woche ab Montag. Geschätzt aus erfassten 15-Sekunden-Leistungswerten ohne Hochrechnung fehlender Zeiten; Kosten nach hinterlegten Tarifen, ohne Grundpreis. Bei Steckdosenwechsel kann das Übergangsintervall noch gemischt sein.</p>
+   </div>
+  </details>
   <details class="kpi-more" id="kpi-more">
    <summary><span class="kpi-more-label"><span class="kpi-more-chevron" aria-hidden="true">⌄</span><span class="kpi-more-closed">Weitere Kennzahlen, Stromtarife und Historie anzeigen</span><span class="kpi-more-open">Weitere Kennzahlen, Stromtarife und Historie ausblenden</span></span><span class="kpi-more-count">9 Kennzahlen · Tarif · CSV</span></summary>
    <section class="kpis kpis-extra" aria-label="Weitere Live-Kennzahlen">
@@ -176,6 +188,8 @@
   <div class="pd-kpis" aria-label="Gerätekennzahlen">
    <div class="pd-kpi"><small>Aktuelle Leistung</small><strong id="pd-watts">– W</strong></div>
    <div class="pd-kpi"><small>Aktueller Strom</small><strong id="pd-amps">– A</strong></div>
+   <div class="pd-kpi"><small>Shelly-Gesamtzähler</small><strong id="pd-shelly-energy">– kWh</strong></div>
+   <div class="pd-kpi"><small>Shelly-Temperatur (falls verfügbar)</small><strong id="pd-shelly-temp">– °C</strong></div>
    <div class="pd-kpi"><div class="pd-kpi-heading"><small>Watt-Peak seit Reset</small><button type="button" id="pd-reset-w" class="pd-reset-icon" aria-label="Watt-Peak zurücksetzen" title="Watt-Peak zurücksetzen" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg></button></div><strong id="pd-peak-w">– W</strong><span class="pd-peak-action" id="pd-peak-w-action">–</span><span id="pd-peak-w-note">–</span></div>
    <div class="pd-kpi"><div class="pd-kpi-heading"><small>Ampere-Peak seit Reset</small><button type="button" id="pd-reset-a" class="pd-reset-icon" aria-label="Ampere-Peak zurücksetzen" title="Ampere-Peak zurücksetzen" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg></button></div><strong id="pd-peak-a">– A</strong><span class="pd-peak-action" id="pd-peak-a-action">–</span><span id="pd-peak-a-note">–</span></div>
    <div class="pd-kpi" id="pd-avg-w-box" hidden><small>Ø Leistung · Zeitraum</small><strong id="pd-avg-w">– W</strong></div>

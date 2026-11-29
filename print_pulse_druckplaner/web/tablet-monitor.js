@@ -55,6 +55,29 @@
    tariffDirty=false;feedback.textContent='Gespeichert';refresh();
   }catch(err){feedback.textContent=err.message}finally{tariffSaving=false}
  });
+ let consumptionPeriod='today';
+ function renderConsumption(d){
+  const stats=d?.consumption_statistics?.[consumptionPeriod];
+  byId('consumption-kwh').textContent=stats?.kwh==null?'– kWh':'≈ '+fmt(stats.kwh,2)+' kWh';
+  byId('consumption-cost').textContent=stats?.cost==null?'– €':'≈ '+fmt(stats.cost,2)+' €';
+  byId('consumption-coverage').textContent=stats?stats.measured+'/'+stats.expected+' Drucker mit Messhistorie':'Keine Daten';
+  const rows=stats?.rows||[];
+  const max=Math.max(0,...rows.map(x=>x.kwh||0));
+  byId('consumption-rows').innerHTML=rows.length?rows.map(x=>
+   '<div class="consumption-row"><div><strong>'+esc(x.name)+'</strong><span>'+
+   (x.kwh==null?'– kWh':'≈ '+esc(fmt(x.kwh,3))+' kWh')+' · '+
+   (x.cost==null?'– €':'≈ '+esc(fmt(x.cost,2))+' €')+'</span></div>'+
+   '<div class="consumption-track"><i style="width:'+((max&&x.kwh!=null)?Math.min(100,x.kwh/max*100):0)+'%"></i></div>'+
+   '<small>'+esc(x.kwh==null?'Keine Messwerte':fmt(x.hours,1)+' h erfasst')+'</small></div>').join(''):
+   '<p class="placeholder">Noch keine Messhistorie vorhanden.</p>';
+ }
+ for(const period of ['today','week','month']){
+  byId('consumption-'+period).addEventListener('click',()=>{
+   consumptionPeriod=period;
+   for(const p of ['today','week','month'])byId('consumption-'+p).setAttribute('aria-pressed',String(p===period));
+   renderConsumption(current);
+  });
+ }
  function renderPrintCosts(d){
   for(const key of ['today','week','month']){
    const x=d.print_energy_summary?.[key]||{};
@@ -473,10 +496,11 @@
       item.amps_source==='calculated'?'Ersatzwert aus Watt / 230 V':'Kein Stromwert';
    const peakHint=item.max_amps_source==='shelly'?'Höchster gemessener Shelly-Ampere-Wert':
       'Höchster errechneter Ersatzwert';
-   const e=item.energy_kwh==null?'–':fmt(item.energy_kwh,2)+' kWh';
-   const job=item.last_print_energy;
-   const jobCost=job?.complete&&job.cost!=null?fmt(job.cost,2)+' €':'–';
-   const jobHint=job?.complete?fmt(job.kwh,3)+' kWh · '+dateTime(job.ended):job?'Letzter Druck nicht vollständig erfasst':'Noch kein vollständig erfasster Druck';
+   const avg=item.avg_amps==null?'–':(item.avg_estimated?'≈ ':'')+fmt(item.avg_amps,3)+' A';
+   const e=item.today_kwh==null?'–':'≈ '+fmt(item.today_kwh,3)+' kWh';
+   const context=(at,ctx)=>at?' · '+dateTime(at)+(ctx?.label?' · '+ctx.label:''):'';
+   const wattHint='Höchste beobachtete Leistung'+context(item.max_watts_at,item.max_watts_context);
+   const ampHint=peakHint+context(item.max_amps_at,item.max_amps_context);
    const clickable=!!item.entity;
    const clickAttrs=clickable?
     ' role="button" tabindex="0" data-entity="'+esc(item.entity)+
@@ -485,9 +509,10 @@
     (clickable?' pd-clickable':'')+'"'+clickAttrs+'><td class="'+
     (item.kind==='other'?'other-name':'printer-name')+'">'+esc(item.name)+'</td>'+
     '<td>'+esc(power(item.watts))+'</td><td title="'+esc(currentHint)+'">'+esc(amp)+'</td>'+
-    '<td class="device-max-watts">'+esc(power(item.max_watts))+'</td>'+
-    '<td class="device-max-amps" title="'+esc(peakHint)+'">'+esc(maxAmp)+'</td><td>'+esc(e)+'</td>'+
-    '<td class="device-print-cost" title="'+esc(item.kind==='other'?'Kein Drucker':jobHint)+'">'+esc(item.kind==='other'?'–':jobCost)+'</td>'+
+    '<td class="device-max-watts" title="'+esc(wattHint)+'">'+esc(power(item.max_watts))+'</td>'+
+    '<td class="device-max-amps" title="'+esc(ampHint)+'">'+esc(maxAmp)+'</td>'+
+    '<td title="'+esc((item.avg_samples||0)+' Messwerte in den letzten 24 h')+'">'+esc(avg)+'</td>'+
+    '<td title="Geschätzt aus aufgezeichneten 15-Sekunden-Messwerten">'+esc(e)+'</td>'+
     '<td><span class="pill '+esc(phase.state)+'" title="'+esc(stateHint)+'">'+esc(phase.label)+'</span>'+
     (statusMismatch?'<small class="device-status-note">Messwert trotz Aus</small>':'')+'</td></tr>';
   };
@@ -524,6 +549,8 @@
   byId('pd-subtitle').textContent='Shelly · '+status.label;
   byId('pd-updated').textContent='Live zuletzt: '+dateTime(current.updated);
   byId('pd-watts').textContent=power(item.watts);
+  byId('pd-shelly-temp').textContent=item.shelly_temperature==null?'– °C':fmt(item.shelly_temperature,1)+' °C';
+  byId('pd-shelly-energy').textContent=item.energy_kwh==null?'– kWh':fmt(item.energy_kwh,3)+' kWh';
   byId('pd-amps').textContent=item.amps==null?'– A':
    (item.amps_source==='shelly'?'':'≈ ')+fmt(item.amps,3)+' A';
  }
@@ -946,7 +973,7 @@
   byId('measured').textContent=(d.measured??0)+' / '+(d.devices||[]).length;
   byId('warning').textContent=power(d.warning_w);
   byId('critical').textContent=power(d.critical_w);
-  renderPrintCosts(d);status(d);loadBar(d);renderDevices(d);renderPeakHistory(d);renderFaults(d);chart(d);
+  renderPrintCosts(d);renderConsumption(d);status(d);loadBar(d);renderDevices(d);renderPeakHistory(d);renderFaults(d);chart(d);
   if(activeDeviceEntity&&detailDialog.open){
    updateDetailLive();
    if(Date.now()-detailLastFetch>30000)loadDetail();
