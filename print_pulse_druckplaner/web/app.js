@@ -1696,12 +1696,12 @@ $('filament-delete').addEventListener('click',async()=>{
 setInterval(()=>{if(workspace==='filament'&&!document.hidden)loadFilaments();},30000);
 
 
-const isH2D=name=>name==='H2D'||name==='H2D No2';
-const masterPrinters=['H2D','H2D No2','P1S Old','P1S New','Snapmaker U1','X2D','A1','A1 mini','Prusa MK4'];
+const isH2D=name=>name==='H2D No1'||name==='H2D No2';
+const masterPrinters=['H2D No1','H2D No2','P1S Old','P1S New','Snapmaker U1','X2D','A1','A1 mini','Prusa MK4'];
 function toolSummary(p){
  const profiles=printTools.profiles.filter(r=>r.listing_id===p.id);
  const files=printTools.files.filter(r=>!r.is_history&&r.listing_id===p.id);
- const preferred=profiles.find(r=>r.variant_id===(selectedVariants.get(p.id)||'')&&r.printer==='H2D')||profiles.find(r=>r.variant_id===''&&r.printer==='H2D')||profiles[0];
+ const preferred=profiles.find(r=>r.variant_id===(selectedVariants.get(p.id)||'')&&r.printer==='H2D No1')||profiles.find(r=>r.variant_id===''&&r.printer==='H2D No1')||profiles[0];
  const colors=preferred?.colors||[];
  return '<div class="master-card-row"><button type="button" class="secondary small" data-econ-open="'+esc(p.id)+'">€ Kalkulieren</button><button type="button" class="secondary small" data-master-open="'+esc(p.id)+'">▣ 3MF &amp; Farben'+(files.length?' · '+files.length:'')+'</button>'
   +(colors.length?'<div class="master-card-colors" title="'+esc(preferred.printer)+'">'+colors.map(f=>'<span class="master-chip" title="'+esc(f.slot+' · '+f.brand+' '+f.color)+'"><span class="filament-swatch" style="background:'+esc(f.hex)+'"></span><b>'+esc(f.code||f.color)+'</b></span>').join('')+'</div>':'')+'</div>';
@@ -1825,7 +1825,7 @@ async function openMasterEditor(id){
     (p.items||[]).map(i=>'<option value="'+esc(i.id)+'">Nur: '+esc(i.label)+'</option>').join('');
  $('master-printer').innerHTML=masterPrinters.map(name=>'<option value="'+esc(name)+'">'+esc(name==='X2D'?'Bambu X2D':name)+'</option>').join('');
  $('master-variant').value='';
- $('master-printer').value='H2D';
+ $('master-printer').value='H2D No1';
  $('master-editor').showModal();
  $('master-share-path').textContent=masterShareFolderUrl();
  void refreshMasterShareInbox();
@@ -1836,7 +1836,7 @@ async function openMasterEditor(id){
   printTools.order_master_defaults=[...(printTools.order_master_defaults||[]).filter(r=>r.listing_id!==id),...(tool.order_master_defaults||[])];
   filamentData=spool;
   masterSelectionChanged();
-  $('master-upload-details').open=!printTools.files.some(f=>!f.is_history&&f.listing_id===id&&f.variant_id===''&&f.printer==='H2D');
+  $('master-upload-details').open=!printTools.files.some(f=>!f.is_history&&f.listing_id===id&&f.variant_id===''&&f.printer==='H2D No1');
  }catch(err){flash(err.message,true);}
 }
 function masterSwatchHex(value){
@@ -2017,7 +2017,7 @@ function renderMasterFiles(){
   const actions=mac?(printerLabel==='Snapmaker U1'?snap+bambu+orca:bambu+snap+orca):'';
   const download='<a class="master-file-download" href="api/master-download?id='+id+'" download>3MF herunterladen</a>';
   const base=printTools.files.find(other=>!other.is_history&&other.listing_id===f.listing_id&&
-    other.variant_id===f.variant_id&&other.printer==='H2D');
+    other.variant_id===f.variant_id&&other.printer==='H2D No1');
   return '<article class="master-file master-project-card"><div class="master-project-top"><span class="master-project-icon" aria-hidden="true">3MF</span><div class="master-project-info"><div class="master-project-name">'+
    '<strong title="'+esc(f.filename)+'">'+esc(f.filename)+'</strong>'+
    '<span class="master-project-latest">Version '+(f.revision_no||1)+'</span>'+
@@ -2628,7 +2628,7 @@ $('master-upload-input').addEventListener('change',()=>{masterUploadPending=null
 
 // Read-only printer monitor: all six monitored production printers,
 // full status details and persistent HA entity selection in the Drucker tab.
-const monitorPrinters=['H2D','H2D No2','P1S Old','P1S New','Snapmaker U1','X2D','A1'];
+const monitorPrinters=['H2D No1','H2D No2','P1S Old','P1S New','Snapmaker U1','X2D','A1'];
 const monitorFields=[
  ['status','Druckstatus (erforderlich)'],['progress','Fortschritt (%)'],['remaining','Restzeit'],
  ['filename','Aktuelle Druckdatei'],['bed','Heizbett (°C)'],['nozzle','Düse (°C)'],
@@ -2666,7 +2666,7 @@ function printerLine(label,value){
  return '<div class="printer-metric"><span>'+esc(label)+'</span><strong>'+esc(value===null||value===undefined||value===''?'–':String(value))+'</strong></div>';
 }
 function printerTemp(t){return Number.isFinite(t)?t.toLocaleString('de-DE',{maximumFractionDigits:1})+' °C':'–';}
-const connectImages={'P1S Old':'p1s-old.png','P1S New':'p1s-new.png','H2D':'h2d.png','H2D No2':'h2d.png','Snapmaker U1':'u1.png','X2D':'x2d.png','A1':'a1.png'};
+const connectImages={'P1S Old':'p1s-old.png','P1S New':'p1s-new.png','H2D No1':'h2d.png','H2D No2':'h2d.png','Snapmaker U1':'u1.png','X2D':'x2d.png','A1':'a1.png'};
 function renderConnectPower(reading){
  const valid=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
  const chip=(value,unit,icon,estimated=false)=>{
@@ -2759,7 +2759,7 @@ function printerAutofill(){
  if(!printerConfigId)return;
  let count=0;
  const fields=[...document.querySelectorAll('#printer-config-fields input[data-printer-field]')];
- const prefix=printerConfigId==='H2D No2'?/(?:h2d_no_?2|h2d no2|h2d_0948bb521500938)/i:printerConfigId==='H2D'?/^(?!.*(?:h2d_no_?2|h2d no2|h2d_0948bb521500938)).*h2d/i:printerConfigId==='A1 mini'?/(?:a1_mini|a1mini|a1 mini)/i:
+ const prefix=printerConfigId==='H2D No2'?/(?:h2d_no_?2|h2d no2|h2d_0948bb521500938)/i:printerConfigId==='H2D No1'?/^(?!.*(?:h2d_no_?2|h2d no2|h2d_0948bb521500938)).*h2d/i:printerConfigId==='A1 mini'?/(?:a1_mini|a1mini|a1 mini)/i:
   printerConfigId==='Snapmaker U1'?/(?:snapmaker|(?:^|_)u1(?:_|$))/i:
   printerConfigId==='P1S Old'?/(?:p1s.*old|p1s old)/i:
    printerConfigId==='P1S New'?/(?:p1s.*new|p1s new)/i:
@@ -2874,7 +2874,7 @@ function ppPrinterMatch(s){
  if(n.includes('snapmakeru1')||n==='u1'||n.includes('u1camera')||n.includes('camerau1')||n.includes('u1webcam'))return 'Snapmaker U1';
  if(n.includes('x2d'))return 'X2D';
  if(n.includes('a1mini'))return 'A1 mini';
- if(n.includes('h2d'))return 'H2D';
+ if(n.includes('h2d'))return 'H2D No1';
  if(n==='a1'||n.includes('bambua1')||n.includes('cameraa1')||n.includes('a1camera'))return 'A1';
  return null;
 }

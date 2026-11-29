@@ -8,7 +8,7 @@
  const power=v=>v==null?'– W':fmt(v)+' W';
  const dateFmt=new Intl.DateTimeFormat('de-DE',{weekday:'short',day:'2-digit',month:'short',year:'numeric'});
  const timeFmt=new Intl.DateTimeFormat('de-DE',{hour:'2-digit',minute:'2-digit'});
- let current=null,loading=false,range=60,theme='auto',failed=false;
+ let current=null,loading=false,range=60,theme='auto',failed=false,lastGood=null,lastGoodAt=0,retryTimer=null;
  let activeDeviceEntity=null,detailRequest=0,latestDetail=null;
  let chartMetric='watts';
  try{if(localStorage.getItem('pp-monitor-chart-metric')==='amps')chartMetric='amps'}catch(_){}
@@ -209,8 +209,11 @@
   }
  });
  async function fetchData(){
-  const response=await fetch('api/tablet-monitor?minutes='+range,
-   {credentials:'same-origin',cache:'no-store'});
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),20000);
+  let response;
+  try{response=await fetch('api/tablet-monitor?minutes='+range,
+   {credentials:'same-origin',cache:'no-store',signal:controller.signal});}finally{clearTimeout(timer)}
   let data;
   try{data=await response.json()}catch(_){throw new Error('Antwort nicht lesbar')}
   if(!response.ok)throw new Error(data.error||'HA-Abfrage fehlgeschlagen');
@@ -320,6 +323,7 @@
   const note=(hottest?'Wärmster: '+hottest.name+' · ':'')+measured.length+'/'+devices.length+' Temperaturwerte'+(overheat.length?' · '+overheat.map(x=>x.device).join(', '):'');
   setRowStatus('temp-load-row','temp-status','temp-status-title','temp-status-detail',tone,label,note);
   const pin=byId('temp-load-pin'),track=byId('temp-load-gradient');
+  pin.style.visibility=value==null?'hidden':'visible';
   const pos=value==null?4:Math.max(4,Math.min(96,value));
   pin.style.left=pos+'%';track.style.setProperty('--marker-left',pos+'%');
   byId('temp-load-pin-value').textContent=value==null?'– °C':fmt(value,1)+' °C';
@@ -353,7 +357,8 @@
   byId('warn-tick').parentElement.style.setProperty('--warning-pct',warningPct);
   byId('critical-tick').parentElement.style.setProperty('--critical-pct',criticalPct);
   track.setAttribute('aria-valuemax',String(max));
-  track.setAttribute('aria-valuenow',String(Math.min(max,n)));
+  if(d.watts==null)track.removeAttribute('aria-valuenow');else track.setAttribute('aria-valuenow',String(Math.min(max,n)));
+  pin.style.visibility=d.watts==null?'hidden':'visible';
   byId('load-pin-value').textContent=power(d.watts);
   byId('warn-tick').textContent='Warnung '+fmt(warn,0)+' W';
   byId('critical-tick').textContent='Kritisch '+fmt(critical,0)+' W';
@@ -365,7 +370,8 @@
   ampTrack.style.setProperty('--marker-left',ampPct+'%');
   ampTrack.style.setProperty('--warning-pct',AMP_WARN_A/AMP_SCALE_MAX*100+'%');
   ampTrack.style.setProperty('--red-pct',AMP_RED_A/AMP_SCALE_MAX*100+'%');
-  ampTrack.setAttribute('aria-valuenow',String(Math.min(AMP_SCALE_MAX,amps||0)));
+  if(amps==null)ampTrack.removeAttribute('aria-valuenow');else ampTrack.setAttribute('aria-valuenow',String(Math.min(AMP_SCALE_MAX,amps)));
+  ampPin.style.visibility=amps==null?'hidden':'visible';
   byId('amp-load-pin-value').textContent=amps==null?'– A':fmt(amps,2)+' A';
   const marks=byId('amp-warn-tick').parentElement;
   marks.style.setProperty('--amp-warn-pct',AMP_WARN_A/AMP_SCALE_MAX*100+'%');
@@ -493,8 +499,8 @@
   const amps=items.filter(d=>valid(d.amps));
   const estimated=amps.filter(d=>d.amps_source!=='shelly').length;
   return {count:items.length,wattsCount:watts.length,ampsCount:amps.length,estimated,
-   watts:watts.length?watts.reduce((sum,d)=>sum+d.watts,0):null,
-   amps:amps.length?amps.reduce((sum,d)=>sum+d.amps,0):null};
+   watts:watts.length&&(watts.some(d=>d.watts>0)||watts.length===items.length)?watts.reduce((sum,d)=>sum+d.watts,0):null,
+   amps:amps.length&&(amps.some(d=>d.amps>0)||(amps.length===items.length&&!estimated))?amps.reduce((sum,d)=>sum+d.amps,0):null};
  }
  function renderGroupTotals(groups,d){
   for(const group of groups){
@@ -1064,7 +1070,7 @@
   byId('measured').textContent=(d.measured??0)+' / '+(d.devices||[]).length;
   byId('warning').textContent=power(d.warning_w);
   byId('critical').textContent=power(d.critical_w);
-  renderPrintCosts(d);renderConsumption(d);status(d);renderTemperature(d);loadBar(d);renderDevices(d);renderPeakHistory(d);renderFaults(d);chart(d);
+  renderPrintCosts(d);renderConsumption(d);status(d);renderTemperature(d);loadBar(d);renderDevices(d);renderPeakHistory(d);renderFaults(d);chart(d);renderConnectionEvents(d);
   if(activeDeviceEntity&&detailDialog.open){
    updateDetailLive();
    if(Date.now()-detailLastFetch>30000)loadDetail();
@@ -1074,34 +1080,64 @@
    ((!loadCoverage(d,'watts').complete||!loadCoverage(d,'amps').complete)?' · Zugeordnete Messwerte fehlen':
     (loadCoverage(d,'watts').unassigned.length||loadCoverage(d,'amps').unassigned.length)?' · Nicht alle Geräte überwacht':'');
  }
+ function hasLivePower(d){
+  return Array.isArray(d?.devices)&&d.devices.some(x=>Number.isFinite(x.watts)||Number.isFinite(x.amps));
+ }
+ function renderConnectionEvents(d){
+  byId('connection-events').innerHTML=(d.connection_events||[]).map(e=>{
+   const seconds=Math.max(0,(e.ended||Math.floor(Date.now()/1000))-e.started);
+   return '<p>'+esc(dateTime(e.started))+' · '+esc(e.ended?dateTime(e.ended):'noch aktiv')+' · '+Math.floor(seconds/60)+' min '+seconds%60+' s'+(e.notified?' · ntfy gesendet':'')+'</p>';
+  }).join('')||'<p>Keine serverseitigen Ausfälle erfasst.</p>';
+ }
+ function showConnectionLoss(reason){
+  failed=true;
+  const age=lastGoodAt?Math.floor((Date.now()-lastGoodAt)/1000):Infinity;
+  const keep=lastGood&&age<60;
+  document.body.dataset.liveState=keep?'stale':'missing';
+  byId('connection').dataset.state='error';
+  byId('connection-text').textContent=keep?'Verbindung wird wiederhergestellt':'Keine Live-Verbindung';
+  byId('load-card').dataset.level='unknown';
+  for(const id of ['kpi-watts','kpi-amps','kpi-group-printer','kpi-group-other'])cardLevel(id,'unknown',keep?'Letzter gültiger Messwert':'Keine aktuellen Daten');
+  for(const id of ['watt-load-row','amps-load-row','temp-load-row'])byId(id).dataset.level='unknown';
+  const note=keep?'Letzter gültiger Messwert vor '+age+' s':'Keine aktuellen Messwerte';
+  for(const [a,b] of [['status-title','status-detail'],['amp-status-title','amp-status-detail'],['temp-status-title','temp-status-detail']]){
+   byId(a).textContent=keep?'Veraltet':'Keine Messwerte';byId(b).textContent=note;
+  }
+  if(!keep){
+   for(const id of ['watts','group-printer-watts','group-other-watts','load-pin-value','pd-watts'])byId(id).textContent='– W';
+   for(const id of ['amps','group-printer-amps','group-other-amps','amp-load-pin-value','pd-amps'])byId(id).textContent='– A';
+   for(const id of ['temp-load-pin-value','pd-shelly-temp'])byId(id).textContent='– °C';
+   for(const id of ['load-pin','amp-load-pin','temp-load-pin'])byId(id).style.visibility='hidden';
+   for(const id of ['load-gradient','amp-load-gradient','temp-load-gradient'])byId(id).removeAttribute('aria-valuenow');
+   byId('measured').textContent='–';
+   byId('amps-method').textContent='Keine aktuellen Daten';
+   byId('device-rows').innerHTML='<tr><td colspan="8">Keine aktuellen Gerätedaten – Verbindung unterbrochen.</td></tr>';
+   byId('faults').innerHTML='<p>Keine aktuellen Schutzmeldungen verfügbar.</p>';
+   byId('fault-summary').textContent='Unbekannt';
+   byId('health-rows').innerHTML='<tr><td colspan="7">Keine aktuellen Diagnosedaten.</td></tr>';
+   byId('health-summary').textContent='Keine Live-Daten';
+  }
+  byId('pd-updated').textContent=note;
+  byId('updated').textContent=note+' · '+reason;
+ }
  async function refresh(){
   if(loading||document.hidden)return;
   loading=true;
   try{
    const d=await fetchData();
-   current=d;failed=false;render(d);
-  }catch(e){
-   failed=true;
-   byId('connection').dataset.state='error';
-   byId('connection-text').textContent='Keine Live-Verbindung';
-   byId('load-card').dataset.level='unknown';
-   for(const id of ['kpi-watts','kpi-amps','kpi-peak'])cardLevel(id,'unknown','Keine aktuellen Daten');
-   for(const key of ['printer','other'])cardLevel('kpi-group-'+key,'unknown','Keine aktuellen Daten');
-   for(const name of ['watt-load-row','amps-load-row'])byId(name).dataset.level='unknown';
-   renderTemperature(null);
-   byId('status-title').textContent='Verbindung unterbrochen';
-   byId('status-detail').textContent=e.message;
-   byId('amp-status-title').textContent='Verbindung unterbrochen';
-   byId('amp-status-detail').textContent='Keine aktuellen Shelly-Messwerte';
-   for(const key of ['printer','other']){
-    byId('group-'+key+'-watts').textContent='– W';
-    byId('group-'+key+'-amps').textContent='– A';
-    byId('group-'+key+'-note').textContent='Keine aktuellen Daten';
+   if(!hasLivePower(d)){
+    renderConnectionEvents(d);
+    throw Error('Keine verwertbaren Shelly-Messwerte');
    }
-   byId('updated').textContent='Keine aktuellen Daten: '+e.message;
-   byId('print-tariff-active').textContent='Keine aktuellen Daten';
+   current=d;render(d);lastGood=d;lastGoodAt=Date.now();failed=false;
+   document.body.dataset.liveState='live';
+   if(retryTimer){clearTimeout(retryTimer);retryTimer=null}
+  }catch(e){
+   showConnectionLoss(e.message||'Abfrage fehlgeschlagen');
+   if(!retryTimer)retryTimer=setTimeout(()=>{retryTimer=null;refresh()},3000);
   }finally{loading=false}
  }
+ setInterval(()=>{if(failed)showConnectionLoss('Wiederholungsabfrage aktiv')},1000);
  refresh();
  setInterval(refresh,15000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});

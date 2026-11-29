@@ -747,3 +747,7 @@ body[data-theme=dark] .temp-chip.elevated{background:#593b22;color:#ffc48f}
 body[data-theme=dark] .temp-chip.critical{background:#5b2931;color:#ffb5bd}
 #pd-shelly-temp[data-tone=warning]{color:#b88b17}#pd-shelly-temp[data-tone=elevated]{color:#d48027}#pd-shelly-temp[data-tone=critical]{color:#d7474b}
 #pd-health-panel .pd-kpis{margin:8px 0}
+
+body[data-live-state=stale] .devices-panel,body[data-live-state=stale] .faults-panel,body[data-live-state=stale] #health-panel,body[data-live-state=stale] .load-bar-row,body[data-live-state=stale] .pd-live-state{opacity:.7}
+body[data-live-state=stale] #connection-text{color:#d39b35}
+#connection-events p{font-size:12px;margin:6px 0}

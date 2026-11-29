@@ -98,7 +98,7 @@ function renderFarmStats(){
    farmKpi('Produktionsdrucker',String(d.printer_count),(d.printers||[]).map(p=>p.printer).join(' · '))
  ].join('');
  root.innerHTML=(d.printers||[]).map(r=>farmPrinterCard(r,d)).join('');
- const h2d=(d.printers||[]).filter(p=>p.printer==='H2D'||p.printer==='H2D No2');
+ const h2d=(d.printers||[]).filter(p=>p.printer==='H2D No1'||p.printer==='H2D No2');
  invest.innerHTML='<h3>H2D-Auslastung im Vergleich</h3>'+h2d.map(p=>'<p><strong>'+farmSafe(p.printer)+'</strong> · '+farmSafe(String(p.coverage_percent??0))+' % Messabdeckung · '+farmSafe(String(p.capacity_percent??0))+' % der Gesamtkapazität</p>').join('')+
   '<small>Neue Drucker sammeln eigene Messwerte ab der Einbindung.</small>';
 }

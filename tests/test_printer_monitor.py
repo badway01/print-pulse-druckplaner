@@ -44,7 +44,7 @@ class PrinterMonitorTests(unittest.TestCase):
     def test_printer_power_uses_exact_active_registry(self):
         import json
         registry = [
-            {"name":"H2D","kind":"printer","enabled":True,"power_entity":"sensor.old_power","current_entity":"sensor.old_current"},
+            {"name":"H2D No1","kind":"printer","enabled":True,"power_entity":"sensor.old_power","current_entity":"sensor.old_current"},
             {"name":"H2D No2","kind":"printer","enabled":True,"power_entity":"sensor.new_power","current_entity":"sensor.new_current"},
             {"name":"A1","kind":"printer","enabled":False,"power_entity":"sensor.a1_power"}
         ]
@@ -60,7 +60,7 @@ class PrinterMonitorTests(unittest.TestCase):
         with patch.object(app,"homeassistant_states",return_value=states):
             data=app.printer_dashboard()
         rows={p["id"]:p for p in data["printers"]}
-        self.assertEqual(rows["H2D"]["power"]["watts"],0)
+        self.assertEqual(rows["H2D No1"]["power"]["watts"],0)
         self.assertEqual(rows["H2D No2"]["power"],{"watts":69,"amps":.314,"amps_source":"shelly"})
         self.assertIsNone(rows["A1"]["power"])
         del states["sensor.new_current"]
@@ -83,14 +83,14 @@ class PrinterMonitorTests(unittest.TestCase):
         with patch.object(app,'homeassistant_states',return_value=states):
             data=app.printer_dashboard()
         rows={p['id']:p for p in data['printers']}
-        self.assertEqual(rows['H2D']['state'],'printing')
+        self.assertEqual(rows['H2D No1']['state'],'printing')
         self.assertEqual(rows['H2D No2']['state'],'idle')
         self.assertEqual(rows['H2D No2']['temps']['nozzle_left'],42)
         self.assertEqual(rows['H2D No2']['diagnostics']['AMS 2 aktiv'],'on')
-        self.assertNotEqual(data['bindings']['H2D']['status'],data['bindings']['H2D No2']['status'])
+        self.assertNotEqual(data['bindings']['H2D No1']['status'],data['bindings']['H2D No2']['status'])
 
     def test_bambu_minutes_and_snapmaker_seconds(self):
-        app.save_printer_bindings({'printer':'H2D','entities':{
+        app.save_printer_bindings({'printer':'H2D No1','entities':{
             'status':'sensor.h2d_print_status','progress':'sensor.h2d_print_progress',
             'remaining':'sensor.h2d_remaining_time','filename':'sensor.h2d_gcode_file',
             'nozzle_left':'sensor.h2d_left_nozzle_temperature','nozzle_right':'sensor.h2d_right_nozzle_temperature'}})
@@ -110,14 +110,14 @@ class PrinterMonitorTests(unittest.TestCase):
             entity('sensor.u1_tool0_temperature','205.5','°C'))}
         with patch.object(app,'homeassistant_states',return_value=states):
             data=app.printer_dashboard()
-        h2d=next(p for p in data['printers'] if p['id']=='H2D')
+        h2d=next(p for p in data['printers'] if p['id']=='H2D No1')
         u1=next(p for p in data['printers'] if p['id']=='Snapmaker U1')
         self.assertEqual((h2d['state'],h2d['progress'],h2d['remaining_seconds']),('printing',72,5040))
         self.assertEqual(h2d['filename'],'goldene_hochzeit.3mf')
         self.assertEqual((h2d['temps']['nozzle_left'],h2d['temps']['nozzle_right']),(210,215))
         self.assertEqual((u1['state'],u1['progress'],u1['remaining_seconds']),('printing',43,3660))
         self.assertEqual(u1['temps']['head0'],205.5)
-        self.assertEqual(data['bindings']['H2D']['status'],'sensor.h2d_print_status')
+        self.assertEqual(data['bindings']['H2D No1']['status'],'sensor.h2d_print_status')
 
     def test_confirmed_german_entities_populate_real_printer_cards(self):
         """Exact sensor IDs from the user's HA device exports."""
@@ -140,7 +140,7 @@ class PrinterMonitorTests(unittest.TestCase):
             result=app.printer_dashboard()
         self.assertEqual([p['id'] for p in result['printers']],
             list(app.MONITOR_PRINTERS))
-        self.assertIn('H2D',result['auto_assigned'])
+        self.assertIn('H2D No1',result['auto_assigned'])
         self.assertIn('P1S Old',result['auto_assigned'])
         self.assertIn('Snapmaker U1',result['auto_assigned'])
         h2d,_,old,new,u1,x2d,_a1=result['printers']
@@ -272,15 +272,15 @@ class PrinterMonitorTests(unittest.TestCase):
             response=app.printer_dashboard()
         h2d=response['printers'][0]
         u1=response['printers'][3]
-        self.assertEqual(response['auto_assigned'],['H2D','Snapmaker U1'])
+        self.assertEqual(response['auto_assigned'],['H2D No1','Snapmaker U1'])
         self.assertEqual((h2d['state'],h2d['progress'],h2d['remaining_seconds']),('printing',65,2400))
         self.assertEqual((u1['state'],u1['progress'],u1['remaining_seconds']),('printing',11,600))
-        self.assertEqual(response['bindings']['H2D']['filename'],'sensor.keller_h2d_01a_gcode_file')
+        self.assertEqual(response['bindings']['H2D No1']['filename'],'sensor.keller_h2d_01a_gcode_file')
         self.assertEqual(response['bindings']['Snapmaker U1']['progress'],'sensor.snapmaker_u1_print_progress')
         with patch.object(app,'homeassistant_states',return_value=states):
             again=app.printer_dashboard()
         self.assertEqual(again['auto_assigned'],[])
-        self.assertEqual(again['bindings']['H2D']['status'],response['bindings']['H2D']['status'])
+        self.assertEqual(again['bindings']['H2D No1']['status'],response['bindings']['H2D No1']['status'])
 
     def test_two_identical_p1s_are_not_guessed_from_serial_or_order(self):
         states={x['entity_id']:x for x in (
@@ -338,7 +338,7 @@ class PrinterMonitorTests(unittest.TestCase):
     def test_invalid_mappings_rejected_and_empty_source_safe(self):
         for value in ('http://example.org','sensor.foo/../bar','script.turn_on','sensor.bad id'):
             with self.assertRaises(ValueError):
-                app.save_printer_bindings({'printer':'H2D','entities':{'status':value}})
+                app.save_printer_bindings({'printer':'H2D No1','entities':{'status':value}})
         with self.assertRaises(ValueError):
             app.save_printer_bindings({'printer':'Prusa MK4','entities':{'status':'sensor.prusa_status'}})
         self.assertEqual(app.printer_remaining(entity('sensor.u1_time','01:05:20'),'Snapmaker U1'),3920)

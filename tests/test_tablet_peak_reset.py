@@ -41,6 +41,17 @@ class PeakResetTest(unittest.TestCase):
             ]
         }
 
+    def test_connection_outage(self):
+        self.assertIsNone(monitor.observe_connection(self.db,False,1000))
+        self.assertIsNone(monitor.observe_connection(self.db,False,1119))
+        self.assertEqual(monitor.observe_connection(self.db,False,1120),1000)
+        monitor.mark_connection_alert(self.db,1000)
+        self.assertIsNone(monitor.observe_connection(self.db,False,1150))
+        monitor.observe_connection(self.db,True,1160)
+        self.assertEqual(monitor.connection_events(self.db),[{"started":1000,"ended":1160,"notified":1}])
+        self.assertFalse(monitor.has_live_power({"devices":[{"watts":None,"amps":None}]}))
+        self.assertTrue(monitor.has_live_power({"devices":[{"watts":0,"amps":0}]}))
+
     def test_temperature_diagnostics_and_history(self):
         from datetime import datetime, timezone
         now=int(datetime(2026,1,1,tzinfo=timezone.utc).timestamp())

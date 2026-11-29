@@ -606,7 +606,7 @@ def enrich_currents(snapshot, states):
             device["amps"] = None
             device["amps_source"] = "unavailable"
             device["current_entity"] = ""
-    snapshot["amps"] = round(total, 2) if real_count + estimated_count else None
+    snapshot["amps"] = round(total, 2) if real_count + estimated_count and (total>0 or real_count==len(snapshot.get("devices",[]))) else None
     snapshot["amps_real_count"] = real_count
     snapshot["amps_estimated_count"] = estimated_count
     snapshot["amps_source"] = ("mixed" if real_count and estimated_count
@@ -896,7 +896,7 @@ def record_sample(db, snapshot, now=None):
                  and isinstance(x.get("amps"),(int,float))
                  and not isinstance(x["amps"],bool)
                  and math.isfinite(x["amps"]) and x["amps"]>=0]
-    observed=round(sum(real_values),3) if real_values else None
+    observed=round(sum(real_values),3) if real_values and (sum(real_values)>0 or fully_measured) else None
     if observed is not None:
         db.execute("""INSERT INTO pp_power_total_amps_peak
             (id,max_amps,at,measured,expected) VALUES (1,?,?,?,?)
@@ -994,3 +994,108 @@ def history(db, minutes=60, now=None):
                                else row["amps_count"] > 0 and row["amps_count"] == row["amps_expected"]),
              "measured": row["measured"], "expected": row["expected"]}
             for row in rows]
+
+
+def rename_h2d_no1(db,cfg,put_cfg):
+    """Preserve file IDs, paths and physical meter history keys."""
+    settings=power_monitor.config(db,cfg)
+    rows=settings.get('registry')
+    if isinstance(rows,list):
+        old=next((x for x in rows if x.get('name')=='H2D'),None)
+        new=next((x for x in rows if x.get('name')=='H2D No1'),None)
+        if old and not new:
+            old['name']='H2D No1'
+        elif old and new:
+            old['enabled']=False
+        put_cfg(db,REGISTRY_KEY,json.dumps({'items':rows},ensure_ascii=False))
+    key='printer_monitor_bindings'
+    try:
+        raw=json.loads(cfg(db,key,'{}') or '{}')
+    except (ValueError,TypeError):
+        raw={}
+    if isinstance(raw,dict) and 'H2D' in raw:
+        if not raw.get('H2D No1'):
+            raw['H2D No1']=raw['H2D']
+        raw.pop('H2D')
+        put_cfg(db,key,json.dumps(raw,ensure_ascii=False))
+    bindings=dict(settings['bindings'])
+    if 'H2D' in bindings:
+        if not bindings.get('H2D No1'):
+            bindings['H2D No1']=bindings['H2D']
+        bindings.pop('H2D')
+    config={k:settings[k] for k in ('warning_w','critical_w','ntfy_topic')}
+    config['bindings']=bindings
+    put_cfg(db,power_monitor.CONF_KEY,json.dumps(config,ensure_ascii=False))
+    tables=('pp_master_filament_profiles','master_files','pp_master_clone_assignments',
+            'pp_farm_last','pp_farm_intervals','pp_farm_events','pp_farm_manual',
+            'pp_farm_energy_config','pp_farm_energy_last','pp_farm_energy_daily',
+            'pp_print_energy_tracker','pp_print_energy_jobs')
+    existing={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for table in tables:
+        if table in existing:
+            db.execute(f"UPDATE OR IGNORE {table} SET printer=? WHERE printer=?",('H2D No1','H2D'))
+
+
+def provision_h2d_no1(db,cfg,put_cfg,states):
+    """Match the owner's renamed power/switch and unique diagnostic sensors."""
+    power='sensor.keller_h2d_no1_leistung'
+    switch='switch.keller_h2d_no1'
+    def matches(key,cls,unit,label):
+        item=states.get(key,{})
+        attrs=item.get('attributes') or {}
+        return attrs.get('device_class')==cls and attrs.get('unit_of_measurement')==unit and attrs.get('friendly_name')==label
+    if not matches(power,'power','W','H2D No1 Leistung') or switch not in states:
+        return False
+    current=[key for key in states if SHELLY_ID.search(key) and matches(key,'current','A','H2D No1 Stromstärke')]
+    if len(current)!=1:
+        return False
+    prefix='sensor.shellyplugsg3_'+SHELLY_ID.search(current[0]).group(1)+'_'
+    energy=prefix+'energieverbrauch'
+    if not matches(energy,'energy','kWh','H2D No1 Energieverbrauch'):
+        return False
+    settings=power_monitor.config(db,cfg)
+    rows=devices(states,settings)
+    target=next((x for x in rows if x.get('name')=='H2D No1' and x.get('kind')=='printer'),None)
+    if not target or any(x is not target and (x.get('power_entity')==power or x.get('current_entity')==current[0] or x.get('switch_entity')==switch or x.get('energy_entity')==energy) for x in rows):
+        return False
+    target.update(power_entity=power,current_entity=current[0],energy_entity=energy,switch_entity=switch)
+    save(db,cfg,put_cfg,{'devices':rows},states)
+    db.execute("INSERT INTO pp_farm_energy_config(printer,entity) VALUES(?,?) ON CONFLICT(printer) DO UPDATE SET entity=excluded.entity",('H2D No1',energy))
+    db.execute("DELETE FROM pp_farm_energy_last WHERE printer=? AND entity<>?",('H2D No1',energy))
+    put_cfg(db,'h2d_no1_meter_01425','1')
+    return True
+
+
+def has_live_power(reading):
+    return any(isinstance(d.get(field),(int,float)) and math.isfinite(d[field])
+        for d in reading.get('devices',[]) for field in ('watts','amps'))
+
+
+def ensure_connection_events(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_power_connection_events(
+        started INTEGER PRIMARY KEY,ended INTEGER,notified INTEGER NOT NULL DEFAULT 0)""")
+
+
+def observe_connection(db,available,now=None):
+    """Record sampler-observed outages and one alert per continuous outage."""
+    now=int(time.time() if now is None else now)
+    ensure_connection_events(db)
+    row=db.execute("SELECT started,notified FROM pp_power_connection_events WHERE ended IS NULL ORDER BY started DESC LIMIT 1").fetchone()
+    if available:
+        if row:
+            db.execute("UPDATE pp_power_connection_events SET ended=? WHERE started=?",(now,row['started']))
+        return None
+    if not row:
+        db.execute("INSERT OR IGNORE INTO pp_power_connection_events(started) VALUES(?)",(now,))
+        return None
+    return row['started'] if not row['notified'] and now-row['started']>=120 else None
+
+
+def mark_connection_alert(db,started):
+    ensure_connection_events(db)
+    db.execute("UPDATE pp_power_connection_events SET notified=1 WHERE started=?",(started,))
+
+
+def connection_events(db):
+    ensure_connection_events(db)
+    return [dict(row) for row in db.execute("SELECT started,ended,notified FROM pp_power_connection_events ORDER BY started DESC LIMIT 30")]

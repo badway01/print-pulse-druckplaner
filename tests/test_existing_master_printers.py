@@ -47,7 +47,7 @@ class ExistingMasterPrinterTests(unittest.TestCase):
             archive.writestr('3D/3dmodel.model', '<?xml version="1.0"?><model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="millimeter"/>')
         payload = data.getvalue()
         return app.store_master_file({
-            'listing_id': '101', 'variant_id': '', 'printer': 'H2D',
+            'listing_id': '101', 'variant_id': '', 'printer': 'H2D No1',
             'filename': 'Flache Deko.3mf'
         }, io.BytesIO(payload), len(payload))['id']
 
@@ -66,8 +66,8 @@ class ExistingMasterPrinterTests(unittest.TestCase):
         files = self.files()
         self.assertEqual(len(files), 4)
         by_printer = {f['printer']: f for f in files}
-        self.assertEqual(set(by_printer), {'H2D', 'P1S Old', 'A1', 'A1 mini'})
-        self.assertEqual(by_printer['H2D']['insights']['time_seconds'], 3600)
+        self.assertEqual(set(by_printer), {'H2D No1', 'P1S Old', 'A1', 'A1 mini'})
+        self.assertEqual(by_printer['H2D No1']['insights']['time_seconds'], 3600)
         for printer in ('P1S Old', 'A1', 'A1 mini'):
             self.assertIsNone(by_printer[printer]['insights']['time_seconds'])
             self.assertEqual(by_printer[printer]['shared_source_id'], original_id)
@@ -82,7 +82,7 @@ class ExistingMasterPrinterTests(unittest.TestCase):
                 {'action': 'save', 'hours': 2, 'minutes': 30, 'filaments': []})
         updated = {f['printer']: f for f in self.files()}
         self.assertEqual(updated['A1']['insights']['time_seconds'], 9000)
-        self.assertEqual(updated['H2D']['insights']['time_seconds'], 3600)
+        self.assertEqual(updated['H2D No1']['insights']['time_seconds'], 3600)
 
     def test_assignment_started_from_a_printer_copy_extends_same_group(self):
         original_id = self.original()
@@ -92,7 +92,7 @@ class ExistingMasterPrinterTests(unittest.TestCase):
         files = self.files()
         self.assertEqual(len(files), 3)
         for file in files:
-            self.assertEqual(set(file['shared_printers']), {'H2D', 'P1S New', 'A1 mini'})
+            self.assertEqual(set(file['shared_printers']), {'H2D No1', 'P1S New', 'A1 mini'})
             self.assertEqual(file['shared_source_id'], original_id)
 
 

@@ -88,6 +88,11 @@ jobs:
       - name: Temperatur und Peak-Historie gezielt prüfen
         run: python -m unittest discover -s tests -p test_tablet_peak_reset.py -v
 
+      - name: Druckerzuordnung und Masterdateien prüfen
+        run: |
+          python -m unittest discover -s tests -p test_printer_monitor.py -v
+          python -m unittest discover -s tests -p test_existing_master_printers.py -v
+
       - name: Private Daten suchen
         run: python scripts/check_public.py
 

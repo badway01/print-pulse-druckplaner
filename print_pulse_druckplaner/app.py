@@ -79,7 +79,7 @@ except ImportError:
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.24'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.25'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -88,8 +88,8 @@ MASTER_IMPORT_ROOT = Path(os.environ.get("PP_MASTER_IMPORT_DIR", "/share/print-p
 MAX_MASTER_SIZE = 100 * 1024 * 1024
 MASTER_CHUNK_SIZE = 2 * 1024 * 1024  # Streaming ingress: fewer requests, adaptive fallback in client.
 MASTER_UPLOAD_LOCK = threading.RLock()
-PRINTERS = ("H2D","H2D No2","P1S Old","P1S New","Snapmaker U1","X2D","A1","A1 mini","Prusa MK4")
-MONITOR_PRINTERS = ("H2D","H2D No2","P1S Old","P1S New","Snapmaker U1","X2D","A1")
+PRINTERS = ("H2D No1","H2D No2","P1S Old","P1S New","Snapmaker U1","X2D","A1","A1 mini","Prusa MK4")
+MONITOR_PRINTERS = ("H2D No1","H2D No2","P1S Old","P1S New","Snapmaker U1","X2D","A1")
 MONITOR_FIELDS = ("status","progress","remaining","filename","nozzle","nozzle_left","nozzle_right",
                   "bed","chamber","layer","total_layers","stage","active_tray",
                   "head0","head1","head2","head3","ams1","ams2","ams3","ams4")
@@ -1795,7 +1795,7 @@ def sync_compatible_bambu_settings(data):
         sync_master_revisions(db)
     source,source_path=master_download_record(source_id)
     target,target_path=master_download_record(target_id)
-    if source['printer'] not in ('H2D','H2D No2') or target['printer'] not in ('P1S Old','P1S New'):
+    if source['printer'] not in ('H2D No1','H2D No2') or target['printer'] not in ('P1S Old','P1S New'):
         raise ValueError('Kompatible Bambu-Einstellungen nur von H2D zu P1S übernehmen.')
     if source['listing_id']!=target['listing_id'] or source['variant_id']!=target['variant_id']:
         raise ValueError('Die Projekte gehören nicht zum selben Modell und derselben Variante.')
@@ -1992,9 +1992,9 @@ def print_tools_overview(listing_id=None):
             ' ORDER BY d.listing_id,d.variant_id',args)]
         # A newer H2D project signals possible shared-setting changes.
         h2d={(f['listing_id'],f['variant_id']):int(f['modified'] or f['created'])
-             for f in files if f['printer']=='H2D' and not f['is_history']}
+             for f in files if f['printer']=='H2D No1' and not f['is_history']}
         for file in files:
-            file['needs_review']=not file['is_history'] and file['printer']!='H2D' and (
+            file['needs_review']=not file['is_history'] and file['printer']!='H2D No1' and (
                 not file['verified'] or
                 h2d.get((file['listing_id'],file['variant_id']),0)>int(file['modified'] or 0))
         # v0.11.x stores two optional filament columns. Old installations may
@@ -2522,7 +2522,7 @@ def homeassistant_states(force=False):
     """Read-only Supervisor proxy, never expose the authentication token to a browser."""
     now=time.monotonic()
     with HA_CACHE_LOCK:
-        if not force and HA_CACHE["at"] and now-HA_CACHE["at"] < HA_CACHE_SECONDS:
+        if not force and HA_CACHE["at"] and now-HA_CACHE["at"] < (3 if HA_CACHE["error"] else HA_CACHE_SECONDS):
             if HA_CACHE["error"]: raise RuntimeError(HA_CACHE["error"])
             return HA_CACHE["data"]
         token=os.environ.get('SUPERVISOR_TOKEN') or os.environ.get('HASSIO_TOKEN','')
@@ -2533,13 +2533,15 @@ def homeassistant_states(force=False):
         req=urllib.request.Request('http://supervisor/core/api/states',headers={
             'Authorization':'Bearer '+token,'Accept':'application/json'})
         try:
-            with urllib.request.urlopen(req,timeout=6) as response:
+            with urllib.request.urlopen(req,timeout=10) as response:
                 data=json.load(response)
             if not isinstance(data,list) or len(data)>50000:
                 raise ValueError('Ungültige Sensorantwort.')
             # Keep only entity states; avoid exposing arbitrary HA attributes.
             result={str(item['entity_id']):item for item in data
                     if isinstance(item,dict) and isinstance(item.get('entity_id'),str)}
+            if not result:
+                raise ValueError('Leere Sensorantwort.')
             HA_CACHE.update(at=time.monotonic(),data=result,error=None)
             return result
         except (urllib.error.URLError,TimeoutError,ValueError,KeyError,OSError) as exc:
@@ -2575,7 +2577,7 @@ PRINTER_ENTITY_SUFFIXES = {
 
 def printer_model_for_slug(slug):
     if re.search(r'(?:^|_)h2d_no_?2(?:_|$)',slug): return 'H2D No2'
-    if re.search(r'(?:^|_)h2d(?:_|$)',slug): return 'H2D'
+    if re.search(r'(?:^|_)h2d(?:_|$)',slug): return 'H2D No1'
     if re.search(r'(?:^|_)x2d(?:_|$)',slug): return 'X2D'
     if re.search(r'(?:^|_)p1s(?:_|$)',slug): return 'P1S'
     if re.search(r'(?:^|_)a1_?mini(?:_|$)',slug): return 'A1 mini'
@@ -2650,7 +2652,7 @@ def automatic_printer_bindings(bindings,candidates):
 # prove an entity ID exists. Shelly power switches are never printer status.
 # No tokens, IPs or private device credentials are stored.
 CONFIRMED_PRINTER_ENTITIES = {
-    'H2D': {
+    'H2D No1': {
         'status':'sensor.keller_h2d_druckstatus',
         'progress':'sensor.keller_h2d_druckfortschritt',
         'remaining':'sensor.keller_h2d_verbleibende_zeit',
@@ -3071,6 +3073,22 @@ def migrate_h2d_no2():
         put_cfg(db,'h2d_no2_migrated','1')
 
 
+def migrate_h2d_no1():
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        if cfg(db,'h2d_no1_name_01425')!='1':
+            tablet_monitor.rename_h2d_no1(db,cfg,put_cfg)
+            put_cfg(db,'h2d_no1_name_01425','1')
+
+
+def provision_h2d_no1(states):
+    with connect() as db:
+        if cfg(db,'h2d_no1_meter_01425')=='1':
+            return
+        db.execute('BEGIN IMMEDIATE')
+        tablet_monitor.provision_h2d_no1(db,cfg,put_cfg,states)
+
+
 def energy_settings():
     try: states=homeassistant_states()
     except RuntimeError: states={}
@@ -3407,6 +3425,7 @@ class Handler(BaseHTTPRequestHandler):
                         tablet_monitor.enrich_currents(
                             power_monitor.snapshot(states,settings),states),states)
                     result['history']=tablet_monitor.history(db,minutes)
+                    result['connection_events']=tablet_monitor.connection_events(db)
                     result['total_peak']=tablet_monitor.total_peak(db)
                     result['total_amps_peak']=tablet_monitor.total_amps_peak(db)
                     result['average_amps_24h']=tablet_monitor.average_amps_24h(db)
@@ -4181,12 +4200,38 @@ def widget_publish_loop():
         time.sleep(15)
 
 
+def observe_power_connection(available):
+    with connect() as db:
+        event=tablet_monitor.observe_connection(db,available)
+        topic=power_monitor.config(db,cfg)['ntfy_topic']
+    if event is not None and topic:
+        try:
+            power_monitor.send_ntfy(topic,'Stromüberwachung ohne Live-Daten',
+                'Seit mindestens 2 Minuten keine verwertbaren Leistungs- oder Stromdaten. Home Assistant und Shellys prüfen. Keine Aussage über die tatsächliche Last.','4')
+            with connect() as db:
+                tablet_monitor.mark_connection_alert(db,event)
+        except Exception:
+            log.warning('Verbindungswarnung derzeit nicht versendbar.')
+
+
 def power_alarm_loop():
     """Sample the tablet history every 15s and send opted-in ntfy warnings."""
     global WIDGET_READING
     while True:
         try:
             states=homeassistant_states()
+        except RuntimeError:
+            try:
+                observe_power_connection(False)
+            except Exception:
+                log.warning('HA-Verbindungsprotokoll derzeit nicht verfügbar.')
+            time.sleep(3)
+            continue
+        try:
+            try:
+                provision_h2d_no1(states)
+            except Exception:
+                log.warning('H2D-No1-Zuordnung derzeit nicht möglich.')
             # Provision the verified local profile separately from sampling.
             # A migration error must never interrupt power recording.
             for profile in tablet_monitor.CONSUMER_PROFILES:
@@ -4234,6 +4279,10 @@ def power_alarm_loop():
                     message=power_monitor.poll_alert(db,cfg,put_cfg,states)
                     fault=power_monitor.poll_fault_alert(db,cfg,put_cfg,states)
             WIDGET_READING=(reading,int(time.time()))
+            try:
+                observe_power_connection(tablet_monitor.has_live_power(reading))
+            except Exception:
+                log.warning('HA-Verbindungsprotokoll derzeit nicht verfügbar.')
             if fault:
                 power_monitor.send_ntfy(
                     fault['topic'],fault['title'],fault['message'],fault['priority'])
@@ -4278,6 +4327,7 @@ if __name__=='__main__':
     with connect() as db:
         db.execute('BEGIN IMMEDIATE')
         tablet_monitor.migrate_local_farm_status(db,cfg,put_cfg)
+    migrate_h2d_no1()
     threading.Thread(target=periodic_sync,daemon=True).start()
     threading.Thread(target=farm_poll_loop,daemon=True).start()
     threading.Thread(target=power_alarm_loop,daemon=True).start()

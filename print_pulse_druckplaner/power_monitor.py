@@ -12,7 +12,7 @@ import urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-DEVICES = ('H2D', 'H2D No2', 'P1S Old', 'P1S New', 'Snapmaker U1', 'X2D', 'A1', 'A1 mini', 'Kühlschrank')
+DEVICES = ('H2D No1', 'H2D No2', 'P1S Old', 'P1S New', 'Snapmaker U1', 'X2D', 'A1', 'A1 mini', 'Kühlschrank')
 PRINTER_COUNT = 8
 DEFAULT_WARNING = 2500
 DEFAULT_CRITICAL = 3200
@@ -124,7 +124,7 @@ def fault_status(states, settings=None):
         bindings=effective_bindings(settings,states)
         if not bindings.get('H2D No2') and not any(x['name']=='H2D No2' and x.get('power_entity') for x in active):
             known.pop('H2D No2',None)
-        for name in ('H2D','H2D No2'):
+        for name in ('H2D No1','H2D No2'):
             match=re.search(r'shellyplugsg3_([a-f0-9]{12})',bindings.get(name) or '')
             if match: known[name]=match.group(1)
         for item in active:
@@ -182,7 +182,7 @@ def snapshot(states, settings):
                         'energy_entity': item.get('energy_entity') or '',
                         'switch_entity': item.get('switch_entity') or '',
                         'configured_current_entity': item.get('current_entity') or ''})
-    actual = round(total, 1) if measured else None
+    actual = round(total, 1) if measured and (total>0 or measured==len(specs)) else None
     warning = settings['warning_w']
     critical = settings['critical_w']
     level = ('unknown' if actual is None else
@@ -190,8 +190,8 @@ def snapshot(states, settings):
              'warning' if actual >= warning else 'normal')
     printers = [d for d in devices if d['kind'] == 'printer']
     return {'watts': actual,
-            'amps': round(total / 230, 2) if measured else None,
-            'reference_percent_16a': round(total / 3680 * 100) if measured else None,
+            'amps': round(total / 230, 2) if actual is not None else None,
+            'reference_percent_16a': round(total / 3680 * 100) if actual is not None else None,
             'measured': measured, 'configured': configured,
             'printers_total': len(printers),
             'printers_configured': sum(bool(x['entity']) for x in printers),

@@ -23,22 +23,22 @@ class FarmTests(unittest.TestCase):
         farm.record_poll(self.db, [{"id": name, "state": state,
                                     "configured": configured}], now=t)
 
-    def item(self, now, days=1, name="H2D"):
+    def item(self, now, days=1, name="H2D No1"):
         return next(x for x in farm.summary(self.db, days, now=now)["printers"]
                     if x["printer"] == name)
 
     def test_initial_reading_does_not_invent_history(self):
-        self.poll("H2D", "printing", 10000)
+        self.poll("H2D No1", "printing", 10000)
         r = self.item(10000)
         self.assertEqual((r["printing_seconds"], r["observed_seconds"]), (0, 0))
         self.assertEqual(r["coverage_percent"], 0.0)
 
     def test_printing_and_idle_including_night_are_recorded(self):
-        self.poll("H2D", "printing", 10000)
-        self.poll("H2D", "printing", 10060)
-        self.poll("H2D", "finished", 10120)
-        self.poll("H2D", "idle", 10180)
-        self.poll("H2D", "idle", 10240)
+        self.poll("H2D No1", "printing", 10000)
+        self.poll("H2D No1", "printing", 10060)
+        self.poll("H2D No1", "finished", 10120)
+        self.poll("H2D No1", "idle", 10180)
+        self.poll("H2D No1", "idle", 10240)
         r = self.item(10240)
         self.assertEqual(r["printing_seconds"], 120)
         self.assertEqual(r["idle_seconds"], 120)
@@ -47,11 +47,11 @@ class FarmTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM pp_farm_intervals").fetchone()[0], 3)
 
     def test_offline_gap_is_unknown_not_idle_or_printing(self):
-        self.poll("H2D", "printing", 10000)
-        self.poll("H2D", "printing", 10060)
-        self.poll("H2D", "offline", 10120, configured=True)
-        self.poll("H2D", "idle", 10200)
-        self.poll("H2D", "idle", 10500)  # missed polls are not backfilled
+        self.poll("H2D No1", "printing", 10000)
+        self.poll("H2D No1", "printing", 10060)
+        self.poll("H2D No1", "offline", 10120, configured=True)
+        self.poll("H2D No1", "idle", 10200)
+        self.poll("H2D No1", "idle", 10500)  # missed polls are not backfilled
         r = self.item(10500)
         self.assertEqual(r["printing_seconds"], 120)
         self.assertEqual(r["observed_seconds"], 120)
@@ -83,7 +83,7 @@ class FarmTests(unittest.TestCase):
         self.assertNotIn("Prusa MK4",
                          [x["printer"] for x in farm.summary(self.db, 1, now=20700)["printers"]])
         with self.assertRaises(ValueError):
-            farm.manual_action(self.db, "H2D", "start", 20700)
+            farm.manual_action(self.db, "H2D No1", "start", 20700)
         with self.assertRaises(ValueError):
             farm.manual_action(self.db, "Prusa MK4", "unknown", 20700)
 
@@ -121,7 +121,7 @@ class FarmTests(unittest.TestCase):
             self.assertEqual(result["printing_seconds"], 0)
 
     def test_energy_measures_delta_and_skips_reset(self):
-        self.db.execute("INSERT INTO pp_farm_energy_config VALUES('H2D','sensor.energy')")
+        self.db.execute("INSERT INTO pp_farm_energy_config VALUES('H2D No1','sensor.energy')")
         def sample(value,at):
             farm.record_energy(self.db,{'sensor.energy':{'state':str(value),'attributes':{
                 'device_class':'energy','state_class':'total_increasing','unit_of_measurement':'kWh'}}},now=at)
@@ -130,14 +130,14 @@ class FarmTests(unittest.TestCase):
         sample(0,10120)
         sample(0.25,10180)
         result=farm.energy_summary(self.db,0)
-        self.assertEqual(result['H2D']['kwh'],0.75)
+        self.assertEqual(result['H2D No1']['kwh'],0.75)
         self.assertNotIn('X2D',result)
 
     def test_window_clips_old_intervals(self):
         t=10*86400
-        self.poll("H2D", "printing", t-80)
-        self.poll("H2D", "printing", t-20)
-        self.poll("H2D", "idle", t+40)
+        self.poll("H2D No1", "printing", t-80)
+        self.poll("H2D No1", "printing", t-20)
+        self.poll("H2D No1", "idle", t+40)
         self.assertEqual(self.item(t+40)["printing_seconds"], 120)
         self.assertEqual(self.item(t+40,days=7)["printing_seconds"], 120)
         with self.assertRaises(ValueError):

@@ -1,3 +1,8 @@
+## 0.14.25 – H2D No1 und stabile Live-Anzeige
+
+- H2D No1: logische Druckerbezeichnung vereinheitlicht, bestehende Druckerbindungen, 3MF-Datei-IDs, Dateipfade und Produktionshistorie bleiben erhalten. Eindeutige neue Shelly-Zuordnung nach HA-Entitäten; alter Messpunkt bleibt historisch separat.
+- Kurze Live-Ausfälle: letzte gültige Werte maximal 60 Sekunden als veraltet, Wiederholungsversuch nach 3 Sekunden, danach keine aktuellen Werte statt falscher Null. Serverprotokoll und einmalige ntfy-Warnung nach 120 Sekunden ohne verwertbare Leistung/Strom. Keine Schutzabschaltung.
+
 ## 0.14.24 – Shelly-Temperaturstatus und Diagnose
 
 - Dritter Lastbalken: höchste erfasste interne Shelly-Temperatur mit Messabdeckung. 55/65/75/85 °C als vorsorgliche Beobachtungsschwellen; echte Shelly-Überhitzungsmeldungen bleiben kritisch. Keine automatische Abschaltung.
