@@ -220,7 +220,7 @@ class PrinterMonitorTests(unittest.TestCase):
         states={row['entity_id']:row for row in rows}
         with patch.object(app,'homeassistant_states',return_value=states):
             result=app.printer_dashboard()
-        p=result['printers'][2]
+        p=next(p for p in result['printers'] if p['id']=='P1S New')
         self.assertEqual(result['auto_assigned'],['P1S New'])
         self.assertTrue(p['configured'])
         self.assertEqual((p['state'],p['progress']),('finished',100))
@@ -246,7 +246,7 @@ class PrinterMonitorTests(unittest.TestCase):
             entity('sensor.werkstatt_p1s_new_druckbetttemperatur','65','°C'),
             entity('sensor.keller_p1s_new_leistung',165,'W'))}
         with patch.object(app,'homeassistant_states',return_value=states):
-            p=app.printer_dashboard()['printers'][2]
+            p=next(p for p in app.printer_dashboard()['printers'] if p['id']=='P1S New')
         self.assertEqual(p['state'],'printing')
         self.assertEqual(p['progress'],58)
         self.assertEqual(p['remaining_seconds'],4500)
@@ -267,8 +267,8 @@ class PrinterMonitorTests(unittest.TestCase):
         )}
         with patch.object(app,'homeassistant_states',return_value=states):
             result=app.printer_dashboard()
-        self.assertFalse(result['printers'][2]['configured'])
-        self.assertEqual(result['printers'][2]['state'],'setup')
+        self.assertFalse(next(p for p in result['printers'] if p['id']=='P1S New')['configured'])
+        self.assertEqual(next(p for p in result['printers'] if p['id']=='P1S New')['state'],'setup')
         self.assertNotIn('P1S New',result['auto_assigned'])
 
     def test_no_guess_if_confirmed_device_missing(self):
@@ -278,7 +278,7 @@ class PrinterMonitorTests(unittest.TestCase):
         with patch.object(app,'homeassistant_states',return_value=states):
             result=app.printer_dashboard()
         self.assertEqual(result['auto_assigned'],[])
-        self.assertEqual(result['printers'][0]['state'],'setup')
+        self.assertEqual(next(p for p in result['printers'] if p['id']=='H2D No1')['state'],'setup')
 
     def test_two_p1s_remain_separate_and_offline_wipes_progress(self):
         app.save_printer_bindings({'printer':'P1S Old','entities':{
@@ -292,10 +292,10 @@ class PrinterMonitorTests(unittest.TestCase):
             entity('sensor.p1s_new_print_progress','70','%'))}
         with patch.object(app,'homeassistant_states',return_value=states):
             result=app.printer_dashboard()
-        self.assertEqual(result['printers'][1]['state'],'idle')
-        self.assertIsNone(result['printers'][1]['progress'])
-        self.assertEqual(result['printers'][2]['state'],'offline')
-        self.assertIsNone(result['printers'][2]['progress'])
+        self.assertEqual(next(p for p in result['printers'] if p['id']=='P1S Old')['state'],'idle')
+        self.assertIsNone(next(p for p in result['printers'] if p['id']=='P1S Old')['progress'])
+        self.assertEqual(next(p for p in result['printers'] if p['id']=='P1S New')['state'],'offline')
+        self.assertIsNone(next(p for p in result['printers'] if p['id']=='P1S New')['progress'])
         with patch.object(app,'homeassistant_states',side_effect=RuntimeError('Keine Verbindung')):
             lost=app.printer_dashboard()
         self.assertFalse(lost['connected'])
@@ -315,8 +315,8 @@ class PrinterMonitorTests(unittest.TestCase):
         states={x['entity_id']:x for x in state_rows}
         with patch.object(app,'homeassistant_states',return_value=states):
             response=app.printer_dashboard()
-        h2d=response['printers'][0]
-        u1=response['printers'][3]
+        h2d=next(p for p in response['printers'] if p['id']=='H2D No1')
+        u1=next(p for p in response['printers'] if p['id']=='Snapmaker U1')
         self.assertEqual(response['auto_assigned'],['H2D No1','Snapmaker U1'])
         self.assertEqual((h2d['state'],h2d['progress'],h2d['remaining_seconds']),('printing',65,2400))
         self.assertEqual((u1['state'],u1['progress'],u1['remaining_seconds']),('printing',11,600))
@@ -336,16 +336,16 @@ class PrinterMonitorTests(unittest.TestCase):
         with patch.object(app,'homeassistant_states',return_value=states):
             result=app.printer_dashboard()
         self.assertEqual(len([c for c in result['candidates'] if c['model']=='P1S']),2)
-        self.assertIsNone(result['printers'][1]['progress'])
-        self.assertEqual(result['printers'][1]['state'],'setup')
-        self.assertEqual(result['printers'][2]['state'],'setup')
+        self.assertIsNone(next(p for p in result['printers'] if p['id']=='P1S Old')['progress'])
+        self.assertEqual(next(p for p in result['printers'] if p['id']=='P1S Old')['state'],'setup')
+        self.assertEqual(next(p for p in result['printers'] if p['id']=='P1S New')['state'],'setup')
         self.assertEqual(result['auto_assigned'],[])
         chosen=next(c for c in result['candidates'] if '01p012' in c['id'])
         app.save_printer_bindings({'printer':'P1S Old','entities':chosen['entities']})
         with patch.object(app,'homeassistant_states',return_value=states):
             result=app.printer_dashboard()
-        self.assertEqual(result['printers'][1]['state'],'idle')
-        self.assertEqual(result['printers'][2]['state'],'setup')
+        self.assertEqual(next(p for p in result['printers'] if p['id']=='P1S Old')['state'],'idle')
+        self.assertEqual(next(p for p in result['printers'] if p['id']=='P1S New')['state'],'setup')
 
 
     def test_named_p1s_old_and_new_are_autoconfigured_without_crossing(self):
@@ -358,8 +358,8 @@ class PrinterMonitorTests(unittest.TestCase):
             result=app.printer_dashboard()
         self.assertEqual(result['bindings']['P1S Old']['status'],'sensor.keller_p1s_old_print_status')
         self.assertEqual(result['bindings']['P1S New']['status'],'sensor.keller_p1s_new_print_status')
-        self.assertEqual(result['printers'][1]['progress'],32)
-        self.assertIsNone(result['printers'][2]['progress'])
+        self.assertEqual(next(p for p in result['printers'] if p['id']=='P1S Old')['progress'],32)
+        self.assertIsNone(next(p for p in result['printers'] if p['id']=='P1S New')['progress'])
 
     def test_ams_helpers_without_printer_integration_are_not_false_positives(self):
         states={x['entity_id']:x for x in (
@@ -377,7 +377,7 @@ class PrinterMonitorTests(unittest.TestCase):
             entity('sensor.h2d_xyz_print_status','running'))}
         with patch.object(app,'homeassistant_states',return_value=states):
             result=app.printer_dashboard()
-        self.assertFalse(result['printers'][0]['configured'])
+        self.assertFalse(next(p for p in result['printers'] if p['id']=='H2D No1')['configured'])
         self.assertEqual(len(result['candidates']),2)
 
     def test_invalid_mappings_rejected_and_empty_source_safe(self):
