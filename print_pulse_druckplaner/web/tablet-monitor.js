@@ -305,6 +305,39 @@
   byId('connection').dataset.state='ok';
   byId('connection-text').textContent='Live · HA verbunden';
  }
+ function temperatureTone(value){
+  return value==null?'unknown':value>=75?'critical':value>=65?'elevated':value>=55?'warning':'normal';
+ }
+ function renderTemperature(d){
+  const devices=d?.devices||[];
+  const measured=devices.filter(x=>Number.isFinite(x.shelly_health?.temperature));
+  const hottest=measured.reduce((best,x)=>!best||x.shelly_health.temperature>best.shelly_health.temperature?x:best,null);
+  const value=hottest?.shelly_health.temperature??null;
+  const overheat=(d?.faults||[]).filter(f=>f.type==='Überhitzung'&&f.state==='on');
+  const tone=overheat.length?'critical':temperatureTone(value);
+  const labels={unknown:'Keine Temperaturwerte',normal:'Unauffällig · erfasst',warning:'Erhöht',elevated:'Warnbereich',critical:value>=85?'Kritisch':'Hohe Temperatur'};
+  const label=overheat.length?'Shelly-Überhitzung':labels[tone];
+  const note=(hottest?'Wärmster: '+hottest.name+' · ':'')+measured.length+'/'+devices.length+' Temperaturwerte'+(overheat.length?' · '+overheat.map(x=>x.device).join(', '):'');
+  setRowStatus('temp-load-row','temp-status','temp-status-title','temp-status-detail',tone,label,note);
+  const pin=byId('temp-load-pin'),track=byId('temp-load-gradient');
+  const pos=value==null?4:Math.max(4,Math.min(96,value));
+  pin.style.left=pos+'%';track.style.setProperty('--marker-left',pos+'%');
+  byId('temp-load-pin-value').textContent=value==null?'– °C':fmt(value,1)+' °C';
+  if(value==null)track.removeAttribute('aria-valuenow');
+  else track.setAttribute('aria-valuenow',String(Math.max(0,Math.min(100,value))));
+  if(tone==='critical')byId('load-card').dataset.level='critical';
+  else if(['warning','elevated'].includes(tone)&&byId('load-card').dataset.level!=='critical')byId('load-card').dataset.level='warning';
+  const peaks=devices.filter(x=>Number.isFinite(x.shelly_health?.peak?.temperature));
+  const peak=peaks.reduce((best,x)=>!best||x.shelly_health.peak.temperature>best.shelly_health.peak.temperature?x:best,null);
+  byId('health-summary').textContent=measured.length+'/'+devices.length+' · '+(peak?'Peak '+fmt(peak.shelly_health.peak.temperature,1)+' °C':'Noch kein Peak');
+  const tempText=v=>v==null?'–':fmt(v,1)+' °C';
+  byId('health-rows').innerHTML=devices.map(x=>{
+   const h=x.shelly_health||{};
+   const age=h.boot_at&&d?.updated?Math.max(0,d.updated-h.boot_at):null;
+   const uptime=age==null?'–':Math.floor(age/86400)+' T '+Math.floor(age%86400/3600)+' h';
+   return '<tr><td>'+esc(x.name)+'</td><td><span class="temp-chip '+temperatureTone(h.temperature)+'">'+esc(tempText(h.temperature))+'</span></td><td>'+esc(tempText(h.avg_24h))+'</td><td title="'+esc(h.peak?dateTime(h.peak.at)+' · '+h.peak.phase:'Noch kein Peak')+'">'+esc(tempText(h.peak?.temperature))+'</td><td>'+esc(h.rssi==null?'–':h.rssi+' dBm')+'</td><td>'+esc(uptime)+'</td><td>'+esc(h.restarts_30d??'–')+'</td></tr>';
+  }).join('')||'<tr><td colspan="7">Keine aktuellen Daten</td></tr>';
+ }
  function loadBar(d){
   const warn=Number(d.warning_w)||2500,critical=Number(d.critical_w)||3200;
   const max=critical*1.18;
@@ -551,6 +584,12 @@
   byId('pd-watts').textContent=power(item.watts);
   byId('pd-shelly-temp').textContent=item.shelly_temperature==null?'– °C':fmt(item.shelly_temperature,1)+' °C';
   byId('pd-shelly-energy').textContent=item.energy_kwh==null?'– kWh':fmt(item.energy_kwh,3)+' kWh';
+  const h=item.shelly_health||{};
+  byId('pd-shelly-temp').dataset.tone=temperatureTone(h.temperature);
+  byId('pd-health-wifi').textContent=h.rssi==null?'– dBm':h.rssi+' dBm';
+  const age=h.boot_at&&current.updated?Math.max(0,current.updated-h.boot_at):null;
+  byId('pd-health-uptime').textContent=age==null?'–':Math.floor(age/86400)+' T '+Math.floor(age%86400/3600)+' h';
+  byId('pd-health-restarts').textContent=h.restarts_30d??'–';
   byId('pd-amps').textContent=item.amps==null?'– A':
    (item.amps_source==='shelly'?'':'≈ ')+fmt(item.amps,3)+' A';
  }
@@ -666,7 +705,40 @@
    row('Netzfrequenz',electrical.frequency==null?'– Hz':fmt(electrical.frequency,2)+' Hz')+
    ['Überhitzung','Überlast','Überstrom','Überspannung'].map(label=>row(label,faults.get(label)==='on'?'Störung':faults.get(label)==='off'?'Normal':'Unbekannt')).join('');
  }
+ function renderHealthDetail(data){
+  const h=data.shelly_health||{},peak=h.peak;
+  const temp=v=>v==null?'– °C':fmt(v,1)+' °C';
+  byId('pd-health-average').textContent=temp(h.avg_24h);
+  byId('pd-health-max24').textContent=temp(h.max_24h);
+  byId('pd-health-peak').textContent=temp(peak?.temperature);
+  byId('pd-health-peak-note').textContent=peak?dateTime(peak.at)+' · '+peak.phase+(peak.watts!=null?' · '+power(peak.watts):'')+(peak.amps!=null?' · '+fmt(peak.amps,3)+' A':''):(h.reset_at?'Reset '+dateTime(h.reset_at):'Noch kein Peak');
+  byId('pd-reset-temp').disabled=!h.id;
+  const series=h.series||[],host=byId('pd-health-chart');
+  if(!series.length)host.innerHTML='<p class="pd-empty">Temperaturaufzeichnung beginnt ab Update.</p>';
+  else{
+   const span=({ '1h':3600,'24h':86400,'7d':604800,'30d':2592000})[data.period]||86400;
+   const end=Number(data.updated)||Math.floor(Date.now()/1000),begin=end-span;
+   const x=at=>48+Math.max(0,Math.min(1,(at-begin)/span))*830;
+   const high=Math.max(100,...series.map(s=>s.maximum||0)),low=Math.min(0,...series.map(s=>s.temperature||0));
+   const y=v=>15+(high-v)/(high-low)*135;
+   const grid=[0,25,50,75,100].map(v=>'<line x1="48" x2="878" y1="'+y(v)+'" y2="'+y(v)+'" stroke="currentColor" opacity=".12"/><text x="42" y="'+(y(v)+4)+'" text-anchor="end">'+v+' °C</text>').join('');
+   const line=(field,color)=>{
+    let path='',last=null;
+    for(const s of series){
+     if(!Number.isFinite(s[field])){last=null;continue}
+     path+=(!last||s.at-last>(h.series_step||300)*1.5?'M':'L')+x(s.at).toFixed(1)+' '+y(s[field]).toFixed(1)+' ';
+     last=s.at;
+    }
+    return '<path d="'+path+'" stroke="'+color+'" stroke-width="2" fill="none"/>';
+   };
+   const ticks=[0,.25,.5,.75,1].map(f=>'<text x="'+(48+830*f)+'" y="175" text-anchor="middle">'+esc(dateTime(begin+span*f))+'</text>').join('');
+   host.innerHTML='<svg class="pd-plot" viewBox="0 0 920 185" role="img" aria-label="Temperaturverlauf Mittel und Maximum">'+grid+line('temperature','#36a567')+line('maximum','#d99a32')+ticks+'</svg>';
+  }
+  byId('pd-health-phases').innerHTML=(h.phases||[]).map(x=>'<tr><td>'+esc(x.phase)+'</td><td>'+esc(temp(x.average))+'</td><td>'+esc(temp(x.maximum))+'</td><td>'+esc(power(x.watts))+'</td><td>'+esc(x.amps==null?'– A':fmt(x.amps,3)+' A')+'</td></tr>').join('')||'<tr><td colspan="5">Noch keine Messwerte</td></tr>';
+  byId('pd-health-events').textContent=(h.restart_events||[]).map(x=>dateTime(x.boot_at)).join(' · ')||'Keine Neustarts im erfassten Zeitraum erkannt';
+ }
  function renderPrinterDetail(data){
+  renderHealthDetail(data);
   const summary=data.summary||{};
   const other=data.kind==='other';
   const avgCount=Number(data.samples)||0;
@@ -750,9 +822,24 @@
    byId('pd-chart').innerHTML='<p class="pd-empty">'+esc(error.message)+'</p>';
    byId('pd-phase-rows').innerHTML='<tr><td colspan="6">Keine Phasendaten verfügbar.</td></tr>';
    byId('pd-events').innerHTML='<p>Keine Ereignisse verfügbar.</p>';
+   byId('pd-health-chart').textContent='Temperaturdaten nicht verfügbar.';
+   byId('pd-health-phases').innerHTML='';byId('pd-health-events').textContent='';byId('pd-reset-temp').disabled=true;
    for(const id of ['pd-consumer-energy','pd-consumer-load','pd-consumer-health'])byId(id).innerHTML='<p>Keine Daten verfügbar.</p>';
   }
  }
+ byId('pd-reset-temp').addEventListener('click',async()=>{
+  if(!activeDeviceEntity||!latestDetail?.shelly_health?.id)return;
+  const entity=activeDeviceEntity,btn=byId('pd-reset-temp');
+  if(!window.confirm('Temperaturpeak dieses Shellys zurücksetzen? Der Verlauf bleibt erhalten.'))return;
+  btn.disabled=true;
+  try{
+   const res=await fetch(resetBase.href,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'reset_temperature_peak',entity})});
+   const data=await res.json();if(!res.ok||!data.ok)throw Error(data.error||'Reset fehlgeschlagen');
+   if(entity===activeDeviceEntity)await loadDetail();
+   refresh();
+  }catch(e){if(entity===activeDeviceEntity)byId('pd-reset-feedback').textContent=e.message}
+  finally{if(entity===activeDeviceEntity)btn.disabled=!latestDetail?.shelly_health?.id}
+ });
  let detailResetBusy=false;
  async function resetDetailPeak(kind){
   if(detailResetBusy||!activeDeviceEntity||!latestDetail)return;
@@ -801,6 +888,10 @@
   if(!option)return;
   activeDeviceEntity=entity;
   latestDetail=null;
+  byId('pd-health-chart').innerHTML='<p>Lade Temperaturdaten …</p>';
+  byId('pd-health-phases').innerHTML='';byId('pd-health-events').textContent='';
+  for(const id of ['pd-health-average','pd-health-max24','pd-health-peak','pd-health-peak-note'])byId(id).textContent='–';
+  byId('pd-reset-temp').disabled=true;
   const other=option.kind==='other';
   byId('pd-device-glyph').textContent=other?'◈':'▣';
   byId('pd-printer-phases').hidden=other;
@@ -973,7 +1064,7 @@
   byId('measured').textContent=(d.measured??0)+' / '+(d.devices||[]).length;
   byId('warning').textContent=power(d.warning_w);
   byId('critical').textContent=power(d.critical_w);
-  renderPrintCosts(d);renderConsumption(d);status(d);loadBar(d);renderDevices(d);renderPeakHistory(d);renderFaults(d);chart(d);
+  renderPrintCosts(d);renderConsumption(d);status(d);renderTemperature(d);loadBar(d);renderDevices(d);renderPeakHistory(d);renderFaults(d);chart(d);
   if(activeDeviceEntity&&detailDialog.open){
    updateDetailLive();
    if(Date.now()-detailLastFetch>30000)loadDetail();
@@ -997,6 +1088,7 @@
    for(const id of ['kpi-watts','kpi-amps','kpi-peak'])cardLevel(id,'unknown','Keine aktuellen Daten');
    for(const key of ['printer','other'])cardLevel('kpi-group-'+key,'unknown','Keine aktuellen Daten');
    for(const name of ['watt-load-row','amps-load-row'])byId(name).dataset.level='unknown';
+   renderTemperature(null);
    byId('status-title').textContent='Verbindung unterbrochen';
    byId('status-detail').textContent=e.message;
    byId('amp-status-title').textContent='Verbindung unterbrochen';

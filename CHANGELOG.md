@@ -1,3 +1,8 @@
+## 0.14.24 – Shelly-Temperaturstatus und Diagnose
+
+- Dritter Lastbalken: höchste erfasste interne Shelly-Temperatur mit Messabdeckung. 55/65/75/85 °C als vorsorgliche Beobachtungsschwellen; echte Shelly-Überhitzungsmeldungen bleiben kritisch. Keine automatische Abschaltung.
+- Aufklappbare Diagnose aller aktiven Geräte, Temperatur, Ø/Peak, WLAN, Betriebszeit, beobachtete Neustarts. 5-Minuten-Temperaturhistorie bis 30 Tage mit Druckphase, Leistung und direkt gemessenem Strom; Peak-Reset ohne Verlaufsverlust. Aufzeichnung ab Update. ntfy bei 75/85 °C über bestehendes Topic, Wiederbewaffnung nach Abkühlung unter 70 °C.
+
 ## 0.14.23 – Verbrauchsstatistik und Geräteübersicht
 
 - Geräteübersicht: statt letztem Druckpreis und kumuliertem Energiezähler jetzt Ø A (24 h) und geschätzte kWh heute. Peak-Tooltips mit Zeit und verfügbarer Druckphase. Gesamtzähler und optionaler Shelly-Temperaturwert in Gerätedetails. Aufklappbare Drucker-Verbrauchsstatistik heute/Woche/Monat mit tarifbasierten geschätzten Kosten, Messzeit und Balken je Drucker. Keine Hochrechnung von Messlücken. Bestehende Historie, Warnungen und Druckkostenaufzeichnung bleiben erhalten.

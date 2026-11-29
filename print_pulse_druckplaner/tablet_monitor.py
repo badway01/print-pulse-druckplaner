@@ -7,6 +7,7 @@ import json
 import math
 import re
 import time
+from datetime import datetime
 power_monitor = None  # Injected by app.py, also works when loaded by file-path tests.
 
 REGISTRY_KEY = "tablet_monitor_devices"
@@ -362,27 +363,191 @@ def resolve_switch_state(device, states):
     return state if state in ("on", "off") else None
 
 
+def shelly_identity(device):
+    ids={m.group(1) for field in ("configured_current_entity","current_entity","entity","switch_entity","energy_entity")
+         if (m:=SHELLY_ID.search(device.get(field) or ""))}
+    return next(iter(ids)) if len(ids)==1 else None
+
+
+def shelly_diagnostics(device, states):
+    """Match only the same physical plug; no name or cross-device guessing."""
+    ident=shelly_identity(device)
+    result={"id":ident,"temperature":None,"rssi":None,"boot_at":None}
+    if not ident:
+        return result
+    prefix="sensor.shellyplugsg3_"+ident+"_"
+    for field,suffix,cls,unit in (
+            ("temperature","temperatur","temperature","°C"),
+            ("rssi","signalstarke","signal_strength","dBm"),
+            ("boot_at","betriebszeit","uptime",None)):
+        candidates=[]
+        for key,item in states.items():
+            if not key.startswith(prefix) or not isinstance(item,dict):
+                continue
+            attrs=item.get("attributes") or {}
+            if attrs.get("device_class")!=cls or (unit and attrs.get("unit_of_measurement")!=unit):
+                continue
+            try:
+                if field=="boot_at":
+                    stamp=datetime.fromisoformat(str(item.get("state")).replace("Z","+00:00"))
+                    if stamp.tzinfo is None:
+                        continue
+                    value=int(stamp.timestamp())
+                    if not 0<value<=time.time()+300:
+                        continue
+                else:
+                    value=float(item.get("state"))
+                    lo,hi=(-40,150) if field=="temperature" else (-120,0)
+                    if not math.isfinite(value) or not lo<=value<=hi:
+                        continue
+            except (ValueError,TypeError,OverflowError,OSError):
+                continue
+            candidates.append((key,value))
+        exact=next((v for key,v in candidates if key==prefix+suffix),None)
+        result[field]=exact if exact is not None else candidates[0][1] if len(candidates)==1 else None
+    return result
+
+
 def shelly_temperature(device, states):
-    """Only unambiguous internal temperature from the exact mapped Shelly."""
-    match = next((m for field in ("configured_current_entity","current_entity","entity","switch_entity")
-                  if (m := SHELLY_ID.search(device.get(field) or ""))),None)
-    if not match:
-        return None
-    prefix="sensor.shellyplugsg3_"+match.group(1)+"_"
-    candidates=[]
-    for key,item in states.items():
-        if not key.startswith(prefix) or not isinstance(item,dict):
+    return shelly_diagnostics(device,states)["temperature"]
+
+
+def temperature_level(value):
+    if value is None:
+        return 0
+    return 4 if value>=85 else 3 if value>=75 else 2 if value>=65 else 1 if value>=55 else 0
+
+
+def ensure_shelly_health(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_shelly_health_5m(
+        plug TEXT NOT NULL,bucket INTEGER NOT NULL,phase TEXT NOT NULL,
+        n INTEGER NOT NULL,temp_sum REAL NOT NULL,temp_max REAL NOT NULL,
+        peak_at INTEGER NOT NULL,watts_count INTEGER NOT NULL,watts_sum REAL NOT NULL,
+        amps_count INTEGER NOT NULL,amps_sum REAL NOT NULL,
+        PRIMARY KEY(plug,bucket,phase))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_shelly_health_peak(
+        plug TEXT PRIMARY KEY,temperature REAL NOT NULL,at INTEGER NOT NULL,
+        phase TEXT NOT NULL,watts REAL,amps REAL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_shelly_health_reset(
+        plug TEXT PRIMARY KEY,at INTEGER NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_shelly_health_reset_log(
+        plug TEXT NOT NULL,at INTEGER NOT NULL,previous REAL,previous_at INTEGER,
+        phase TEXT,PRIMARY KEY(plug,at))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_shelly_health_boot(
+        plug TEXT PRIMARY KEY,boot_at INTEGER NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_shelly_health_restart(
+        plug TEXT NOT NULL,boot_at INTEGER NOT NULL,observed_at INTEGER NOT NULL,
+        PRIMARY KEY(plug,boot_at))""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_shelly_health_alert(
+        plug TEXT PRIMARY KEY,level INTEGER NOT NULL)""")
+
+
+def record_shelly_health(db, devices, states, phase_label, now=None):
+    """Sample diagnostics independently of printer state and electrical validity."""
+    now=int(time.time() if now is None else now)
+    ensure_shelly_health(db)
+    pending=[]
+    seen=set()
+    for device in devices:
+        diag=shelly_diagnostics(device,states)
+        ident=diag["id"]
+        if not ident or ident in seen:
             continue
-        attrs=item.get("attributes") or {}
-        if attrs.get("device_class")!="temperature" or attrs.get("unit_of_measurement")!="°C":
+        seen.add(ident)
+        boot=diag["boot_at"]
+        if boot is not None:
+            old=db.execute("SELECT boot_at FROM pp_shelly_health_boot WHERE plug=?",(ident,)).fetchone()
+            if old and boot>old["boot_at"]:
+                db.execute("INSERT OR IGNORE INTO pp_shelly_health_restart VALUES(?,?,?)",(ident,boot,now))
+            if not old or boot>=old["boot_at"]:
+                db.execute("INSERT OR REPLACE INTO pp_shelly_health_boot VALUES(?,?)",(ident,boot))
+        temp=diag["temperature"]
+        if temp is None:
             continue
-        try:
-            value=float(item.get("state"))
-        except (ValueError,TypeError):
-            continue
-        if math.isfinite(value) and -40<=value<=150:
-            candidates.append(value)
-    return candidates[0] if len(candidates)==1 else None
+        phase=str(phase_label(device) or "Unbekannt")[:80]
+        watts,amps=device.get("watts"),device.get("amps")
+        w=int(isinstance(watts,(int,float)) and math.isfinite(watts) and watts>=0)
+        a=int(device.get("amps_source")=="shelly" and isinstance(amps,(int,float)) and math.isfinite(amps) and amps>=0)
+        db.execute("""INSERT INTO pp_shelly_health_5m VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(plug,bucket,phase) DO UPDATE SET
+            n=n+1,temp_sum=temp_sum+excluded.temp_sum,
+            peak_at=CASE WHEN excluded.temp_max>temp_max THEN excluded.peak_at ELSE peak_at END,
+            temp_max=MAX(temp_max,excluded.temp_max),
+            watts_count=watts_count+excluded.watts_count,watts_sum=watts_sum+excluded.watts_sum,
+            amps_count=amps_count+excluded.amps_count,amps_sum=amps_sum+excluded.amps_sum""",
+            (ident,now//300*300,phase,1,temp,temp,now,w,watts if w else 0,a,amps if a else 0))
+        db.execute("""INSERT INTO pp_shelly_health_peak VALUES(?,?,?,?,?,?)
+            ON CONFLICT(plug) DO UPDATE SET temperature=excluded.temperature,at=excluded.at,
+            phase=excluded.phase,watts=excluded.watts,amps=excluded.amps
+            WHERE excluded.temperature>temperature""",(ident,temp,now,phase,watts if w else None,amps if a else None))
+        alert=db.execute("SELECT level FROM pp_shelly_health_alert WHERE plug=?",(ident,)).fetchone()
+        sent=alert["level"] if alert else 0
+        level=temperature_level(temp)
+        if temp<70 and sent:
+            db.execute("DELETE FROM pp_shelly_health_alert WHERE plug=?",(ident,))
+        if level>=3 and level>sent:
+            pending.append({"id":ident,"name":device["name"],"temperature":temp,"level":level})
+    if now%300<16:
+        db.execute("DELETE FROM pp_shelly_health_5m WHERE bucket<?",(now-32*86400,))
+    return pending
+
+
+def mark_shelly_temperature_alert(db, alert):
+    ensure_shelly_health(db)
+    db.execute("""INSERT INTO pp_shelly_health_alert VALUES(?,?)
+        ON CONFLICT(plug) DO UPDATE SET level=MAX(level,excluded.level)""",(alert["id"],alert["level"]))
+
+
+def shelly_health(db,device,states,period=None,now=None):
+    now=int(time.time() if now is None else now)
+    ensure_shelly_health(db)
+    result=shelly_diagnostics(device,states)
+    ident=result["id"]
+    result.update(avg_24h=None,max_24h=None,peak=None,restarts_30d=None,reset_at=None)
+    if not ident:
+        return result
+    avg=db.execute("""SELECT SUM(temp_sum)/SUM(n) AS avg,MAX(temp_max) AS max
+        FROM pp_shelly_health_5m WHERE plug=? AND bucket>=? AND bucket<=?""",
+        (ident,(now-86400)//300*300,now)).fetchone()
+    result.update(avg_24h=avg["avg"],max_24h=avg["max"])
+    peak=db.execute("SELECT temperature,at,phase,watts,amps FROM pp_shelly_health_peak WHERE plug=?",(ident,)).fetchone()
+    result["peak"]=dict(peak) if peak else None
+    reset=db.execute("SELECT at FROM pp_shelly_health_reset WHERE plug=?",(ident,)).fetchone()
+    result["reset_at"]=reset["at"] if reset else None
+    result["restarts_30d"]=db.execute("SELECT COUNT(*) FROM pp_shelly_health_restart WHERE plug=? AND observed_at>=?",(ident,now-30*86400)).fetchone()[0]
+    if period:
+        span,step={"1h":(3600,300),"24h":(86400,300),"7d":(604800,1800),"30d":(2592000,7200)}[period]
+        args=(ident,(now-span)//300*300,now)
+        result["series"]=[dict(r) for r in db.execute("""SELECT (bucket / ?) * ? AS at,
+            SUM(temp_sum)/SUM(n) AS temperature,MAX(temp_max) AS maximum,
+            SUM(watts_sum)/NULLIF(SUM(watts_count),0) AS watts,
+            SUM(amps_sum)/NULLIF(SUM(amps_count),0) AS amps
+            FROM pp_shelly_health_5m WHERE plug=? AND bucket>=? AND bucket<=?
+            GROUP BY (bucket / ?) ORDER BY at""",(step,step,*args,step))]
+        result["series_step"]=step
+        result["phases"]=[dict(r) for r in db.execute("""SELECT phase,SUM(temp_sum)/SUM(n) AS average,
+            MAX(temp_max) AS maximum,SUM(watts_sum)/NULLIF(SUM(watts_count),0) AS watts,
+            SUM(amps_sum)/NULLIF(SUM(amps_count),0) AS amps
+            FROM pp_shelly_health_5m WHERE plug=? AND bucket>=? AND bucket<=?
+            GROUP BY phase ORDER BY maximum DESC""",args)]
+        result["restart_events"]=[dict(r) for r in db.execute("""SELECT boot_at,observed_at
+            FROM pp_shelly_health_restart WHERE plug=? AND observed_at>=?
+            ORDER BY observed_at DESC LIMIT 50""",(ident,now-span))]
+    return result
+
+
+def reset_shelly_temperature(db,device,now=None):
+    ident=shelly_identity(device)
+    if not ident:
+        raise ValueError("Keine eindeutige Shelly-Zuordnung.")
+    now=int(time.time() if now is None else now)
+    ensure_shelly_health(db)
+    prev=db.execute("SELECT temperature,at,phase FROM pp_shelly_health_peak WHERE plug=?",(ident,)).fetchone()
+    db.execute("INSERT OR IGNORE INTO pp_shelly_health_reset_log VALUES(?,?,?,?,?)",
+               (ident,now,prev["temperature"] if prev else None,prev["at"] if prev else None,prev["phase"] if prev else None))
+    db.execute("DELETE FROM pp_shelly_health_peak WHERE plug=?",(ident,))
+    db.execute("INSERT OR REPLACE INTO pp_shelly_health_reset VALUES(?,?)",(ident,now))
+    return {"ok":True,"reset_at":now}
 
 
 def enrich_currents(snapshot, states):

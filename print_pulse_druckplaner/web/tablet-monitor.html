@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f8f5">
 <title>Print &amp; Pulse | Stromüberwachung Live</title>
-<link rel="stylesheet" href="tablet-monitor.css?v=0.14.23">
-<script src="homescreen-link.js?v=0.14.1" defer></script><script src="tablet-monitor.js?v=0.14.23" defer></script>
+<link rel="stylesheet" href="tablet-monitor.css?v=0.14.24">
+<script src="homescreen-link.js?v=0.14.1" defer></script><script src="tablet-monitor.js?v=0.14.24" defer></script>
 </head>
 <body data-theme="light">
 <div class="monitor-shell">
@@ -43,9 +43,9 @@
     <small id="group-other-note">Warte auf Messwerte</small><span class="card-status-label group-status" id="kpi-group-other-status">Warte auf Messwerte</span></div></article>
   </section>
   </div>
-  <section class="load-card dual-load" id="load-card" data-level="unknown" aria-label="Zwei getrennte Laststatus-Balken">
+  <section class="load-card dual-load" id="load-card" data-level="unknown" aria-label="Watt-, Ampere- und Temperaturstatus">
    <div class="dual-load-heading">
-    <div><h2>Laststatus</h2><p>Watt und Ampere separat überwacht</p></div>
+    <div><h2>Laststatus</h2><p>Watt, Ampere und Shelly-Temperatur separat überwacht</p></div>
     <div class="inline-peak" id="kpi-peak" data-card-level="unknown">
      <div class="inline-peak-value"><span>Strompeak gesamt (gemessen)</span><strong id="total-amps-peak">– A</strong></div>
      <button id="reset-amps-peaks" type="button" class="peak-reset-button" title="Gesamtpeak und alle aktuellen Max-A-Werte zurücksetzen">Max A zurücksetzen</button>
@@ -76,7 +76,15 @@
     </div>
     <div class="status" id="amp-status"><span class="status-symbol">?</span><div><strong id="amp-status-title">Prüfe Messdaten</strong><span id="amp-status-detail">Warte auf Shelly-Stromsensoren</span></div></div>
    </div>
-   <p class="dual-load-disclaimer">Ampere: Summe der erfassten Shelly-Geräteströme, nicht direkt am Sicherungsautomaten gemessen. Weitere Verbraucher am selben Stromkreis sind gegebenenfalls nicht enthalten. Die Anzeige ersetzt keine elektrische Schutzvorrichtung.</p>
+   <div class="load-bar-row temp-row" id="temp-load-row" data-level="unknown">
+    <div class="load-side-title"><span class="load-row-icon" aria-hidden="true">♨</span><strong>Temperaturstatus</strong></div>
+    <div class="load-row-main"><div class="load-gradient-box">
+      <div class="load-pin" id="temp-load-pin"><strong id="temp-load-pin-value">– °C</strong><i></i></div>
+      <div id="temp-load-gradient" class="load-gradient" role="progressbar" aria-label="Höchste interne Shelly-Temperatur" aria-valuemin="0" aria-valuemax="100"></div>
+     </div><div class="load-ticks temp-ticks"><span>0 °C</span><span>55 °C erhöht</span><span>65 °C Warnung</span><span>75 °C rot</span><span>85 °C kritisch</span></div></div>
+    <div class="status" id="temp-status"><span class="status-symbol">?</span><div><strong id="temp-status-title">Prüfe Temperatur</strong><span id="temp-status-detail">Warte auf Shelly-Sensoren</span></div></div>
+   </div>
+   <p class="dual-load-disclaimer">Temperatur: interner Shelly-Sensor, keine Kabel- oder Kontakttemperatur. Warnschwellen sind vorsorgliche Beobachtungswerte. Ampere: Summe der erfassten Shelly-Geräteströme, nicht direkt am Sicherungsautomaten gemessen. Weitere Verbraucher am selben Stromkreis sind gegebenenfalls nicht enthalten. Die Anzeige ersetzt keine elektrische Schutzvorrichtung.</p>
   </section>
   <div class="bottom-grid">
    <section class="panel devices-panel">
@@ -99,6 +107,14 @@
     </section>
    </div>
   </div>
+  <details class="kpi-more consumption-panel" id="health-panel">
+   <summary><span class="kpi-more-label">⌄ Shelly-Gesundheitsüberwachung</span><span id="health-summary" class="kpi-more-count">Warte auf Sensoren</span></summary>
+   <div class="consumption-body table-wrap"><table class="devices-table health-table">
+    <thead><tr><th>Gerät</th><th>Temperatur</th><th>Ø 24 h</th><th>Peak seit Reset</th><th>WLAN</th><th>Betriebszeit</th><th>Neustarts 30 T</th></tr></thead>
+    <tbody id="health-rows"><tr><td colspan="7">Warte auf Messwerte</td></tr></tbody></table>
+    <p class="table-note">Aufzeichnung ab Update, 5-Minuten-Historie für 30 Tage. Neustarts nur bei beobachtetem Wechsel des Startzeitpunkts. Temperaturpeak je Shelly in Gerätedetails zurücksetzbar. ntfy bei 75 und 85 °C mit hinterlegtem Topic, erneute Meldung nach Abkühlung unter 70 °C. Keine automatische Abschaltung.</p>
+   </div>
+  </details>
   <details class="kpi-more consumption-panel" id="consumption-panel">
    <summary><span class="kpi-more-label">⌄ Energieverbrauch der Druckerfarm</span><span class="kpi-more-count">Heute · Woche · Monat</span></summary>
    <div class="consumption-body">
@@ -215,6 +231,21 @@
      <p>Messwerte werden geladen …</p>
     </div>
     <p class="pd-helper" id="pd-chart-note">Messungen entstehen ab Installation dieser Version.</p>
+   </section>
+   <section class="pd-panel" id="pd-health-panel">
+    <div class="pd-panel-heading"><h3>Shelly-Gesundheit &amp; Temperatur</h3><span>Zeitraum wie oben</span></div>
+    <div class="pd-kpis">
+     <div class="pd-kpi"><small>Ø Temperatur 24 h</small><strong id="pd-health-average">– °C</strong></div>
+     <div class="pd-kpi"><small>Max Temperatur 24 h</small><strong id="pd-health-max24">– °C</strong></div>
+     <div class="pd-kpi"><small>Temperaturpeak seit Reset</small><strong id="pd-health-peak">– °C</strong><span id="pd-health-peak-note"></span><button type="button" class="peak-reset-button" id="pd-reset-temp" disabled>Peak zurücksetzen</button></div>
+     <div class="pd-kpi"><small>WLAN</small><strong id="pd-health-wifi">– dBm</strong></div>
+     <div class="pd-kpi"><small>Betriebszeit</small><strong id="pd-health-uptime">–</strong></div>
+     <div class="pd-kpi"><small>Neustarts · 30 T</small><strong id="pd-health-restarts">–</strong></div>
+    </div>
+    <div class="pd-legend"><span><i class="pd-line-green"></i>Ø Temperatur</span><span>Orange: Maximum</span></div>
+    <div class="pd-chart" id="pd-health-chart"></div>
+    <div class="pd-table-scroll"><table class="pd-phase-table"><thead><tr><th>Phase</th><th>Ø °C</th><th>Max °C</th><th>Ø W</th><th>Ø A direkt</th></tr></thead><tbody id="pd-health-phases"></tbody></table></div>
+    <p class="pd-helper">Erkannte Neustarts: <span id="pd-health-events"></span>. Temperatur und Last stammen aus denselben Abfragen; die Temperatur reagiert zeitverzögert.</p>
    </section>
    <section class="pd-panel pd-phase-panel" id="pd-printer-phases">
     <div class="pd-panel-heading"><h3>Verbrauch nach Druckphase</h3>

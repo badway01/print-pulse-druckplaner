@@ -79,7 +79,7 @@ except ImportError:
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.23'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.24'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -3425,7 +3425,8 @@ class Handler(BaseHTTPRequestHandler):
                         for metric,at in (('watts',peak.get('watts_at')),('amps',peak.get('at'))):
                             entry['max_'+metric+'_context']=tablet_printer_detail.peak_context(db,key,metric,at) if key and at else None
                         entry['max_watts_at']=peak.get('watts_at')
-                        entry['shelly_temperature']=tablet_monitor.shelly_temperature(entry,states)
+                        entry['shelly_health']=tablet_monitor.shelly_health(db,entry,states)
+                        entry['shelly_temperature']=entry['shelly_health']['temperature']
                         if entry.get('kind')=='printer' and entry.get('history_key'):
                             entry['last_print_energy']=farm_stats.last_print_energy(db,entry['history_key'])
                 records=tablet_monitor.devices(states,settings)
@@ -3491,6 +3492,7 @@ class Handler(BaseHTTPRequestHandler):
                                         if 0<=value<10000:data['electrical'][field]=value
                                     except (ValueError,TypeError):pass
                         data['faults']=[x for x in power_monitor.fault_status(states,settings) if x['device']==name]
+                    data['shelly_health']=tablet_monitor.shelly_health(db,device,states,period)
                     data['card_peaks']=tablet_monitor.shared_peak_cards(db,key)
                     for metric,card in data['card_peaks'].items():
                         card['context']=tablet_printer_detail.peak_context(db,key,metric,card['at'])
@@ -3918,7 +3920,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
                     return self.send(403,{'error':'Ungültiger Ursprung.'})
                 action=data.get('action')
-                if action not in ('reset_all_amperes','reset_device_peak'):
+                if action not in ('reset_all_amperes','reset_device_peak','reset_temperature_peak'):
                     raise ValueError('Ungültige Aktion.')
                 states=homeassistant_states()
                 with connect() as db:
@@ -3926,7 +3928,12 @@ class Handler(BaseHTTPRequestHandler):
                     settings=power_monitor.config(db,cfg)
                     current=power_monitor.snapshot(states,settings)
                     devices={x['entity']:x for x in current['devices'] if x.get('entity')}
-                    if action=='reset_device_peak':
+                    if action=='reset_temperature_peak':
+                        entity=data.get('entity')
+                        if not isinstance(entity,str) or entity not in devices:
+                            return self.send(404,{'error':'Gerät nicht zugeordnet.'})
+                        result=tablet_monitor.reset_shelly_temperature(db,devices[entity])
+                    elif action=='reset_device_peak':
                         entity=data.get('entity')
                         if not isinstance(entity,str) or entity not in devices:
                             return self.send(404,{'error':'Gerät nicht zugeordnet.'})
@@ -4198,6 +4205,18 @@ def power_alarm_loop():
                 tablet_monitor.record_sample(db,reading)
                 tablet_history.record_sample(db,reading)
                 tablet_printer_detail.record(db,reading)
+                temperature_alerts=[]
+                db.execute('SAVEPOINT shelly_health_sample')
+                try:
+                    def health_phase(device):
+                        key,label=tablet_printer_detail.classify(device.get('print_stage'),device.get('printer_state'),device.get('switch_state'))
+                        return tablet_printer_detail.exact_action(device.get('print_stage'),key) or label
+                    temperature_alerts=tablet_monitor.record_shelly_health(db,reading['devices'],states,health_phase)
+                    db.execute('RELEASE shelly_health_sample')
+                except Exception:
+                    db.execute('ROLLBACK TO shelly_health_sample')
+                    db.execute('RELEASE shelly_health_sample')
+                    log.exception('Shelly-Diagnoseaufzeichnung fehlgeschlagen')
                 # Job tracking uses the registry's exact cumulative energy meter.
                 # Never let a new statistics failure roll back the power history.
                 db.execute('SAVEPOINT print_energy_job')
@@ -4225,6 +4244,16 @@ def power_alarm_loop():
                     message['topic'],message['title'],message['message'],message['priority'])
                 with connect() as db:
                     power_monitor.mark_sent(db,cfg,put_cfg,message)
+            if settings['ntfy_topic']:
+                for alert in temperature_alerts:
+                    try:
+                        power_monitor.send_ntfy(settings['ntfy_topic'],'Shelly Temperaturwarnung',
+                            alert['name']+': '+str(round(alert['temperature'],1))+' °C intern. Erwärmung und Anschluss prüfen; bei kritischer Erwärmung Betrieb sicher beenden. Keine automatische Abschaltung.',
+                            '5' if alert['level']==4 else '4')
+                        with connect() as db:
+                            tablet_monitor.mark_shelly_temperature_alert(db,alert)
+                    except Exception:
+                        log.warning('Shelly-Temperaturmeldung derzeit nicht versendbar.')
         except Exception:
             # Do not log topic URLs or private message bodies.
             log.warning('Stromwarnung derzeit nicht versendbar; wird erneut geprüft.')

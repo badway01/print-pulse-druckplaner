@@ -731,3 +731,19 @@ body[data-theme=dark] .devices-table .pill.maintenance,body[data-theme=dark] .pd
 .consumption-track{height:7px;background:var(--soft);border-radius:10px;margin:5px 0;overflow:hidden}
 .consumption-track i{height:100%;display:block;background:var(--green);border-radius:10px}
 .consumption-row small{color:var(--muted);font-size:10px}
+
+/* Third live status: internal Shelly temperature, not circuit temperature. */
+.dual-load .temp-row .load-gradient{background:linear-gradient(to right,#22bb57 0%,#70d850 52%,#f3d83e 55%,#edcf33 62%,#ee942e 65%,#ea7925 72%,#e34148 75%,#bd213f 85%,#96172d 100%)}
+.dual-load .temp-ticks{grid-template-columns:repeat(5,minmax(0,1fr));font-size:clamp(8px,.72vw,10px)}
+.dual-load .temp-ticks span{text-align:center}.dual-load .temp-ticks span:first-child{text-align:left}.dual-load .temp-ticks span:last-child{text-align:right}
+.dual-load .load-bar-row[data-level=elevated]{border-color:#e8a65a}
+.dual-load .load-bar-row[data-level=elevated] .status-symbol,.dual-load .load-bar-row[data-level=elevated] .load-pin strong{background:#b96c20}
+.dual-load .load-bar-row[data-level=elevated] .load-pin i{border-top-color:#b96c20}
+.temp-chip{display:inline-block;padding:3px 6px;border-radius:6px;font-weight:650;white-space:nowrap}
+.temp-chip.normal{background:#dff2e4;color:#216b40}.temp-chip.warning{background:#f8edc7;color:#775b11}.temp-chip.elevated{background:#f8dfc7;color:#8d4613}.temp-chip.critical{background:#f6d4d7;color:#a22636}.temp-chip.unknown{color:var(--muted)}
+body[data-theme=dark] .temp-chip.normal{background:#244834;color:#a3e4b7}
+body[data-theme=dark] .temp-chip.warning{background:#493f22;color:#f2d579}
+body[data-theme=dark] .temp-chip.elevated{background:#593b22;color:#ffc48f}
+body[data-theme=dark] .temp-chip.critical{background:#5b2931;color:#ffb5bd}
+#pd-shelly-temp[data-tone=warning]{color:#b88b17}#pd-shelly-temp[data-tone=elevated]{color:#d48027}#pd-shelly-temp[data-tone=critical]{color:#d7474b}
+#pd-health-panel .pd-kpis{margin:8px 0}

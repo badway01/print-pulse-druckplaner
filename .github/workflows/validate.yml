@@ -85,6 +85,9 @@ jobs:
       - name: Druckstrom-Messung gezielt prüfen
         run: python -m unittest discover -s tests -p test_farm_stats.py -v
 
+      - name: Temperatur und Peak-Historie gezielt prüfen
+        run: python -m unittest discover -s tests -p test_tablet_peak_reset.py -v
+
       - name: Private Daten suchen
         run: python scripts/check_public.py
 

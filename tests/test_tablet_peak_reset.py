@@ -41,6 +41,41 @@ class PeakResetTest(unittest.TestCase):
             ]
         }
 
+    def test_temperature_diagnostics_and_history(self):
+        from datetime import datetime, timezone
+        now=int(datetime(2026,1,1,tzinfo=timezone.utc).timestamp())
+        prefix="sensor.shellyplugsg3_abcdefabcdef_"
+        device={"name":"Test","entity":prefix+"power","watts":100,"amps":.5,"amps_source":"shelly","switch_state":"off"}
+        def sensor(value,cls,unit=None):
+            return {"state":str(value),"attributes":{"device_class":cls,"unit_of_measurement":unit}}
+        states={prefix+"temperatur":sensor(46.8,"temperature","°C"),
+                prefix+"signalstarke":sensor(-54,"signal_strength","dBm"),
+                prefix+"betriebszeit":sensor("2025-12-31T12:00:00+00:00","uptime")}
+        diag=monitor.shelly_diagnostics(device,states)
+        self.assertEqual((diag["temperature"],diag["rssi"]),(46.8,-54))
+        self.assertIsNotNone(diag["boot_at"])
+        self.assertEqual(monitor.record_shelly_health(self.db,[device],states,lambda d:"Aus",now),[])
+        states[prefix+"temperatur"]["state"]="76"
+        alerts=monitor.record_shelly_health(self.db,[device],states,lambda d:"Kalibriert",now+300)
+        self.assertEqual(alerts[0]["level"],3)
+        monitor.mark_shelly_temperature_alert(self.db,alerts[0])
+        self.assertEqual(monitor.record_shelly_health(self.db,[device],states,lambda d:"Kalibriert",now+315),[])
+        states[prefix+"temperatur"]["state"]="86"
+        states[prefix+"betriebszeit"]["state"]="2026-01-01T00:05:00+00:00"
+        alerts=monitor.record_shelly_health(self.db,[device],states,lambda d:"Heizt",now+600)
+        self.assertEqual(alerts[0]["level"],4)
+        h=monitor.shelly_health(self.db,device,states,"24h",now+600)
+        self.assertEqual(h["peak"]["temperature"],86)
+        self.assertEqual(h["peak"]["phase"],"Heizt")
+        self.assertEqual(h["restarts_30d"],1)
+        self.assertEqual(len(h["series"]),3)
+        monitor.reset_shelly_temperature(self.db,device,now+601)
+        h=monitor.shelly_health(self.db,device,states,"24h",now+601)
+        self.assertIsNone(h["peak"])
+        self.assertEqual(len(h["series"]),3)
+        self.assertEqual(h["max_24h"],86)
+        self.assertIsNone(monitor.shelly_diagnostics({"entity":prefix+"power","switch_entity":"switch.shellyplugsg3_abcdefabcdea"},states)["temperature"])
+
     def test_consumption_overview_reused_socket_and_missing_values(self):
         from datetime import datetime
         now=int(datetime(2026,11,29,12,0,tzinfo=history.TZ).timestamp())
