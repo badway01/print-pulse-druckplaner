@@ -79,7 +79,7 @@ except ImportError:
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.27'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.28'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -3446,6 +3446,7 @@ class Handler(BaseHTTPRequestHandler):
                         entry['max_watts_at']=peak.get('watts_at')
                         entry['shelly_health']=tablet_monitor.shelly_health(db,entry,states)
                         entry['shelly_temperature']=entry['shelly_health']['temperature']
+                        entry['live_load']=tablet_printer_detail.live_load_indicators(db,entry)
                         if entry.get('kind')=='printer' and entry.get('history_key'):
                             entry['last_print_energy']=farm_stats.last_print_energy(db,entry['history_key'])
                 records=tablet_monitor.devices(states,settings)

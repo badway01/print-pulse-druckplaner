@@ -41,6 +41,38 @@ class PeakResetTest(unittest.TestCase):
             ]
         }
 
+    def test_visual_load_indicators(self):
+        detail=module("tablet_printer_detail")
+        limits=detail.live_load_profile("H2D No1")["amps"]
+        now=1000
+        data=[(now-30,.8),(now-15,7.42)]
+        peak=detail.live_load_indicator(data,7.42,limits,now)
+        self.assertEqual(peak["tone"],"elevated")
+        self.assertTrue(peak["rising"])
+        self.assertEqual(peak["peak"]["value"],7.42)
+        self.assertEqual(peak["peak"]["at"],now-15)
+        low=detail.live_load_indicator(data,.85,limits,now)
+        self.assertEqual(low["tone"],"normal")
+        self.assertFalse(low["rising"])
+        self.assertEqual(low["peak"]["value"],7.42)
+        self.assertIsNone(detail.live_load_indicator(data,.85,limits,now+61)["peak"])
+        self.assertEqual(detail.live_load_indicator([],12.1,limits,now)["tone"],"critical")
+        self.assertEqual(detail.live_load_indicator([],0,limits,now)["tone"],"off")
+        self.assertEqual(detail.live_load_indicator(data,7.42,limits,now,False)["tone"],"unknown")
+        self.assertIsNone(detail.live_load_indicator([(now-90,.8),(now-10,7.42)],7.42,limits,now)["peak"])
+        self.assertIsNone(detail.live_load_indicator([(now-30,.8),(now-20,None),(now-10,7.42)],7.42,limits,now)["peak"])
+        detail.ensure(self.db)
+        device={"name":"H2D No1","kind":"printer","entity":self.a,"watts":180,"amps":.8,"amps_source":"shelly"}
+        detail.record(self.db,{"devices":[device]},now-30)
+        device.update(watts=1650,amps=7.42)
+        detail.record(self.db,{"devices":[device]},now-15)
+        device.update(watts=185,amps=.85)
+        indicators=detail.live_load_indicators(self.db,device,now)
+        self.assertEqual(indicators["watts"]["peak"]["value"],1650)
+        self.assertEqual(indicators["amps"]["peak"]["value"],7.42)
+        self.assertEqual(indicators["amps"]["tone"],"normal")
+        self.assertFalse(indicators["amps"]["rising"])
+
     def test_partial_zero_is_not_total_zero(self):
         power=module("power_monitor")
         state={"state":"0","attributes":{"unit_of_measurement":"W","device_class":"power"}}

@@ -521,6 +521,25 @@
   const temp=Number.isFinite(value)?value:null;
   return '<td class="device-temperature" title="Interne Shelly-Temperatur, keine Kabel- oder Kontakttemperatur"><span class="temp-chip '+temperatureTone(temp)+'">'+esc(temp==null?'–':fmt(temp,1)+' °C')+'</span></td>';
  }
+ function deviceLoadCell(item,metric){
+  const value=item[metric];
+  const direct=metric==='watts'||item.amps_source==='shelly';
+  const unit=metric==='watts'?'W':'A',digits=metric==='watts'?1:3;
+  const valid=Number.isFinite(value)&&value>=0;
+  const info=item.live_load?.[metric]||{};
+  const tone=valid&&direct&&['normal','warning','elevated','critical','off'].includes(info.tone)?info.tone:valid&&direct?(value===0?'off':'normal'):'unknown';
+  const label=valid?(!direct?'≈ ':'')+fmt(value,digits)+' '+unit:'–';
+  const peak=direct&&valid&&Number.isFinite(info.peak?.value)&&Number.isFinite(info.peak?.at)&&Date.now()/1000-info.peak.at<=60?info.peak:null;
+  const rising=Boolean(peak&&info.rising);
+  const marker=rising?'<span class="load-rise" aria-hidden="true">↑</span>':peak?'<span class="load-recent '+esc(['warning','elevated','critical'].includes(peak.tone)?peak.tone:'warning')+'" aria-hidden="true">•</span>':'';
+  const title=!valid?'Kein Messwert':!direct?'Berechneter Ersatzwert aus Watt / 230 V':
+    'Aktuell gemessen: '+label+(peak?' · Lastspitze '+fmt(peak.value,digits)+' '+unit+' · '+dateTime(peak.at):'')+
+    (tone==='critical'?' · Hohe Gerätelast; keine Schutzabschaltung':'');
+  const content=marker+esc(label);
+  return '<td class="device-live-load" title="'+esc(title)+'">'+
+    (peak?'<button type="button" class="temp-chip load-value '+tone+'" data-load-hint="'+esc(item.name+' · '+title)+'" aria-label="'+esc(item.name+' · '+title)+'">'+content+'</button>':
+     '<span class="temp-chip load-value '+tone+'">'+content+'</span>')+'</td>';
+ }
  function renderDevices(d){
   const groups=groupDevices(d.devices);
   const rows=groups.flatMap(group=>group.items);
@@ -552,7 +571,7 @@
    return '<tr class="device-row state-'+esc(phase.state)+
     (clickable?' pd-clickable':'')+'"'+clickAttrs+'><td class="'+
     (item.kind==='other'?'other-name':'printer-name')+'">'+esc(item.name)+'</td>'+
-    '<td>'+esc(power(item.watts))+'</td><td title="'+esc(currentHint)+'">'+esc(amp)+'</td>'+deviceTemperatureCell(item)+
+    deviceLoadCell(item,'watts')+deviceLoadCell(item,'amps')+deviceTemperatureCell(item)+
     '<td class="device-max-watts" title="'+esc(wattHint)+'">'+esc(power(item.max_watts))+'</td>'+
     '<td class="device-max-amps" title="'+esc(ampHint)+'">'+esc(maxAmp)+'</td>'+
     '<td title="'+esc((item.avg_samples||0)+' Messwerte in den letzten 24 h')+'">'+esc(avg)+'</td>'+
@@ -930,12 +949,23 @@
   if(!detailDialog.open)detailDialog.showModal();
   loadDetail();
  }
+ let loadHintTimer=null;
+ function showLoadHint(text){
+  const hint=byId('device-load-hint');
+  hint.textContent=text;
+  hint.hidden=false;
+  clearTimeout(loadHintTimer);
+  loadHintTimer=setTimeout(()=>{hint.hidden=true},5500);
+ }
  byId('device-rows').addEventListener('click',event=>{
+  const load=event.target.closest('[data-load-hint]');
+  if(load){if(document.body.dataset.liveState==='live')showLoadHint(load.dataset.loadHint);return}
   const row=event.target.closest('tr[data-entity]');
   if(row)openDevice(row.dataset.entity);
  });
  byId('device-rows').addEventListener('keydown',event=>{
   if(event.key!=='Enter'&&event.key!==' ')return;
+  if(event.target.closest('[data-load-hint]'))return;
   const row=event.target.closest('tr[data-entity]');
   if(!row)return;
   event.preventDefault();
@@ -1096,6 +1126,7 @@
  }
  function showConnectionLoss(reason){
   failed=true;
+  byId('device-load-hint').hidden=true;
   const age=lastGoodAt?Math.floor((Date.now()-lastGoodAt)/1000):Infinity;
   const keep=lastGood&&age<60;
   document.body.dataset.liveState=keep?'stale':'missing';

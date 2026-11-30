@@ -1,3 +1,7 @@
+## 0.14.28 – Visuelle Lastspitzen pro Gerät
+
+- Aktuelle Watt- und Ampere-Zellen mit gerätebezogenen Beobachtungsfarben und Pfeil für gemessene Anstiege. Kurzzeit-Peak 60 s per Tooltip/Antippen sichtbar, aktueller Messwert bleibt unverändert. Berechnete Stromwerte bleiben neutral und mit ≈ gekennzeichnet. Bestehende 15-s-Abfrage, keine zusätzliche Spalte und keine automatische Abschaltung.
+
 ## 0.14.27 – Temperatur in der Geräteübersicht
 
 - Aktuelle interne Shelly-Temperatur direkt nach Stromstärke in der Geräteübersicht, mit bestehenden Temperaturfarben und Strich für fehlende Werte. Alle bisherigen Spalten bleiben erhalten.

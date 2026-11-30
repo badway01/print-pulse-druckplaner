@@ -78,3 +78,12 @@ assert.match(tempCell({}),/temp-chip unknown.*–/);
 assert.match(html,/<th>Strom\*<\/th><th title="Aktuelle interne Shelly-Temperatur">Temp\. °C<\/th>/);
 assert.match(html,/<tbody id="device-rows"><tr><td colspan="9"/);
 assert.match(source,/device-group-heading"><th colspan="9"/);
+
+const loadStart=source.indexOf(' function deviceLoadCell('),loadEnd=source.indexOf(' function renderDevices(',loadStart);
+const loadCell=vm.runInNewContext(source.slice(loadStart,loadEnd)+';deviceLoadCell',{esc:String,fmt:(v,d)=>v.toFixed(d).replace('.',','),dateTime:String});
+const stamp=Math.floor(Date.now()/1000)-15;
+assert.match(loadCell({name:'H2D No1',amps:.85,amps_source:'shelly',live_load:{amps:{tone:'normal',rising:false,peak:{value:7.42,at:stamp,tone:'elevated'}}}},'amps'),/load-value normal.*load-recent elevated.*0,850 A/);
+assert.match(loadCell({name:'H2D No1',amps:7.42,amps_source:'shelly',live_load:{amps:{tone:'elevated',rising:true,peak:{value:7.42,at:stamp,tone:'elevated'}}}},'amps'),/load-value elevated.*load-rise.*7,420 A/);
+assert.match(loadCell({amps:1,amps_source:'calculated'},'amps'),/load-value unknown.*≈ 1,000 A/);
+assert.match(loadCell({watts:0,live_load:{watts:{tone:'off'}}},'watts'),/load-value off.*0,0 W/);
+assert.match(loadCell({watts:null},'watts'),/load-value unknown.*–/);

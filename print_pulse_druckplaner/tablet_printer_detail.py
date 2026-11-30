@@ -457,3 +457,80 @@ def detail(db, entity, period="24h", now=None):
             "note":"Phase aus Home Assistant, Watt/Ampere vom zugeordneten Shelly. "
                    "15-Sekunden-Abtastung; kürzere Spitzen können fehlen. "
                    "Unbekannte Phasen werden nicht geraten."}
+
+
+# Visual observation thresholds, not manufacturer limits or protection settings.
+# Watt and directly measured current are assessed independently.
+LIVE_LOAD_PROFILES = {
+    "h2d": {"watts": (500,1200,2500,250,750), "amps": (2.5,5.5,12,1.2,3.5)},
+    "p1s": {"watts": (250,650,2500,150,400), "amps": (1.3,3,12,.8,2)},
+    "x2d": {"watts": (400,1000,2500,200,600), "amps": (2,4.5,12,1,2.5)},
+    "u1": {"watts": (300,800,2500,150,450), "amps": (1.5,3.5,12,.8,2)},
+    "other": {"watts": (400,1000,2500,150,500), "amps": (2,5,12,.8,2.5)},
+}
+
+
+def live_load_profile(name):
+    name=str(name or "").casefold()
+    return LIVE_LOAD_PROFILES["h2d" if name.startswith("h2d") else
+        "p1s" if name.startswith("p1s") else "x2d" if name.startswith("x2d") else
+        "u1" if name.startswith(("snapmaker u1","u1")) else "other"]
+
+
+def live_load_indicator(samples, value, limits, now, direct=True):
+    """Only real adjacent observations; hold a recent rising peak for 60 s.
+
+    Never replace the current reading with a historical peak. Missing/estimated
+    samples interrupt comparisons; no inference across measurement gaps.
+    """
+    value=number(value)
+    yellow,orange,red,rise_y,rise_o=limits
+    if value is None or not direct:
+        return {"tone":"unknown","rising":False,"peak":None}
+    tone="off" if value==0 else "critical" if value>=red else (
+        "elevated" if value>=orange else "warning" if value>=yellow else "normal")
+    points=[(int(at),number(v)) for at,v in samples if now-105<=at<=now]
+    points.sort(key=lambda x:x[0])
+    # The current API observation may be newer than the background sample.
+    # Do not keep refreshing the event time for repeated identical readings.
+    if not points or points[-1][1]!=value:
+        if points and points[-1][0]==now:
+            points[-1]=(now,value)
+        else:
+            points.append((now,value))
+    event=None
+    previous=None
+    for at,v in points:
+        if v is None:
+            previous=None
+            continue
+        if previous is not None and 0<at-previous[0]<=40:
+            delta=v-previous[1]
+            if delta>=rise_y and delta>=previous[1]*.35:
+                level="critical" if v>=red else "elevated" if delta>=rise_o or v>=orange else "warning"
+                if at>=now-60:
+                    if event is None or v>=event["value"]:
+                        event={"value":v,"at":at,"tone":level}
+            elif event is not None and at>=now-60 and v>event["value"]:
+                event={"value":v,"at":at,"tone":"critical" if v>=red else event["tone"]}
+        previous=(at,v)
+    rising=bool(event and value>=event["value"]*.9 and value>0)
+    if rising:
+        rank={"off":0,"normal":1,"warning":2,"elevated":3,"critical":4}
+        if rank[event["tone"]]>rank[tone]:
+            tone=event["tone"]
+    return {"tone":tone,"rising":rising,"peak":event}
+
+
+def live_load_indicators(db,device,now=None):
+    """Use existing indexed 15-second raw history, without another HA poll."""
+    now=int(time.time() if now is None else now)
+    key=device.get("history_key") or device.get("entity")
+    rows=db.execute(f"""SELECT at,watts,amps,amp_direct FROM {RAW_TABLE}
+        WHERE device_key=? AND device_name=? AND at>=? AND at<=? ORDER BY at""",
+        (key,device.get("name"),now-105,now)).fetchall() if key else []
+    profile=live_load_profile(device.get("name"))
+    return {
+        "watts":live_load_indicator([(r["at"],r["watts"]) for r in rows],device.get("watts"),profile["watts"],now),
+        "amps":live_load_indicator([(r["at"],r["amps"] if r["amp_direct"] else None) for r in rows],device.get("amps"),profile["amps"],now,device.get("amps_source")=="shelly"),
+    }
