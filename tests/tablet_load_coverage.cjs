@@ -67,3 +67,14 @@ for(const id of ['total-amps-peak','reset-amps-peaks','peak-reset-feedback','his
 const tempStart=source.indexOf(' function temperatureTone('),tempEnd=source.indexOf(' function renderTemperature(',tempStart);
 const tone=vm.runInNewContext(source.slice(tempStart,tempEnd)+';temperatureTone');
 assert.equal(tone(null),'unknown');assert.equal(tone(46.8),'normal');assert.equal(tone(55),'warning');assert.equal(tone(65),'elevated');assert.equal(tone(75),'critical');
+
+const cellStart=source.indexOf(' function deviceTemperatureCell('),cellEnd=source.indexOf(' function renderDevices(',cellStart);
+assert.ok(cellStart>=0&&cellEnd>cellStart);
+const tempCell=vm.runInNewContext(source.slice(cellStart,cellEnd)+';deviceTemperatureCell',{temperatureTone:tone,esc:String,fmt:v=>v.toFixed(1).replace('.',',')});
+assert.match(tempCell({shelly_health:{temperature:46.8}}),/temp-chip normal.*46,8 °C/);
+assert.match(tempCell({shelly_temperature:76}),/temp-chip critical.*76,0 °C/);
+assert.match(tempCell({shelly_health:{temperature:0}}),/temp-chip normal.*0,0 °C/);
+assert.match(tempCell({}),/temp-chip unknown.*–/);
+assert.match(html,/<th>Strom\*<\/th><th title="Aktuelle interne Shelly-Temperatur">Temp\. °C<\/th>/);
+assert.match(html,/<tbody id="device-rows"><tr><td colspan="9"/);
+assert.match(source,/device-group-heading"><th colspan="9"/);

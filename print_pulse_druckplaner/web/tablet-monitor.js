@@ -516,6 +516,11 @@
     (totals.wattsCount<totals.count||totals.ampsCount<totals.count?' · weitere ohne Messwert':'');
   }
  }
+ function deviceTemperatureCell(item){
+  const value=item.shelly_health?.temperature??item.shelly_temperature;
+  const temp=Number.isFinite(value)?value:null;
+  return '<td class="device-temperature" title="Interne Shelly-Temperatur, keine Kabel- oder Kontakttemperatur"><span class="temp-chip '+temperatureTone(temp)+'">'+esc(temp==null?'–':fmt(temp,1)+' °C')+'</span></td>';
+ }
  function renderDevices(d){
   const groups=groupDevices(d.devices);
   const rows=groups.flatMap(group=>group.items);
@@ -547,7 +552,7 @@
    return '<tr class="device-row state-'+esc(phase.state)+
     (clickable?' pd-clickable':'')+'"'+clickAttrs+'><td class="'+
     (item.kind==='other'?'other-name':'printer-name')+'">'+esc(item.name)+'</td>'+
-    '<td>'+esc(power(item.watts))+'</td><td title="'+esc(currentHint)+'">'+esc(amp)+'</td>'+
+    '<td>'+esc(power(item.watts))+'</td><td title="'+esc(currentHint)+'">'+esc(amp)+'</td>'+deviceTemperatureCell(item)+
     '<td class="device-max-watts" title="'+esc(wattHint)+'">'+esc(power(item.max_watts))+'</td>'+
     '<td class="device-max-amps" title="'+esc(ampHint)+'">'+esc(maxAmp)+'</td>'+
     '<td title="'+esc((item.avg_samples||0)+' Messwerte in den letzten 24 h')+'">'+esc(avg)+'</td>'+
@@ -556,11 +561,11 @@
     (statusMismatch?'<small class="device-status-note">Messwert trotz Aus</small>':'')+'</td></tr>';
   };
   const html=groups.map(group=>
-   '<tr class="device-group-heading"><th colspan="8" scope="colgroup">'+
+   '<tr class="device-group-heading"><th colspan="9" scope="colgroup">'+
    '<span class="device-group-title">'+esc(group.label)+'</span>'+
    '<span class="device-group-count">'+group.items.length+' Geräte</span></th></tr>'+
    (group.items.length?group.items.map(renderRow).join(''):
-    '<tr class="device-group-empty"><td colspan="8">'+
+    '<tr class="device-group-empty"><td colspan="9">'+
      (group.key==='other'?'Noch keine sonstigen Verbraucher eingerichtet.':'Noch keine Drucker eingerichtet.')+
     '</td></tr>')
   ).join('');
@@ -1111,7 +1116,7 @@
    for(const id of ['load-gradient','amp-load-gradient','temp-load-gradient'])byId(id).removeAttribute('aria-valuenow');
    byId('measured').textContent='–';
    byId('amps-method').textContent='Keine aktuellen Daten';
-   byId('device-rows').innerHTML='<tr><td colspan="8">Keine aktuellen Gerätedaten – Verbindung unterbrochen.</td></tr>';
+   byId('device-rows').innerHTML='<tr><td colspan="9">Keine aktuellen Gerätedaten – Verbindung unterbrochen.</td></tr>';
    byId('faults').innerHTML='<p>Keine aktuellen Schutzmeldungen verfügbar.</p>';
    byId('fault-summary').textContent='Unbekannt';
    byId('health-rows').innerHTML='<tr><td colspan="7">Keine aktuellen Diagnosedaten.</td></tr>';

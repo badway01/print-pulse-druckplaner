@@ -1,3 +1,7 @@
+## 0.14.27 – Temperatur in der Geräteübersicht
+
+- Aktuelle interne Shelly-Temperatur direkt nach Stromstärke in der Geräteübersicht, mit bestehenden Temperaturfarben und Strich für fehlende Werte. Alle bisherigen Spalten bleiben erhalten.
+
 ## 0.14.26 – Peak-Kompatibilität und Migrationsprüfung
 
 - Direkt gemessene Teilpeaks von 0 A bleiben mit Messabdeckung gültig; fehlende Gesamtlast wird nicht als Null dargestellt. Regressionstest zur H2D-No1-Migration und neuen Shelly-Zuordnung.

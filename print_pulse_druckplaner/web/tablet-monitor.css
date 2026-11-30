@@ -751,3 +751,7 @@ body[data-theme=dark] .temp-chip.critical{background:#5b2931;color:#ffb5bd}
 body[data-live-state=stale] .devices-panel,body[data-live-state=stale] .faults-panel,body[data-live-state=stale] #health-panel,body[data-live-state=stale] .load-bar-row,body[data-live-state=stale] .pd-live-state{opacity:.7}
 body[data-live-state=stale] #connection-text{color:#d39b35}
 #connection-events p{font-size:12px;margin:6px 0}
+
+/* Compact live temperature in the main device overview. */
+.devices-panel .device-temperature .temp-chip{padding:2px 5px;line-height:1.2;font-variant-numeric:tabular-nums}
+body[data-compact=yes] .devices-panel .device-temperature .temp-chip{padding:1px 3px}
