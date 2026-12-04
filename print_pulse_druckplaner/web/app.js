@@ -184,7 +184,14 @@ function openOrdersWorkspace(critical=false){
 }
 const stateNames={active:'Aktiv',sold_out:'Bei Etsy ausverkauft',inactive:'Inaktiv',draft:'Entwurf',expired:'Abgelaufen'};
 function flash(message,error=false){$('toast').textContent=message;$('toast').classList.toggle('error',error);$('toast').hidden=false;clearTimeout(flash.timer);flash.timer=setTimeout(()=>$('toast').hidden=true,error?9000:3500);}
-async function api(path,body,signal){
+const ppReadRequests=new Map();
+function api(path,body,signal){
+ if(body!==undefined||signal)return ppApiRequest(path,body,signal);
+ if(ppReadRequests.has(path))return ppReadRequests.get(path);
+ const promise=ppApiRequest(path,body,signal).finally(()=>{if(ppReadRequests.get(path)===promise)ppReadRequests.delete(path);});
+ ppReadRequests.set(path,promise);return promise;
+}
+async function ppApiRequest(path,body,signal){
  // Safari reports misleading "string did not match expected pattern" when an
  // ingress or upstream error returns HTML instead of the expected JSON.
  const response=await fetch('api/'+path,{
@@ -3103,7 +3110,7 @@ $('pp-power-shell').after($('etsy-stock-banner'));
 $('stats-filament-mount').append($('filament-statistics'));
 $('optional-stock-open').addEventListener('click',()=>{$('settings').close();showWorkspace('stock');});
 showWorkspace('production');
-load(true);loadPrintTools();loadPrinters();setInterval(()=>load(false),15000);
-setInterval(()=>loadPrinters(),20000);
+load(true);loadPrintTools();loadPrinters();setInterval(()=>{if(workspace!=='test-management')load(false);},15000);
+setInterval(()=>{if(workspace!=='test-management')loadPrinters();},20000);
 setInterval(refreshShippingDay,30000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshShippingDay();load(false);if(themeMode==='auto')updateAutomaticTheme();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshShippingDay();if(workspace==='test-management')window.ppTestManagement?.enter();else load(false);if(themeMode==='auto')updateAutomaticTheme();}});

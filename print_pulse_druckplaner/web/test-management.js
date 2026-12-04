@@ -140,7 +140,7 @@ function openLink(j,p){
 }
 function render(){
  if(workspace!=='test-management')return;
- if(!snapshot){$t('tm-content').innerHTML='<p class="hint">'+esc(errors.status||'Bestellungen werden geladen …')+'</p>';return;}
+ if(!snapshot){$t('tm-content').innerHTML='<section class="tm-panel"><h3>Bestellungen</h3><p class="hint">'+esc(errors.status||'Bestellungen werden geladen …')+'</p><p class="hint">'+(refreshing?'Weitere Datenquellen werden einzeln geprüft.':'Über Plan aktualisieren erneut versuchen.')+'</p></section><section class="tm-panel"><h3>Datenquellen</h3>'+status('Etsy',false,errors.status||'Noch keine Daten')+status('Druckerfarm',!!live?.connected&&!errors.printers,errors.printers||(live?.printers?.length||0)+' Drucker')+status('Masterdateien',!!tools&&!errors['print-tools'],errors['print-tools']||(tools?.files?.length||0)+' Dateien')+status('Stromüberwachung',!!power&&!errors['power-monitor'],errors['power-monitor']||'Messdaten')+'</section>';return;}
  const data=demand(snapshot,settings,done);
  const printers=(live?.printers?.length?live.printers:printerRows()).map(p=>errors.printers?{...p,state:'unknown'}:p);
  const fresh=Boolean(!errors.status&&snapshot.authorized&&snapshot.last_sync&&Date.now()/1000-Number(snapshot.last_sync)<3600&&!snapshot.sync?.error);
@@ -167,21 +167,30 @@ function render(){
  updateHTML($t('tm-content'),html);
 }
 async function refresh(full=true){
- if(refreshing)return;refreshing=true;
- const endpoints=full?['status','printers','print-tools','power-monitor']:['status','printers','power-monitor'];
+ if(refreshing||document.hidden||workspace!=='test-management')return;refreshing=true;
+ const endpoints=full||!tools||errors['print-tools']?['status','printers','print-tools','power-monitor']:['status','printers','power-monitor'];
  const btn=$t('tm-refresh');btn.disabled=true;
  try{
-  await Promise.all(endpoints.map(async key=>{try{
+  for(const key of endpoints){
+   if(workspace!=='test-management'||document.hidden)break;
+   try{
    const x=await api(key);
    if(key==='status'){if(!Array.isArray(x.orders)||!Array.isArray(x.products))throw Error('Bestelldaten unvollständig');snapshot=x;}
    if(key==='printers'){if(!Array.isArray(x.printers))throw Error('Druckerdaten unvollständig');live=x;}
    if(key==='print-tools'){if(!Array.isArray(x.files))throw Error('Masterdaten unvollständig');tools=x;}
    if(key==='power-monitor')power=x;
    delete errors[key];
-  }catch(e){errors[key]=String(e.message||e);}}));
+  }catch(e){errors[key]=String(e.message||e);}
+   render();
+  }
  }finally{refreshing=false;btn.disabled=false;render();}
 }
-function enter(){render();refresh(true);}
+function enter(){
+ if(!snapshot&&model&&Array.isArray(model.orders)&&Array.isArray(model.products)){snapshot=model;errors.status='Gespeicherte Ansicht · Datenabgleich läuft';}
+ if(!live&&printerLive){live=printerLive;errors.printers='Druckerstatus wird aktualisiert';}
+ if(!tools&&Array.isArray(printTools?.files)&&printTools.files.length){tools=printTools;errors['print-tools']='Masterdaten werden aktualisiert';}
+ render();refresh(true);
+}
 function assign(printer,key,qty,allocations,title){if(active[printer])return;active[printer]={key,qty,allocations,title};save();render();}
 $t('tm-refresh').addEventListener('click',()=>refresh(true));
 $t('tm-content').addEventListener('change',e=>{

@@ -3229,7 +3229,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed(): return self.send(403,{'error':'Zugriff nur über Home Assistant.'})
         path=urllib.parse.urlsplit(self.path).path
-        if path=='/api/status': return self.send(200,overview())
+        if path=='/api/status':
+            try:
+                return self.send(200,overview())
+            except Exception:
+                log.exception('Bestell- und Produktübersicht: Abruf fehlgeschlagen')
+                return self.send(503,{'error':'Bestell- und Produktdaten momentan nicht lesbar. Bitte das Add-on-Protokoll prüfen.'})
         if path=='/api/master-share-inbox':
             try:return self.send(200,master_share_imports())
             except (OSError,ValueError) as exc:return self.send(400,{'error':str(exc)[:200]})

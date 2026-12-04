@@ -1,3 +1,8 @@
+## 0.14.29 – Test Management: robuste Datenabfrage
+
+- Bereits geladene Bestellungen werden als Zwischenstand gezeigt; die Datenquellen werden nacheinander aktualisiert und einzeln dargestellt. Doppelte laufende GET-Anfragen werden zusammengefasst. Reguläre Status- und Druckerpolls sowie die versteckte Stromkarte pausieren im Test-Reiter.
+- Bei einer fehlgeschlagenen Datenquelle bleibt die Oberfläche nutzbar; keine Druckempfehlung aus unbestätigten Bestell-, Drucker- oder Masterdaten. Fehler beim Bestellabruf werden im Add-on protokolliert und als JSON-Fehler gemeldet statt die Verbindung abzubrechen. Keine Datenmigration oder Änderung der Produktionsbuchungen.
+
 ## 0.14.28 – Visuelle Lastspitzen pro Gerät
 
 - Aktuelle Watt- und Ampere-Zellen mit gerätebezogenen Beobachtungsfarben und Pfeil für gemessene Anstiege. Kurzzeit-Peak 60 s per Tooltip/Antippen sichtbar, aktueller Messwert bleibt unverändert. Berechnete Stromwerte bleiben neutral und mit ≈ gekennzeichnet. Bestehende 15-s-Abfrage, keine zusätzliche Spalte und keine automatische Abschaltung.

@@ -79,6 +79,7 @@
   }catch(e){feedback.textContent=e.message;}
  }
  async function refresh(){
+  if(typeof workspace!=='undefined'&&workspace==='test-management')return;
   try{
    const d=await request('power-monitor');
    el('pp-power-watts').textContent=fmt(d.watts)+' W';
