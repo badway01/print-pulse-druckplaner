@@ -384,6 +384,17 @@ def init_db():
         elif old_columns:
             log.info('Alte print_profiles-Tabelle hat anderes Schema; bleibt unverändert erhalten.')
         safety.schema(db)
+        # Complete power schema migrations before the HTTP server and sampler start.
+        tablet_monitor.ensure_24h_current_column(db)
+        tablet_monitor.ensure_peak_table(db)
+        tablet_monitor.ensure_total_peak_table(db)
+        tablet_monitor.ensure_total_amps_peak_table(db)
+        tablet_monitor.ensure_peak_reset_log(db)
+        tablet_monitor.ensure_connection_events(db)
+        tablet_monitor.ensure_shelly_health(db)
+        tablet_history.ensure(db)
+        tablet_printer_detail.ensure(db)
+        farm_stats.ensure_jobs(db)
         os.chmod(DB_PATH, 0o600)
 
 
@@ -3439,11 +3450,11 @@ class Handler(BaseHTTPRequestHandler):
                     result['print_energy_summary']=farm_stats.print_energy_summary(db)
                     result['energy_tariffs']=farm_stats.job_tariffs(db,cfg)
                     result['active_energy_tariff']=farm_stats.rate_at(result['energy_tariffs'],int(time.time()))
-                    overview=tablet_history.overview_statistics(db,result['devices'],result['energy_tariffs'])
-                    result['consumption_statistics']=overview['periods']
+                    consumption_overview=tablet_history.overview_statistics(db,result['devices'],result['energy_tariffs'])
+                    result['consumption_statistics']=consumption_overview['periods']
                     tablet_printer_detail.ensure(db)
                     for entry in result['devices']:
-                        entry.update(overview['devices'].get(entry['name'],{}))
+                        entry.update(consumption_overview['devices'].get(entry['name'],{}))
                         key=entry.get('history_key') or entry.get('entity')
                         peak=peaks.get(key,{})
                         for metric,at in (('watts',peak.get('watts_at')),('amps',peak.get('at'))):
@@ -3470,6 +3481,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,result)
             except (ValueError, TypeError):
                 return self.send(400,{'error':'Ungültiger Zeitraum.'})
+            except sqlite3.Error:
+                log.exception('Stromübersicht: Datenbankabfrage fehlgeschlagen')
+                return self.send(503,{'error':'Stromübersicht vorübergehend nicht verfügbar.'})
             except RuntimeError as exc:
                 return self.send(503,{'error':str(exc)[:160]})
         if path=='/api/tablet-printer-detail':
@@ -4208,6 +4222,7 @@ def widget_publish_loop():
 
 def observe_power_connection(available):
     with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
         event=tablet_monitor.observe_connection(db,available)
         topic=power_monitor.config(db,cfg)['ntfy_topic']
     if event is not None and topic:
@@ -4249,6 +4264,8 @@ def power_alarm_loop():
                 except Exception:
                     log.warning('Automatische Verbraucher-Zuordnung derzeit nicht möglich.')
             with connect() as db:
+                # This transaction will write samples: obtain the writer slot before reading.
+                db.execute('BEGIN IMMEDIATE')
                 settings=power_monitor.config(db,cfg)
                 reading=tablet_print_phases(
                     tablet_monitor.enrich_currents(

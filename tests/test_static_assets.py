@@ -23,6 +23,15 @@ class FakeRequest:
 
 
 class StaticAssetsTests(unittest.TestCase):
+    def test_status_uses_global_overview(self):
+        from unittest.mock import patch
+        expected = {'orders': [{'id': 'test'}], 'products': []}
+        with patch.object(app, 'overview', return_value=expected) as get_overview:
+            code, body, _ = app.Handler.do_GET(FakeRequest('/api/status'))
+        self.assertEqual(code, 200)
+        self.assertEqual(body, expected)
+        get_overview.assert_called_once_with()
+
     def test_printer_farm_frame_assets(self):
         for asset, mime in [('printer-farm-frame.html', 'text/html'), ('printer-farm-frame.js', 'application/javascript')]:
             with self.subTest(asset=asset):

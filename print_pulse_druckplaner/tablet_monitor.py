@@ -627,7 +627,9 @@ def ensure_total_peak_table(db):
         at INTEGER NOT NULL,
         measured INTEGER NOT NULL,
         expected INTEGER NOT NULL)""")
-    # Seed once from the retained 24h history of the prior monitor version.
+    # Seed from legacy history only if a permanent maximum does not yet exist.
+    if db.execute('SELECT 1 FROM pp_power_total_peak WHERE id=1').fetchone():
+        return
     db.execute("""INSERT OR IGNORE INTO pp_power_total_peak
         (id,max_watts,at,measured,expected)
         SELECT 1,watts,at,measured,expected FROM pp_power_history
@@ -636,7 +638,10 @@ def ensure_total_peak_table(db):
 
 
 def total_peak(db):
-    ensure_total_peak_table(db)
+    # Normal HTTP reads must not try to acquire SQLite's writer lock.
+    # Legacy standalone callers can still initialize a database without this table.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pp_power_total_peak'").fetchone():
+        ensure_total_peak_table(db)
     row = db.execute("""SELECT max_watts,at,measured,expected
         FROM pp_power_total_peak WHERE id=1""").fetchone()
     return ({"watts":round(row["max_watts"],1),"at":row["at"],

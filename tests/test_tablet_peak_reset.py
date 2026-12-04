@@ -41,6 +41,27 @@ class PeakResetTest(unittest.TestCase):
             ]
         }
 
+    def test_total_peak_read_does_not_lock_writer(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / 'power.sqlite')
+            writer = sqlite3.connect(path, timeout=0.1)
+            reader = sqlite3.connect(path, timeout=0.1)
+            try:
+                writer.row_factory = reader.row_factory = sqlite3.Row
+                writer.execute('PRAGMA journal_mode=WAL')
+                monitor.record_sample(writer, self.snapshot(500., 250., 3., 1.), now=self.now)
+                writer.commit()
+                writer.execute('BEGIN IMMEDIATE')
+                writer.execute('UPDATE pp_power_total_peak SET max_watts=900 WHERE id=1')
+                reader.execute('PRAGMA query_only=ON')
+                self.assertEqual(monitor.total_peak(reader)['watts'], 750.)
+                writer.commit()
+                self.assertEqual(monitor.total_peak(reader)['watts'], 900.)
+            finally:
+                reader.close()
+                writer.close()
+
     def test_visual_load_indicators(self):
         detail=module("tablet_printer_detail")
         limits=detail.live_load_profile("H2D No1")["amps"]

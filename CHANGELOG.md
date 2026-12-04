@@ -1,3 +1,9 @@
+## 0.14.30 – Bestellungen und SQLite-Stromabfrage repariert
+
+- Namenskonflikt in `do_GET` behoben: Die lokale Verbrauchsübersicht verdeckte die Funktion für Bestellungen und Produkte. `/api/status` ruft wieder die korrekte Funktion auf.
+- Stromtabellen werden beim Start initialisiert. Der normale Abruf des Gesamt-Wattpeaks liest nur noch den vorhandenen Wert; die historische Übernahme findet nur bei fehlendem Peak statt. Der Messsampler reserviert die SQLite-Schreibtransaktion vor seinen Lesezugriffen. Daten, Historie und Resetprotokolle bleiben erhalten.
+- Regressionstests für Bestellabruf und Peak-Lesezugriff bei paralleler Schreibtransaktion ergänzt.
+
 ## 0.14.29 – Test Management: robuste Datenabfrage
 
 - Bereits geladene Bestellungen werden als Zwischenstand gezeigt; die Datenquellen werden nacheinander aktualisiert und einzeln dargestellt. Doppelte laufende GET-Anfragen werden zusammengefasst. Reguläre Status- und Druckerpolls sowie die versteckte Stromkarte pausieren im Test-Reiter.
