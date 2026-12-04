@@ -4,7 +4,8 @@
 const N=v=>Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):0;
 const norm=v=>String(v||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/ß/g,'ss').trim();
 const compact=v=>norm(v).replace(/[^a-z0-9]/g,'');
-const fields=l=>String(l.variant||'').split(' · ').map(x=>{const i=x.indexOf(':');return i<0?null:{name:x.slice(0,i).trim(),value:x.slice(i+1).trim()};}).filter(Boolean);
+const colorName=v=>norm(v).replace(/^\d{1,3}\s*[.:-]\s*/, '').replace(/[^a-z0-9]/g,'');
+const fields=l=>String(l.variant||'').split(/\s+[·|]\s+/).map(x=>{const i=x.indexOf(':');return i<0?null:{name:x.slice(0,i).trim(),value:x.slice(i+1).trim()};}).filter(Boolean);
 function setInfo(line){
  const matches=fields(line).filter(x=>/^(set|setgroesse|setgrosse|setanzahl|stuckzahl|anzahl|packung|menge|quantity|setsize)$/.test(compact(x.name))||/^\d{1,2}\s*er\s*[- ]?\s*set$|^einzelstuck$/i.test(norm(x.value)));
  const parse=v=>{const s=norm(v);if(/^(einzel(stuck|figur|set)?|single|1(er)?(\s*[- ]?\s*set)?)$/.test(s))return 1;const m=s.match(/^(\d{1,2})\s*(?:er\s*[- ]?\s*set|er|[- ]?\s*set|stuck|pcs)?$/);return m&&+m[1]>=1&&+m[1]<=50?+m[1]:null;};
@@ -45,6 +46,9 @@ function demand(snapshot,rules={},done={}){
      if(!Number.isSafeInteger(required)||required<1||required>100000||required%q){fail(part.name+': ungültige Bauteilmenge');continue;}
      const detail=typeof ppPoolPartDisplay==='function'?ppPoolPartDisplay(part,l):{color:part.label||part.color||'',warning:''};
      let color=detail.color,warning=detail.warning||'';
+     const fixed=typeof ppPoolExplicitColor==='function'?ppPoolExplicitColor(part):part.color||'';
+     if(warning.startsWith('Bauteilfarbe widerspricht')&&fixed&&color&&colorName(fixed)===colorName(color))warning='';
+     if(fixed&&color&&colorName(fixed)!==colorName(color)&&typeof ppPoolRole==='function'&&(l.components||[]).some(other=>other.id!==part.id&&ppPoolRole(other.name)===ppPoolRole(part.name)&&colorName(ppPoolExplicitColor(other))===colorName(color)))continue;
      if(!part.property_name&&!color&&cp.color&&!fields(l).some(x=>compact(x.name).includes(compact(part.name)))){color=cp.color;warning='';}
      if(color&&typeof ppPoolExplicitColor==='function'&&ppPoolExplicitColor(part)&&!ppPoolColorsMatch(ppPoolExplicitColor(part),color)&&ppPoolHasBetterPart(l,part,color))continue;
      if(part.property_name&&(!color||/[,+/;]|\s(?:und|and)\s/i.test(color)))warning='Mehrere oder unklare Farben: Aufteilung prüfen';
@@ -94,7 +98,7 @@ function options(g,printer,tools){
   const filament=(f.insights?.filaments||[]).filter(x=>Number(x.grams)>0);
   const names=filament.map(x=>norm(x.name)),codes=filament.map(x=>String(x.code||'').trim()),color=norm(g.color);
   const code=color.match(/^\s*(\d{1,3})(?:\s|[-.:]|$)/)?.[1];
-  const verified=!color||names.some(n=>n===color||n.endsWith(' '+color))||Boolean(code&&codes.includes(code));
+  const verified=!color||names.some(n=>n===color||n.endsWith(' '+color)||colorName(n)===colorName(color)||n.endsWith(' '+norm(g.color).replace(/^\d{1,3}\s*[.:-]\s*/,'')))||Boolean(code&&codes.includes(code));
   return [{f,batch,seconds,cost:f.insights?.production_eur??null,requiresColorCheck:!verified||f.insights?.color_mode==='custom'}];
  });
 }
@@ -122,8 +126,9 @@ function makePlan(groups,printers,tools,rules={},active={}){
  }
  return {rows:out,left};
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={setInfo,demand,options,makePlan};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={setInfo,demand,options,makePlan,colorName};return;}
 const $t=id=>document.getElementById(id);
+let search='',orderFilter='all',orderSort='ship';
 let settings={preferred:{},parts:{},disabled:{},surplus:false,slicer:{}},done={},active={},snapshot=null,live=null,tools=null,power=null,errors={},refreshing=false,lastPlan=null,lastDemand=null;
 const storageKey='pp-test-management-v1';
 try{const x=JSON.parse(localStorage.getItem(storageKey)||'{}');settings={...settings,...x.settings};done=x.done||{};active=x.active||{};}catch{}
@@ -138,8 +143,27 @@ function openLink(j,p){
  const url=mac?masterSlicerUrl(j.f,slicer):'api/master-download?id='+encodeURIComponent(j.f.id);
  return '<a class="tm-open" href="'+esc(url)+'"'+(mac?'':' download')+'>'+(mac?'3MF öffnen ↗':'3MF herunterladen ↓')+'</a>';
 }
+function shortTitle(v){return typeof orderShortProductTitle==='function'?orderShortProductTitle(v):String(v||'').split(' – ')[0].split(',')[0];}
+function etsyLink(o){return o.source!=='local'&&/^\d+$/.test(String(o.id))?'https://www.etsy.com/your/orders/sold/new?order_id='+encodeURIComponent(o.id):'';}
+function orderDetailsButton(o){const url=etsyLink(o);return url?'<a class="tm-etsy-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Groß ansehen ↗</a>':'<button type="button" class="tm-etsy-link" data-tm-order="'+esc(o.id)+'">Groß ansehen ↗</button>';}
+function displayColor(v){return String(v||'').replace(/^\s*\d{1,3}\s*[.:-]\s*/,'').trim();}
+function colorDot(v){const colors={'weiss':'#faf9f2','schwarz':'#25282c','braun':'#94633c','grun':'#44996b','gold':'#c6a04b','rot':'#c84c4c','beige':'#d7c3a0','eisblaupastell':'#aed5ea','graublau':'#758da8','blau':'#407cbd','rosa':'#dfa8b8'};const x=colors[colorName(v)];return x?'<span class="tm-color-dot" style="background:'+x+'"></span>':'';}
+function reviewButton(key){return '<button type="button" class="tm-review-button" data-tm-review="'+esc(key)+'">! Prüfen</button>';}
+function modal(title,html){const d=$t('tm-dialog');$t('tm-dialog-title').textContent=title;$t('tm-dialog-body').innerHTML=html;if(!d.open)d.showModal();}
+function inspectGroup(key){
+ const g=lastDemand?.groups.find(x=>x.key===key);if(!g)return;
+ const matches=lastDemand.orders.filter(x=>g.rows.some(r=>r.orderId===String(x.order.id)));
+ const detail=matches.map(({order,lines})=>'<section class="tm-dialog-order"><b>'+esc(order.customer||'Bestellung')+' · #'+esc(order.id)+'</b>'+lines.filter(l=>l.rows.some(r=>r.key===key)).map(l=>'<p>'+esc(l.line.variant||'Standard')+'</p>').join('')+orderDetailsButton(order)+'</section>').join('');
+ const available=(live?.printers||[]).flatMap(p=>options({...g,warning:''},p.id,tools||{}).map(x=>'<li>'+esc(p.id)+' · '+esc(x.f.filename)+' · '+x.batch+' Stück · '+esc(fmtTime(x.seconds))+'</li>')).join('');
+ modal('Prüfen: '+g.title+' · '+displayColor(g.color),'<p><strong>'+esc(g.warning||'Kein passender Druckjob eingeplant')+'</strong></p><p>'+g.qty+' Teile offen. Bitte Bestellvariante und Bauteildefinition vergleichen. Eine echte Farbabweichung muss im Modell korrigiert werden.</p>'+detail+'<h3>Vorhandene Masterdateien</h3>'+(available?'<ul>'+available+'</ul>':'<p>Keine passende Masterdatei mit bestätigter Plattengröße und Druckzeit gefunden.</p>')+'<p class="hint">Nur wenn die Teile tatsächlich bereits vorhanden sind, kannst du sie im Test als vorhanden bestätigen. Keine Änderung an Etsy oder dem Live-Bestand.</p><div class="tm-actions"><button type="button" class="tm-open" data-tm-have="'+esc(g.key)+'">Haben wir bereits</button><button type="button" class="secondary" data-tm-models>Modellzuordnung öffnen</button></div>');
+}
+function inspectOrder(id){
+ const found=lastDemand?.orders.find(x=>String(x.order.id)===id);if(!found)return;
+ const {order,lines}=found;
+ modal('Bestellung #'+id,'<h3>'+esc(order.customer||'')+'</h3><p>'+esc(deadline(Number(order.ship_by)||Infinity))+'</p>'+lines.map(({line,set,rows,warnings})=>'<section class="tm-dialog-order"><b>'+N(line.quantity)+' × '+esc(line.title)+'</b><p>'+esc(line.variant||'Standard')+'</p>'+(line.personalization?'<p>Personalisierung: '+esc(line.personalization)+'</p>':'')+rows.map(r=>'<p>'+r.qty+' offen · '+esc(r.title)+' '+esc(r.color)+(r.warning?' '+reviewButton(r.key):'')+'</p>').join('')+warnings.map(w=>'<p class="tm-warn">'+esc(w)+'</p>').join('')+'</section>').join('')+orderDetailsButton(order));
+}
 function render(){
- if(workspace!=='test-management')return;
+ if(workspace!=='test-management'||$t('tm-dialog')?.open)return;
  if(!snapshot){$t('tm-content').innerHTML='<section class="tm-panel"><h3>Bestellungen</h3><p class="hint">'+esc(errors.status||'Bestellungen werden geladen …')+'</p><p class="hint">'+(refreshing?'Weitere Datenquellen werden einzeln geprüft.':'Über Plan aktualisieren erneut versuchen.')+'</p></section><section class="tm-panel"><h3>Datenquellen</h3>'+status('Etsy',false,errors.status||'Noch keine Daten')+status('Druckerfarm',!!live?.connected&&!errors.printers,errors.printers||(live?.printers?.length||0)+' Drucker')+status('Masterdateien',!!tools&&!errors['print-tools'],errors['print-tools']||(tools?.files?.length||0)+' Dateien')+status('Stromüberwachung',!!power&&!errors['power-monitor'],errors['power-monitor']||'Messdaten')+'</section>';return;}
  const data=demand(snapshot,settings,done);
  const printers=(live?.printers?.length?live.printers:printerRows()).map(p=>errors.printers?{...p,state:'unknown'}:p);
@@ -151,20 +175,42 @@ function render(){
  const sources=status('Etsy',fresh,errors.status|| (snapshot.last_sync?'Abgleich '+new Date(snapshot.last_sync*1000).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'Kein bestätigter Abgleich'))+status('Druckerfarm',!!live?.connected&&!errors.printers,errors.printers||printers.length+' Drucker · '+printers.filter(p=>p.configured).length+' zugeordnet')+status('Masterdateien',masterOK,errors['print-tools']||files.length+' aktive 3MF')+status('Filament',masterOK&&!!tools?.filaments_library?.length,(tools?.filaments_library||[]).length+' Farbdaten · AMS aus HA')+status('Stromüberwachung',!!power&&!errors['power-monitor'],Number.isFinite(power?.watts)?power.watts.toLocaleString('de-DE')+' W aktuell · nur Anzeige':'Keine Messwerte');
  const ruleGroups=data.groups.filter(g=>g.qty>0);
  const rules=ruleGroups.map(g=>'<div class="tm-rule"><b>'+esc(g.title)+(g.color?' · '+esc(g.color):'')+'</b><label>Bevorzugt<select data-tm-pref="'+esc(g.partId||g.listingId)+'"><option value="">Automatisch</option>'+printers.map(p=>'<option value="'+esc(p.id)+'"'+(settings.preferred?.[g.partId||g.listingId]===p.id?' selected':'')+'>'+esc(p.id)+'</option>').join('')+'</select></label>'+(g.partId?'<label>Setmenge<select data-tm-part="'+esc(g.partId)+'"><option value="auto"'+(!settings.parts[g.partId]||settings.parts[g.partId]==='auto'?' selected':'')+'>Automatisch</option><option value="each"'+(settings.parts[g.partId]==='each'?' selected':'')+'>Je Figur</option><option value="once"'+(settings.parts[g.partId]==='once'?' selected':'')+'>Einmal je Set</option></select></label>':'')+'</div>').join('');
- const needs=data.groups.map(g=>'<div class="tm-need">'+picture(g.image,g.product)+'<div><b>'+g.qty+' × '+esc(g.title)+'</b><small>'+esc(g.color||g.product)+'</small>'+(g.running?'<small>'+g.running+' im Live-Auftrag gebucht</small>':'')+(g.warning?'<small class="tm-warn">Prüfen</small>':'')+(g.testDone?'<small>'+g.testDone+' im Test fertig</small>':'')+'</div></div>').join('');
- const grouped=new Map();for(const o of data.orders){const k=deadline(Number(o.order.ship_by)||Infinity);if(!grouped.has(k))grouped.set(k,[]);grouped.get(k).push(o);}
- const orders=[...grouped].map(([label,arr])=>'<section class="tm-day"><h4>'+esc(label)+' <small>'+arr.length+' Bestellungen</small></h4>'+arr.map(({order,lines})=>'<article class="tm-order"><div class="tm-order-title"><b>'+(order.source==='local'?'Lokal':'Etsy')+' #'+esc(order.id)+'</b><small>'+esc(order.ship_by?new Date(order.ship_by*1000).toLocaleDateString('de-DE'):'Termin offen')+'</small></div>'+lines.map(({line,set,rows,warnings})=>'<div class="tm-order-line">'+picture(line.image,line.title)+'<div><strong>'+esc(line.title)+'</strong><b>'+N(line.quantity)+' × '+(set.size===null?'Set prüfen':set.size>1?set.size+'er-Set':'Einzelstück')+'</b><small>'+esc(line.variant||'Standard')+'</small>'+rows.map(r=>'<small>'+r.total+' × '+esc(r.title)+(r.color?' · '+esc(r.color):'')+' · '+r.qty+' offen</small>').join('')+warnings.map(w=>'<small class="tm-warn">'+esc(w)+'</small>').join('')+'</div></div>').join('')+'</article>').join('')+'</section>').join('');
+ const needs=data.groups.map(g=>'<article class="tm-need">'+picture(g.image,g.product)+'<div><b title="'+esc(g.title)+'">'+g.qty+' × '+esc(shortTitle(g.title))+'</b><small>'+colorDot(g.color)+esc(displayColor(g.color)||'Standard')+'</small>'+(g.running?'<small>'+g.running+' im Druck</small>':'')+(g.warning||((plan.left.get(g.key)||0)>0&&g.qty)?reviewButton(g.key):'')+(g.testDone?'<small>'+g.testDone+' im Test fertig</small>':'')+'</div></article>').join('');
+ const filtered=data.orders.filter(({order,lines})=>{
+  const complete=lines.every(l=>l.rows.length&&!l.warnings.length&&l.rows.every(r=>!r.qty&&!r.running));
+  if(orderFilter==='ready'&&!complete||orderFilter==='pending'&&complete)return false;
+  return !search||norm([order.id,order.customer,...lines.flatMap(x=>[x.line.title,x.line.variant,x.line.personalization])].join(' ')).includes(norm(search));
+ }).sort((a,b)=>orderSort==='new'?(Number(b.order.created)||0)-(Number(a.order.created)||0):(a.order.ship_by||Infinity)-(b.order.ship_by||Infinity));
+ const orders=filtered.map(({order,lines})=>{
+  const complete=lines.every(l=>l.rows.length&&!l.warnings.length&&l.rows.every(r=>!r.qty&&!r.running));
+  const shipping=typeof shipInfo==='function'?shipInfo(order):{date:deadline(Number(order.ship_by)||Infinity),countdown:''};
+  return '<article class="tm-order"><div class="tm-order-title"><b><span class="tm-etsy-mark">'+(order.source==='local'?'L':'E')+'</span> '+(order.source==='local'?'Lokal':'Etsy')+' · #'+esc(order.id)+'</b><span class="tm-order-state '+(complete?'ready':'')+'">'+(complete?'Test fertig':'Offen')+'</span></div><h4>'+esc(order.customer||'Bestellung')+'</h4><div class="tm-deadline"><span>'+esc(shipping.date)+'</span><span>'+esc(shipping.countdown||'')+'</span></div>'+
+  lines.map(({line,set,rows,warnings})=>'<div class="tm-order-item"><div class="tm-order-line">'+picture(line.image,line.title)+'<div><strong title="'+esc(line.title)+'">'+N(line.quantity)+' × '+esc(shortTitle(line.title))+'</strong><small>'+N(Math.max(0,N(line.quantity)-N(line.remaining)))+'/'+N(line.quantity)+' im Live-Betrieb erledigt</small></div></div><div class="tm-variants">'+(fields(line).length?fields(line).map(x=>'<span><small>'+esc(x.name)+'</small><b>'+colorDot(x.value)+esc(x.value)+'</b></span>').join(''):'<span><small>Variante</small><b>'+esc(line.variant||'Standard')+'</b></span>')+'</div><div class="tm-order-parts">'+rows.map(r=>'<span>'+r.qty+' × '+esc(shortTitle(r.title))+' '+esc(displayColor(r.color))+(r.warning?' '+reviewButton(r.key):'')+'</span>').join('')+(warnings.length&&!rows.some(r=>r.warning)?'<button type="button" class="tm-review-button" data-tm-order="'+esc(order.id)+'">! Prüfen</button>':'')+'</div></div>').join('')+'<div class="tm-order-footer">'+orderDetailsButton(order)+'<button type="button" class="tm-open" data-tm-order="'+esc(order.id)+'">Bestellung ansehen ›</button></div></article>';
+ }).join('');
  const cards=plan.rows.map(({printer:p,job:j,active:a})=>{
   const running=['printing','preparing','paused'].includes(p.state),blocked=settings.disabled?.[p.id],pstate=printerStateLabels[p.state]||'Status unklar';
   const current=a?'<b>'+a.qty+' × '+esc(a.title)+'</b> · Testzuordnung':esc(p.filename||'Datei nicht gemeldet');
+  const image=typeof connectImages!=='undefined'?connectImages[p.id]:null;
+  const progress=Number.isFinite(p.progress)?Math.max(0,Math.min(100,p.progress)):null;
   const choices=running&&!a?'<select data-tm-running="'+esc(p.id)+'"><option value="">Laufenden Druck zuordnen …</option>'+data.groups.filter(g=>g.qty&&!g.warning).map(g=>'<option value="'+esc(g.key)+'">'+esc(g.title+' '+g.color)+' · '+g.qty+' offen</option>').join('')+'</select>':'';
-  return '<article class="tm-printer" data-tm-printer="'+esc(p.id)+'"><div class="tm-printer-head"><div><b>'+esc(p.id)+'</b><small class="tm-printer-state '+esc(p.state)+'">'+esc(pstate)+'</small></div><label class="tm-disable"><input type="checkbox" data-tm-disable="'+esc(p.id)+'"'+(blocked?' checked':'')+'> Sperren</label></div>'+
-   (running||a?'<div class="tm-current"><small>Aktuell</small><div>'+current+'</div>'+(running?'<small>'+esc(fmtTime(p.remaining_seconds))+' Restzeit'+(Number.isFinite(p.progress)?' · '+p.progress+' %':'')+'</small>':'<small>HA: '+esc(pstate)+' · Ergebnis bestätigen</small>')+choices+(a?'<div class="tm-actions"><button type="button" class="secondary small" data-tm-finish="'+esc(p.id)+'"'+(!['idle','finished'].includes(p.state)||errors.printers?' disabled':'')+'>Test fertig</button><button type="button" class="secondary small" data-tm-cancel="'+esc(p.id)+'">Zuordnung lösen</button></div>':'')+'</div>':'')+
+  return '<article class="tm-printer" data-tm-printer="'+esc(p.id)+'"><div class="tm-printer-head">'+(image?'<img class="tm-printer-photo" src="/local/print-pulse-farm/'+esc(image)+'" alt="" loading="lazy">':'')+'<div><b>'+esc(p.id)+'</b><small class="tm-printer-state '+esc(p.state)+'">'+esc(pstate)+'</small></div><label class="tm-disable"><input type="checkbox" data-tm-disable="'+esc(p.id)+'"'+(blocked?' checked':'')+'> Sperren</label></div>'+
+   (running||a?'<div class="tm-current"><small>Aktuell</small><div>'+current+'</div>'+(running?'<small>'+esc(fmtTime(p.remaining_seconds))+' Restzeit'+(Number.isFinite(p.progress)?' · '+p.progress+' %':'')+'</small>'+(progress!==null?'<div class="tm-progress"><span style="width:'+progress+'%"></span></div>':''):'<small>HA: '+esc(pstate)+' · Ergebnis bestätigen</small>')+choices+(a?'<div class="tm-actions"><button type="button" class="secondary small" data-tm-finish="'+esc(p.id)+'"'+(!['idle','finished'].includes(p.state)||errors.printers?' disabled':'')+'>Test fertig</button><button type="button" class="secondary small" data-tm-cancel="'+esc(p.id)+'">Zuordnung lösen</button></div>':'')+'</div>':'')+
    (j?'<div class="tm-job"><small>'+(running||a?'Danach':'Jetzt empfohlen')+'</small><strong>'+j.qty+' × '+esc(j.title)+(j.color?' · '+esc(j.color):'')+'</strong><span>'+esc(fmtTime(j.seconds))+' · '+esc(fmtMoney(j.cost))+' je Platte</span><small>'+esc(j.f.filename)+'</small><small>'+j.cover+' für Bestellungen'+(j.surplus?' · '+j.surplus+' Überschuss':'')+' · '+(j.requiresColorCheck?'Farbe im Slicer prüfen':'Farbmetadaten passend')+'</small><small>'+esc([...new Set(j.allocations.map(x=>'#'+x.orderId))].join(', '))+'</small><div class="tm-actions">'+openLink(j,p.id)+(!a&&!running?'<button type="button" class="secondary small" data-tm-start="'+esc(p.id)+'">Test zuordnen</button>':'')+'</div><label>Slicer <select data-tm-slicer="'+esc(p.id)+'">'+[['bambu','Bambu Studio'],['orca','OrcaSlicer'],['snapmaker','Snapmaker Orca']].map(([v,n])=>'<option value="'+v+'"'+((settings.slicer?.[p.id]||(p.id==='Snapmaker U1'?'snapmaker':'bambu'))===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label></div>':'<div class="tm-no-job">'+esc(blocked?'Für Test gesperrt':!['idle','finished','printing','preparing'].includes(p.state)?'Nicht verfügbar':!fresh?'Etsy-Daten nicht aktuell':!masterOK?'Masterdaten fehlen':'Kein eindeutiger passender Druckjob')+'</div>')+'</article>';
  }).join('');
  const unplanned=data.groups.filter(g=>(plan.left.get(g.key)||0)>0).map(g=>'<li>'+plan.left.get(g.key)+' × '+esc(g.title+' '+g.color)+(g.warning?' · prüfen':' · keine weitere passende Platte zugeordnet')+'</li>').join('');
- const html='<div class="tm-layout"><aside class="tm-column"><section class="tm-panel"><h3>Datenquellen · Live</h3>'+sources+'</section><section class="tm-panel"><h3>Planungsregeln · Test</h3><p class="hint">Testregeln und Buchungen nur lokal in diesem Browser.</p><label class="tm-check"><input type="checkbox" id="tm-surplus"'+(settings.surplus?' checked':'')+'> Volle Druckplatte mit Überschuss erlauben</label><details><summary>Drucker- und Setzuordnung</summary>'+rules+'</details><button class="secondary small" id="tm-reset" type="button">Testdaten zurücksetzen</button></section></aside><div class="tm-column"><section class="tm-panel"><h3>Noch zu drucken <small>'+data.groups.reduce((n,g)=>n+g.qty,0)+' Teile</small></h3><div class="tm-need-grid">'+(needs||'<p class="hint">Kein bestätigter Bedarf.</p>')+'</div></section>'+(data.reviews.length?'<section class="tm-panel tm-review"><h3>Bitte prüfen · '+data.reviews.length+'</h3>'+data.reviews.map(r=>'<p>#'+esc(r.orderId)+' · '+esc(r.title)+': '+esc(r.message)+'</p>').join('')+'</section>':'')+'<section class="tm-panel"><h3>Bestellungen <small>'+data.orders.length+'</small></h3>'+(orders||'<p class="hint">Keine offenen Bestellungen.</p>')+'</section></div><div class="tm-column"><section class="tm-panel"><h3>Druckplan <small>Automatisch</small></h3><p class="hint">Je Drucker eine nächste Platte · keine automatische Druckersteuerung</p>'+cards+'</section>'+(unplanned?'<section class="tm-panel"><h3>Noch nicht eingeplant</h3><ul class="tm-unplanned">'+unplanned+'</ul></section>':'')+'</div></div>';
+ const qty=data.groups.reduce((n,g)=>n+g.qty,0);
+ const jobs=plan.rows.filter(x=>x.job),secs=jobs.reduce((n,x)=>n+x.job.seconds,0);
+ const dueSoon=data.orders.filter(x=>Number(x.order.ship_by)>0&&calendarDaysUntil(Number(x.order.ship_by))<=2).length;
+ const stat=(icon,n,label,tone)=>'<div class="tm-stat '+tone+'"><span class="tm-stat-icon" aria-hidden="true">'+icon+'</span><div><strong>'+esc(n)+'</strong><small>'+esc(label)+'</small></div></div>';
+ const html='<div class="tm-stats">'+stat('▤',String(data.orders.length),'Offene Bestellungen','violet')+stat('◈',String(qty),'Zu druckende Teile','blue')+stat('◷',jobs.length?fmtTime(secs):'–','Druckzeit geplanter Platten','mint')+stat('▦',String(dueSoon),'Bis übermorgen fällig','sand')+'</div>'+
+ '<section class="tm-panel tm-orders-panel"><div class="tm-section-head"><h3>Offene Bestellungen <small>'+filtered.length+' / '+data.orders.length+'</small></h3><div class="tm-filters">'+[['all','Alle'],['pending','Noch offen'],['ready','Test fertig']].map(([v,n])=>'<button type="button" data-tm-filter="'+v+'" aria-pressed="'+String(orderFilter===v)+'">'+n+'</button>').join('')+'<select id="tm-sort" aria-label="Bestellungen sortieren"><option value="ship"'+(orderSort==='ship'?' selected':'')+'>Versand zuerst</option><option value="new"'+(orderSort==='new'?' selected':'')+'>Neueste</option></select></div></div><div class="tm-order-strip" id="tm-order-strip">'+(orders||'<p class="hint">Keine passenden Bestellungen.</p>')+'</div><div class="tm-strip-nav"><button type="button" data-tm-scroll="-1" aria-label="Vorherige Bestellungen">‹</button><small>Weitere Bestellungen seitlich ansehen</small><button type="button" data-tm-scroll="1" aria-label="Weitere Bestellungen">›</button></div></section>'+
+ '<section class="tm-panel tm-plan-panel"><div class="tm-section-head"><h3>Druckplan <small>'+jobs.length+' Vorschläge</small></h3><span class="tm-live-pill">Automatische Planung</span></div><p class="hint">Aktueller Druck und nächste Platte je Drucker. Keine automatische Druckersteuerung.</p><div class="tm-printer-grid">'+cards+'</div></section>'+
+ '<div class="tm-bottom"><section class="tm-panel tm-sources"><h3>Live-Status</h3>'+sources+'</section><section class="tm-panel"><h3>Produktionsbedarf <small>'+qty+' Teile</small></h3><div class="tm-need-grid">'+(needs||'<p class="hint">Kein bestätigter Bedarf.</p>')+'</div></section><section class="tm-panel"><h3>Drucker &amp; Regeln</h3><p class="hint">Welcher Drucker soll welches Teil bevorzugt drucken?</p><button class="tm-open" type="button" id="tm-rules-open">Planungsregeln öffnen ›</button><div id="tm-rules-content" hidden><label class="tm-check"><input type="checkbox" id="tm-surplus"'+(settings.surplus?' checked':'')+'> Volle Druckplatte mit Überschuss erlauben</label>'+rules+'<p class="hint">Regeln und Testbuchungen bleiben lokal in diesem Browser.</p><button class="secondary small" id="tm-reset" type="button">Testdaten zurücksetzen</button></div>'+(unplanned?'<h3 class="tm-unplanned-title">Noch nicht eingeplant</h3><ul class="tm-unplanned">'+data.groups.filter(g=>(plan.left.get(g.key)||0)>0).map(g=>'<li>'+plan.left.get(g.key)+' × '+esc(shortTitle(g.title)+' '+displayColor(g.color))+' '+reviewButton(g.key)+'</li>').join('')+'</ul>':'')+'</section></div>'+
+ (data.reviews.length?'<section class="tm-panel tm-review"><h3>Bitte prüfen <small>'+data.reviews.length+'</small></h3>'+data.reviews.map(r=>'<div class="tm-review-line"><span>#'+esc(r.orderId)+' · '+esc(shortTitle(r.title))+': '+esc(r.message)+'</span><button type="button" class="tm-review-button" data-tm-order="'+esc(r.orderId)+'">Prüfen</button></div>').join('')+'</section>':'');
+ const scroll=$t('tm-order-strip')?.scrollLeft||0;
  updateHTML($t('tm-content'),html);
+ if($t('tm-order-strip'))$t('tm-order-strip').scrollLeft=scroll;
+
 }
 async function refresh(full=true){
  if(refreshing||document.hidden||workspace!=='test-management')return;refreshing=true;
@@ -193,9 +239,10 @@ function enter(){
 }
 function assign(printer,key,qty,allocations,title){if(active[printer])return;active[printer]={key,qty,allocations,title};save();render();}
 $t('tm-refresh').addEventListener('click',()=>refresh(true));
-$t('tm-content').addEventListener('change',e=>{
+function handleChange(e){
  const b=e.target;
  if(b.id==='tm-surplus')settings.surplus=b.checked;
+ else if(b.id==='tm-sort'){orderSort=b.value;render();return;}
  else if(b.dataset.tmPref!==undefined)settings.preferred[b.dataset.tmPref]=b.value;
  else if(b.dataset.tmPart!==undefined)settings.parts[b.dataset.tmPart]=b.value;
  else if(b.dataset.tmDisable!==undefined)settings.disabled[b.dataset.tmDisable]=b.checked;
@@ -209,15 +256,36 @@ $t('tm-content').addEventListener('change',e=>{
   let left=qty;const allocations=[];for(const r of g.rows){const n=Math.min(left,Math.max(0,r.qty-(reserved.get(r.id)||0)));if(n){allocations.push({id:r.id,qty:n});left-=n;}}
   assign(b.dataset.tmRunning,g.key,qty,allocations,g.title+' '+g.color);return;
  }else return;
- save();render();
-});
-$t('tm-content').addEventListener('click',e=>{
+ save();if($t('tm-dialog').open){$t('tm-dialog').close();render();}else render();
+}
+$t('tm-content').addEventListener('change',handleChange);
+$t('tm-dialog').addEventListener('change',handleChange);
+function handleClick(e){
  const b=e.target.closest('button');if(!b)return;
- if(b.id==='tm-reset'){if(!confirm('Nur die lokalen Testregeln und Testbuchungen zurücksetzen?'))return;settings={preferred:{},parts:{},disabled:{},surplus:false,slicer:{}};done={};active={};save();render();return;}
+ if(b.dataset.tmFilter){orderFilter=b.dataset.tmFilter;render();return;}
+ if(b.dataset.tmScroll){$t('tm-order-strip')?.scrollBy({left:Number(b.dataset.tmScroll)*360,behavior:'smooth'});return;}
+ if(b.dataset.tmReview!==undefined){inspectGroup(b.dataset.tmReview);return;}
+ if(b.dataset.tmOrder!==undefined){inspectOrder(b.dataset.tmOrder);return;}
+ if(b.id==='tm-rules-open'||b.id==='tm-top-rules'){const content=$t('tm-rules-content');if(content)modal('Planungsregeln',content.innerHTML);return;}
+ if(b.dataset.tmModels!==undefined){$t('tm-dialog').close();showWorkspace('catalog');return;}
+ if(b.dataset.tmHave!==undefined){
+  const g=lastDemand?.groups.find(x=>x.key===b.dataset.tmHave);if(!g||!g.qty)return;
+  if(Object.values(active).some(a=>a.key===g.key)){flash('Zuerst laufende Testzuordnung abschließen.',true);return;}
+  if(!confirm(g.qty+' Teile sind tatsächlich vorhanden? Nur Testbedarf wird reduziert.'))return;
+  for(const r of g.rows)done[r.id]={qty:N(done[r.id]?.qty)+r.qty};
+  save();$t('tm-dialog').close();render();return;
+ }
+ if(b.id==='tm-reset'){if(!confirm('Nur die lokalen Testregeln und Testbuchungen zurücksetzen?'))return;settings={preferred:{},parts:{},disabled:{},surplus:false,slicer:{}};done={};active={};save();if($t('tm-dialog').open)$t('tm-dialog').close();render();return;}
  const start=b.dataset.tmStart;if(start){const row=lastPlan?.rows.find(x=>x.printer.id===start);if(!row?.job||active[start]||!['idle','finished'].includes(row.printer.state))return;const j=row.job;assign(start,j.key,j.cover,j.allocations,j.title+' '+j.color);return;}
  const finish=b.dataset.tmFinish;if(finish&&active[finish]){const p=live?.printers?.find(x=>x.id===finish);if(errors.printers||!p||!['idle','finished'].includes(p.state)){flash('Drucker muss bereit oder fertig sein.',true);return;}if(!confirm('Sind die zugeordneten Teile vollständig und fehlerfrei? Nur Teststatus wird geändert.'))return;for(const x of active[finish].allocations||[])done[x.id]={qty:N(done[x.id]?.qty)+N(x.qty)};delete active[finish];save();render();return;}
  const cancel=b.dataset.tmCancel;if(cancel){delete active[cancel];save();render();}
-});
+}
+$t('tm-content').addEventListener('click',handleClick);
+$t('tm-dialog').addEventListener('click',handleClick);
+$t('tm-top-rules').addEventListener('click',handleClick);
+$t('tm-dialog-close').addEventListener('click',()=>$t('tm-dialog').close());
+$t('tm-dialog').addEventListener('close',render);
+$t('tm-search').addEventListener('input',e=>{search=e.target.value;render();});
 window.ppTestManagement={enter,render};
 setInterval(()=>{if(workspace==='test-management'&&!document.hidden)refresh(false);},20000);
 })();

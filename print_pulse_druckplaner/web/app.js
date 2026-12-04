@@ -1374,6 +1374,7 @@ async function filamentAction(data,trigger=null){
 }
 function showWorkspace(value){
  workspace=value;
+ document.body.classList.toggle('tm-workspace-active',value==='test-management');
  for(const b of document.querySelectorAll('[data-workspace]')){const chosen=b.dataset.workspace===value;b.classList.toggle('selected',chosen);b.setAttribute('aria-pressed',String(chosen));}
  // Keep the selected tab in view without scrolling the entire page vertically.
  if(window.matchMedia('(max-width:759px)').matches){

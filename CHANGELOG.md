@@ -1,3 +1,9 @@
+## 0.14.31 – Test Management im neuen Design
+
+- Warme neutrale Flächen, kontrastreiche blaue Akzente, Kennzahlen, große seitlich scrollbare Bestellkarten, Druckplan mit Druckerbildern und Fortschritt, kompakte Live-Datenquellen und Produktionsbedarf. Bestehende Navigation bleibt auf kleinen Bildschirmen erhalten; Desktop mit seitlicher Navigation im Test-Reiter.
+- Groß ansehen öffnet die konkrete Etsy-Bestellnummer im Verkäuferbereich. Test-Bestelldetails und Prüfen-Dialoge zeigen Varianten, Warnungen und passende Masterdateien. Vorhandene Teile können ausschließlich im lokalen Test bestätigt werden. Planungsregeln im Dialog.
+- Numerische Farbpräfixe werden beim Vergleich von Bauteilfarben berücksichtigt. Echte Farbkonflikte bleiben prüfpflichtig. Keine Änderungen an produktiven Bestellbuchungen.
+
 ## 0.14.30 – Bestellungen und SQLite-Stromabfrage repariert
 
 - Namenskonflikt in `do_GET` behoben: Die lokale Verbrauchsübersicht verdeckte die Funktion für Bestellungen und Produkte. `/api/status` ruft wieder die korrekte Funktion auf.

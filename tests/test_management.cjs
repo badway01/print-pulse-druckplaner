@@ -18,3 +18,7 @@ assert.equal(makePlan(d.groups,[{id:'P1S New',state:'idle'}],tools,{disabled:{'P
 const done={[d.rows[0].id]:{qty:3}};assert.equal(demand(s,{},done).groups[0].qty,3);assert.equal(line.remaining,2);
 const active={'H2D':{key:d.groups[0].key,qty:3,allocations:[{id:d.rows[0].id,qty:3}]}};
 assert.equal(makePlan(d.groups,[{id:'P1S New',state:'idle'},{id:'H2D',state:'printing',remaining_seconds:100}],tools,{},active).left.get(d.groups[0].key),0);
+
+assert.equal(require('../print_pulse_druckplaner/web/test-management.js').colorName('1. Weiß'),'weiss');
+assert.equal(require('../print_pulse_druckplaner/web/test-management.js').colorName('5. Schwarz'),'schwarz');
+assert.notEqual(require('../print_pulse_druckplaner/web/test-management.js').colorName('5. Schwarz'),require('../print_pulse_druckplaner/web/test-management.js').colorName('1. Weiß'));
