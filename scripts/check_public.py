@@ -9,6 +9,19 @@ allowed.add('tests/master_batch_ui.cjs')
 allowed.add('tests/farm_utilization_ui.cjs')
 allowed.update({'print_pulse_druckplaner/web/printer-farm-frame.html','print_pulse_druckplaner/web/printer-farm-frame.js','tests/printer_farm_bridge.cjs'})
 allowed.update({'print_pulse_druckplaner/web/production-pool-ui.js','print_pulse_druckplaner/web/production-pool.css','tests/production_pool_ui.cjs'})
+# Previously published source files and the new history implementation.
+allowed.update(["extras/Print-Pulse-Strom.js","extras/README.md","print_pulse_druckplaner/bambu_history.py","print_pulse_druckplaner/power_monitor.py","print_pulse_druckplaner/tablet_history.py","print_pulse_druckplaner/tablet_monitor.py","print_pulse_druckplaner/tablet_printer_detail.py","print_pulse_druckplaner/web/bambu-history-ui.js","print_pulse_druckplaner/web/homescreen-link.js","print_pulse_druckplaner/web/power-safety-ui.css","print_pulse_druckplaner/web/power-safety-ui.js","print_pulse_druckplaner/web/tablet-devices-ui.js","print_pulse_druckplaner/web/tablet-monitor.css","print_pulse_druckplaner/web/tablet-monitor.html","print_pulse_druckplaner/web/tablet-monitor.js","print_pulse_druckplaner/web/test-management.js","tests/tablet_device_groups.cjs","tests/tablet_device_sort.cjs","tests/tablet_load_coverage.cjs","tests/test_bambu_history.py","tests/test_consumer_provisioning.py","tests/test_esp32_payload.py","tests/test_explicit_current.py","tests/test_management.cjs","tests/test_tablet_peak_reset.py","tests/test_tablet_printer_detail.py","tests/test_tablet_switch_state.py","tests/test_widget_payload.py"])
+# Exact known configuration key names and synthetic fixtures only. No blanket file exclusions.
+known_literals={
+ 'print_pulse_druckplaner/farm_stats.py':["TARIFF_KEY = 'print_energy_tariffs'"],
+ 'print_pulse_druckplaner/power_monitor.py':["CONF_KEY = 'power_monitor_config'","ALERT_KEY = 'power_monitor_alert_state'","FAULT_ALERT_KEY = 'power_monitor_fault_alert_state'"],
+ 'print_pulse_druckplaner/tablet_monitor.py':['REGISTRY_KEY = "tablet_monitor_devices"', "key='printer_monitor_bindings'"],
+ 'print_pulse_druckplaner/web/test-management.js':["storageKey='pp-test-management-v1'"],
+ 'tests/test_farm_stats.py':['self.at=1795900000'],
+ 'tests/test_tablet_peak_reset.py':['self.now = 1763986000'],
+ 'tests/test_tablet_printer_detail.py':['self.now=1763986200'],
+ 'tests/test_tablet_switch_state.py':['switch.shellyplugsg3_0123456789ab','switch.shellyplugsg3_0123456789ac','sensor.shellyplugsg3_0123456789ab_leistung'],
+}
 files={str(p.relative_to(root)) for p in root.rglob('*') if p.is_file() and '__pycache__' not in str(p) and '.git/' not in str(p)}
 errors=[]
 if files!=allowed:
@@ -18,6 +31,7 @@ for name in sorted(files):
   if not (root/name).read_bytes().startswith(b'\x89PNG\r\n\x1a\n'):errors.append('Brand asset is not PNG')
   continue
  data=(root/name).read_text(encoding='utf-8')
+ for literal in known_literals.get(name,[]):data=data.replace(literal,'<known fixture or config key>')
  if re.search(r'(?<!\d)\d{10,}(?!\d)',data):errors.append(f'Potential hardcoded order/listing/shop ID: {name}')
  if re.search(r'(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b',data):errors.append(f'Email address in code: {name}')
  if re.search(r'(?i)(?:(?:etsy[_-]?)?(?:api[_-]?)?(?:key|secret|token|password))\s*[:=]\s*[\\\"\\\']?[A-Za-z0-9_-]{20,}',data):errors.append(f'Potential embedded credential: {name}')

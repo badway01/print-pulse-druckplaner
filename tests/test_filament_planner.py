@@ -92,6 +92,18 @@ class FilamentPlannerTests(unittest.TestCase):
         self.assertEqual(result['exact_g_90'],600)
         self.assertEqual(result['estimated_g_90'],0)
 
+    def test_cloud_only_adds_independent_demand_and_preserves_inventory(self):
+        fid=self.add()
+        now=int(time.time())
+        with app.connect() as db:
+            db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("old","old","P1S",now-8*86400,2,100,60))
+            db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("recent","recent","P1S",now-86400,2,700,60))
+            db.execute("INSERT INTO pp_bambu_usage VALUES(?,?,?,?)",("recent","#080808","PLA",700))
+            result=app.filament_planner.plan(db,14,30)
+            self.assertEqual(result["suggestions"][0]["id"],fid)
+            self.assertEqual(result["suggestions"][0]["cloud_7_g"],700)
+            self.assertEqual(result["suggestions"][0]["forecast_g"],3000)
+            self.assertEqual(db.execute("SELECT stock_qty FROM filament_spools WHERE id=?",(fid,)).fetchone()[0],0)
     def test_explicit_opt_in_and_existing_cart_preserved(self):
         fid=self.add(cart=5)
         self.sale(quantity=100)

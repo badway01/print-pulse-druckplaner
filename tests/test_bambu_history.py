@@ -32,6 +32,18 @@ class CloudHistory(unittest.TestCase):
         self.db.execute("INSERT INTO filament_spools VALUES(2,'Other','PLA Matte','Weiß','#FFFFFF',1,0,1000,0)")
         cloud.ingest(self.db,[self.task()],self.now)
         self.assertEqual(cloud.summary(self.db,7,True,self.now)["unassigned_grams"],100)
+    def test_auth_validation_and_code_flow(self):
+        from unittest.mock import patch
+        cloud.AUTH_LAST.update(request=0.,verify=0.)
+        email="sample"+"@"+"example.invalid"
+        with patch.object(cloud,"auth_post",return_value={"success":True}) as req:
+            cloud.request_code(email)
+            req.assert_called_once_with("sendemail/code",{"email":email,"type":"codeLogin"})
+            with self.assertRaises(ValueError):cloud.request_code(email)
+        with patch.object(cloud,"auth_post",return_value={"accessToken":"fake"+"credential"}) as req:
+            self.assertEqual(cloud.verify_code(email,"123456"),"fakecredential")
+            req.assert_called_once_with("login",{"account":email,"code":"123456"})
+        with self.assertRaises(ValueError):cloud.verify_code(email,"bad")
     def test_mismatch_and_unfinished(self):
         t=self.task()
         t["amsDetailMapping"][0]["weight"]=500

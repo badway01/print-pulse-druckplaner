@@ -28,15 +28,16 @@
   try{const d=await api('bambu-history?days='+days);if(current===seq)render(d);}
   catch(e){if(current===seq)$('bh-status').textContent=e.message;}
  }
- async function act(action,credential){
+ async function act(action,fields={}){
   if(busy)return;
   busy=true;$('bh-sync').disabled=true;
   $('bh-status').textContent='Bambu Cloud wird abgeglichen …';
   try{
-   const body={action};if(credential)body.credential=credential;
+   const body={action,...fields};
    const result=await api('bambu-history',body);
-   await refresh();
-   if(result.message)$('bh-status').textContent+=' · '+result.message;
+   if(action==='request-code')$('bh-status').textContent=result.message;
+   else{await refresh();if(result.message)$('bh-status').textContent+=' · '+result.message;if(result.ok&&action==='verify-code'){$('bh-settings').open=false;$('bh-email').value='';}}
+   if(action!=='request-code'&&typeof loadFilaments==='function')loadFilaments();
   }catch(e){$('bh-status').textContent=e.message;}
   finally{busy=false;$('bh-sync').disabled=false;}
  }
@@ -47,7 +48,9 @@
   refresh();
  });
  $('bh-sync').addEventListener('click',()=>act('sync'));
- $('bh-form').addEventListener('submit',e=>{e.preventDefault();const credential=$('bh-credential').value.trim();$('bh-credential').value='';act('connect',credential);});
+ $('bh-form').addEventListener('submit',e=>{e.preventDefault();const credential=$('bh-credential').value.trim();$('bh-credential').value='';act('connect',{credential});});
+ $('bh-email-form').addEventListener('submit',e=>{e.preventDefault();act('request-code',{email:$('bh-email').value.trim()});});
+ $('bh-code-form').addEventListener('submit',e=>{e.preventDefault();const email=$('bh-email').value.trim();const code=$('bh-code').value.trim();$('bh-code').value='';act('verify-code',{email,code});});
  $('bh-disconnect').addEventListener('click',()=>{if(confirm('Cloud-Verbindung trennen? Gespeicherte Druckhistorie bleibt erhalten.'))act('disconnect');});
  // Existing statistic refresh also refreshes this separate source.
  const old=window.ppFilamentStats?.refresh;

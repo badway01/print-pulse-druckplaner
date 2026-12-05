@@ -76,8 +76,9 @@ except ImportError:
     tablet_printer_detail=importlib.util.module_from_spec(_printer_detail_spec)
     _printer_detail_spec.loader.exec_module(tablet_printer_detail)
 
-_bambu_spec=__import__('importlib.util',fromlist=['']).spec_from_file_location('pp_bambu_history',Path(__file__).with_name('bambu_history.py'))
-bambu_history=__import__('importlib.util',fromlist=['']).module_from_spec(_bambu_spec)
+import importlib.util
+_bambu_spec=importlib.util.spec_from_file_location('pp_bambu_history',Path(__file__).with_name('bambu_history.py'))
+bambu_history=importlib.util.module_from_spec(_bambu_spec)
 _bambu_spec.loader.exec_module(bambu_history)
 
 tablet_monitor.power_monitor = power_monitor
@@ -1580,6 +1581,13 @@ def filament_overview():
               SELECT 1 FROM pp_filament_quick_receipts q WHERE q.filament_id=s.id
             ) AS gl_d_active FROM filament_spools s
             ORDER BY s.brand COLLATE NOCASE,s.color COLLATE NOCASE,s.material COLLATE NOCASE,s.id""")]
+        usage={}
+        now=int(time.time())
+        for item in bambu_history.assigned(db,now-7*86400,now):
+            fid=item['filament_id']
+            if fid is not None:usage[fid]=usage.get(fid,0)+item['grams']
+        for row in rows:
+            row['bambu_7_g']=round(usage[row['id']],1) if row['id'] in usage else None
     selected=[row for row in rows if row['cart_qty']>0]
     return {'filaments':rows,'cart_count':sum(row['cart_qty'] for row in selected),
             'cart_known_total_cents':sum(row['cart_qty']*row['price_cents'] for row in selected if row['price_cents'] is not None),
@@ -3674,7 +3682,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             except (ValueError,FileNotFoundError):
                 return self.send(404,{'error':'Datei nicht verfügbar.'})
-        assets={'/monitor':('tablet-monitor.html','text/html'),'/monitor/':('tablet-monitor.html','text/html'),'/tablet-monitor.html':('tablet-monitor.html','text/html'),'/tablet-monitor.js':('tablet-monitor.js','application/javascript'),'/homescreen-link.js':('homescreen-link.js','application/javascript'),'/tablet-monitor.css':('tablet-monitor.css','text/css'),'/tablet-devices-ui.js':('tablet-devices-ui.js','application/javascript'),'/printer-farm-frame.html':('printer-farm-frame.html','text/html'),'/printer-farm-frame.js':('printer-farm-frame.js','application/javascript'),'/':('index.html','text/html'),'/index.html':('index.html','text/html'),'/app.js':('app.js','application/javascript'),'/filament-quick-ui.js':('filament-quick-ui.js','application/javascript'),'/filament-stats-ui.js':('filament-stats-ui.js','application/javascript'),'/farm-ui.js':('farm-ui.js','application/javascript'),'/farm-ui.css':('farm-ui.css','text/css'),'/power-safety-ui.js':('power-safety-ui.js','application/javascript'),'/power-safety-ui.css':('power-safety-ui.css','text/css'),'/dashboard-order-cards.css':('dashboard-order-cards.css','text/css'),'/master-insights-ui.js':('master-insights-ui.js','application/javascript'),'/components-ui.js':('components-ui.js','application/javascript'),'/catalog-3mf-info.js':('catalog-3mf-info.js','application/javascript'),'/priority-ui.js':('priority-ui.js','application/javascript'),'/test-management.js':('test-management.js','application/javascript'),'/production-pool-ui.js':('production-pool-ui.js','application/javascript'),'/production-pool.css':('production-pool.css','text/css'),'/economics-ui.js':('economics-ui.js','application/javascript'),'/import-ui.js':('import-ui.js','application/javascript'),'/local-orders-ui.js':('local-orders-ui.js','application/javascript'),'/dialog-behavior.js':('dialog-behavior.js','application/javascript'),'/order-zoom-ui.js':('order-zoom-ui.js','application/javascript'),'/stock-orders-ui.js':('stock-orders-ui.js','application/javascript'),'/filament-planner-ui.js':('filament-planner-ui.js','application/javascript'),'/filament-purchases-ui.js':('filament-purchases-ui.js','application/javascript'),'/filament-purchases.css':('filament-purchases.css','text/css'),'/filament-planner.css':('filament-planner.css','text/css'),'/style.css':('style.css','text/css'),'/brand.svg':('brand.svg','image/svg+xml'),'/install-slicer-helper-mac.command':('install-slicer-helper-mac.command','application/octet-stream')}
+        assets={'/monitor':('tablet-monitor.html','text/html'),'/monitor/':('tablet-monitor.html','text/html'),'/tablet-monitor.html':('tablet-monitor.html','text/html'),'/tablet-monitor.js':('tablet-monitor.js','application/javascript'),'/homescreen-link.js':('homescreen-link.js','application/javascript'),'/tablet-monitor.css':('tablet-monitor.css','text/css'),'/tablet-devices-ui.js':('tablet-devices-ui.js','application/javascript'),'/printer-farm-frame.html':('printer-farm-frame.html','text/html'),'/printer-farm-frame.js':('printer-farm-frame.js','application/javascript'),'/':('index.html','text/html'),'/index.html':('index.html','text/html'),'/app.js':('app.js','application/javascript'),'/filament-quick-ui.js':('filament-quick-ui.js','application/javascript'),'/filament-stats-ui.js':('filament-stats-ui.js','application/javascript'),'/bambu-history-ui.js':('bambu-history-ui.js','application/javascript'),'/farm-ui.js':('farm-ui.js','application/javascript'),'/farm-ui.css':('farm-ui.css','text/css'),'/power-safety-ui.js':('power-safety-ui.js','application/javascript'),'/power-safety-ui.css':('power-safety-ui.css','text/css'),'/dashboard-order-cards.css':('dashboard-order-cards.css','text/css'),'/master-insights-ui.js':('master-insights-ui.js','application/javascript'),'/components-ui.js':('components-ui.js','application/javascript'),'/catalog-3mf-info.js':('catalog-3mf-info.js','application/javascript'),'/priority-ui.js':('priority-ui.js','application/javascript'),'/test-management.js':('test-management.js','application/javascript'),'/production-pool-ui.js':('production-pool-ui.js','application/javascript'),'/production-pool.css':('production-pool.css','text/css'),'/economics-ui.js':('economics-ui.js','application/javascript'),'/import-ui.js':('import-ui.js','application/javascript'),'/local-orders-ui.js':('local-orders-ui.js','application/javascript'),'/dialog-behavior.js':('dialog-behavior.js','application/javascript'),'/order-zoom-ui.js':('order-zoom-ui.js','application/javascript'),'/stock-orders-ui.js':('stock-orders-ui.js','application/javascript'),'/filament-planner-ui.js':('filament-planner-ui.js','application/javascript'),'/filament-purchases-ui.js':('filament-purchases-ui.js','application/javascript'),'/filament-purchases.css':('filament-purchases.css','text/css'),'/filament-planner.css':('filament-planner.css','text/css'),'/style.css':('style.css','text/css'),'/brand.svg':('brand.svg','image/svg+xml'),'/install-slicer-helper-mac.command':('install-slicer-helper-mac.command','application/octet-stream')}
         if path in assets:
             name,mime=assets[path]
             return self.send(200,(ROOT/'web'/name).read_bytes(),mime+'; charset=utf-8')
@@ -3948,11 +3956,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,save_order_master_default(data))
             if path=='/api/bambu-history':
                 action=data.get('action')
-                if action=='connect':
-                    token=data.get('credential')
+                if action=='request-code':
+                    bambu_history.request_code(data.get('email'))
+                    return self.send(200,{'ok':True,'message':'Code bei Bambu angefordert. Bitte E-Mail prüfen.'})
+                if action in ('connect','verify-code'):
+                    token=bambu_history.verify_code(data.get('email'),data.get('code')) if action=='verify-code' else data.get('credential')
                     if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9._~+/-]{20,8192}={0,2}',token.strip()):
                         raise ValueError('Bitte einen gültigen Bambu-Cloud-Zugangstoken eingeben.')
-                    with connect() as db:put_cfg(db,'bambu_history_token',token.strip())
+                    with connect() as db:
+                        put_cfg(db,'bambu_history_token',token.strip())
+                        db.execute('DELETE FROM pp_bambu_state WHERE id=1')
                 elif action=='disconnect':
                     with connect() as db:db.execute("DELETE FROM config WHERE k='bambu_history_token'")
                     return self.send(200,{'ok':True})
@@ -4412,6 +4425,8 @@ def sync_bambu_history():
             credential=cfg(db,'bambu_history_token')
             previous=db.execute('SELECT checked,error FROM pp_bambu_state WHERE id=1').fetchone()
         if not credential:return {'ok':False,'message':'Bitte Bambu Cloud verbinden.'}
+        if previous and not previous['error'] and time.time()-previous['checked']<300:
+            return {'ok':True,'message':'Druckhistorie ist aktuell (letzter Abgleich vor weniger als fünf Minuten).'}
         if previous and 'begrenzt' in previous['error'] and time.time()-previous['checked']<3600:
             return {'ok':False,'message':'Bambu begrenzt Abrufe. Bitte später erneut versuchen.'}
         error=''

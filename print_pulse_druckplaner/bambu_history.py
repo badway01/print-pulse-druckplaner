@@ -12,6 +12,8 @@ from collections import defaultdict
 from zoneinfo import ZoneInfo
 
 LOCK = threading.Lock()
+AUTH_LOCK = threading.Lock()
+AUTH_LAST = {'request':0.,'verify':0.}
 TZ = ZoneInfo("Europe/Berlin")
 URL = "https://api.bambulab.com/v1/user-service/my/tasks"
 DAY = 86400
@@ -107,7 +109,6 @@ def match(c,m,spools):
     """An exact RGB and unambiguous material match only; no current AMS slot guesses."""
     if not c or not m:return None
     candidates=[f for f in spools if color(f["color_hex"])==c and family(f["material"])==family(m)]
-    exact=[f for f in candidates if norm(f["material"])==norm(m)]
     # A generic cloud type cannot distinguish different PLA formulations.
     return candidates[0] if len(candidates)==1 else None
 
@@ -155,6 +156,56 @@ def summary(db,days,connected,now=None):
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
+
+def auth_post(path,payload):
+    opener=urllib.request.build_opener(NoRedirect())
+    req=urllib.request.Request("https://api.bambulab.com/v1/user-service/user/"+path,
+        data=json.dumps(payload).encode("utf-8"),headers={"Content-Type":"application/json",
+        "Accept":"application/json","User-Agent":"Print-Pulse/0.14.36"},method="POST")
+    try:
+        with opener.open(req,timeout=10) as res:
+            raw=res.read(65537)
+        if len(raw)>65536:raise ValueError("Cloud-Antwort zu groß.")
+        result=json.loads(raw)
+    except urllib.error.HTTPError as e:
+        if e.code==429:raise ValueError("Bambu begrenzt Anmeldeversuche. Bitte später erneut versuchen.") from None
+        if e.code==400:raise ValueError("Bambu hat die Anmeldung abgelehnt. E-Mail bzw. Code prüfen.") from None
+        raise ValueError("Bambu-Anmeldung derzeit nicht möglich.") from None
+    except (OSError,ValueError):
+        raise ValueError("Bambu-Anmeldung derzeit nicht erreichbar.") from None
+    if not isinstance(result,dict):raise ValueError("Unbekannte Bambu-Anmeldeantwort.")
+    return result
+
+def clean_email(email):
+    if not isinstance(email,str) or len(email)>254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",email.strip()):
+        raise ValueError("Bitte die E-Mail-Adresse des Bambu-Kontos eingeben.")
+    return email.strip()
+
+def auth_throttle(key,seconds):
+    now=time.monotonic()
+    if AUTH_LAST[key] and now-AUTH_LAST[key]<seconds:
+        raise ValueError("Bitte kurz warten, bevor du es erneut versuchst.")
+    AUTH_LAST[key]=now
+
+def request_code(email):
+    email=clean_email(email)
+    with AUTH_LOCK:
+        auth_throttle("request",60)
+        result=auth_post("sendemail/code",{"email":email,"type":"codeLogin"})
+    if result.get("success") is False or result.get("error"):
+        raise ValueError("Bambu konnte keinen Code versenden.")
+
+def verify_code(email,code):
+    email=clean_email(email)
+    if not isinstance(code,str) or not re.fullmatch(r"\d{6}",code):
+        raise ValueError("Bitte den sechsstelligen E-Mail-Code eingeben.")
+    with AUTH_LOCK:
+        auth_throttle("verify",5)
+        result=auth_post("login",{"account":email,"code":code})
+    credential=result.get("accessToken")
+    if not isinstance(credential,str) or not credential:
+        raise ValueError("Code ungültig oder abgelaufen. Bitte erneut anfordern.")
+    return credential
 
 def fetch(token,limit_pages=3):
     """Bounded read-only requests, no redirects and no token in URLs/logs."""
