@@ -76,10 +76,14 @@ except ImportError:
     tablet_printer_detail=importlib.util.module_from_spec(_printer_detail_spec)
     _printer_detail_spec.loader.exec_module(tablet_printer_detail)
 
+_bambu_spec=__import__('importlib.util',fromlist=['']).spec_from_file_location('pp_bambu_history',Path(__file__).with_name('bambu_history.py'))
+bambu_history=__import__('importlib.util',fromlist=['']).module_from_spec(_bambu_spec)
+_bambu_spec.loader.exec_module(bambu_history)
+
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.28'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.36'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -368,6 +372,7 @@ def init_db():
         filament_purchases.schema(db)
         master_insights.schema(db)
         filament_stats.schema(db)
+        bambu_history.schema(db)
         farm_stats.schema(db)
         filament_planner.backfill_existing(db)
         # Old HA installations receive revision fields without touching master data.
@@ -3389,6 +3394,12 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/theme': return self.send(200,theme_sun_state())
         if path=='/api/versions': return self.send(200,version_history())
         if path=='/api/filaments': return self.send(200,filament_overview())
+        if path=='/api/bambu-history':
+            args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            days=(args.get('days') or ['7'])[0]
+            if days not in ('1','7','30','90'):return self.send(400,{'error':'Ungültiger Zeitraum.'})
+            with connect() as db:
+                return self.send(200,bambu_history.summary(db,int(days),bool(cfg(db,'bambu_history_token'))))
         if path=='/api/filament-stats':
             query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             period=(query.get('period') or ['month'])[0]
@@ -3935,6 +3946,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,save_component_master_link(data))
             if path=='/api/order-master-default':
                 return self.send(200,save_order_master_default(data))
+            if path=='/api/bambu-history':
+                action=data.get('action')
+                if action=='connect':
+                    token=data.get('credential')
+                    if not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9._~+/-]{20,8192}={0,2}',token.strip()):
+                        raise ValueError('Bitte einen gültigen Bambu-Cloud-Zugangstoken eingeben.')
+                    with connect() as db:put_cfg(db,'bambu_history_token',token.strip())
+                elif action=='disconnect':
+                    with connect() as db:db.execute("DELETE FROM config WHERE k='bambu_history_token'")
+                    return self.send(200,{'ok':True})
+                elif action!='sync':raise ValueError('Unbekannte Aktion.')
+                return self.send(200,sync_bambu_history())
             if path=='/api/filament-history':
                 return self.send(202,filament_history_import())
             if path=='/api/filament-plan':
@@ -4381,6 +4404,46 @@ def power_alarm_loop():
         time.sleep(15)
 
 
+def sync_bambu_history():
+    if not bambu_history.LOCK.acquire(blocking=False):
+        return {'ok':False,'message':'Druckhistorie wird bereits geladen.'}
+    try:
+        with connect() as db:
+            credential=cfg(db,'bambu_history_token')
+            previous=db.execute('SELECT checked,error FROM pp_bambu_state WHERE id=1').fetchone()
+        if not credential:return {'ok':False,'message':'Bitte Bambu Cloud verbinden.'}
+        if previous and 'begrenzt' in previous['error'] and time.time()-previous['checked']<3600:
+            return {'ok':False,'message':'Bambu begrenzt Abrufe. Bitte später erneut versuchen.'}
+        error=''
+        limited=False
+        count=0
+        try:
+            hits,limited=bambu_history.fetch(credential)
+            with connect() as db:
+                if cfg(db,'bambu_history_token')!=credential:return {'ok':False,'message':'Verbindung geändert.'}
+                count=bambu_history.ingest(db,hits)
+        except (ValueError,OSError) as exc:
+            error=str(exc) if isinstance(exc,ValueError) else 'Bambu Cloud derzeit nicht verfügbar.'
+        with connect() as db:
+            db.execute('INSERT OR REPLACE INTO pp_bambu_state VALUES(1,?,?,?)',(int(time.time()),error,int(limited)))
+        return {'ok':not error,'message':error or str(count)+' Druckaufträge abgeglichen.'}
+    finally:
+        bambu_history.LOCK.release()
+
+
+def periodic_bambu_history():
+    while True:
+        try:
+            with connect() as db:
+                connected=bool(cfg(db,'bambu_history_token'))
+                last=db.execute('SELECT checked FROM pp_bambu_state WHERE id=1').fetchone()
+            if connected and (not last or time.time()-last['checked']>=86400):
+                sync_bambu_history()
+        except Exception:
+            log.warning('Bambu-Druckhistorie derzeit nicht synchronisierbar.')
+        time.sleep(900)
+
+
 def periodic_sync():
     while True:
         with connect() as db:
@@ -4401,6 +4464,7 @@ if __name__=='__main__':
         tablet_monitor.migrate_local_farm_status(db,cfg,put_cfg)
     migrate_h2d_no1()
     threading.Thread(target=periodic_sync,daemon=True).start()
+    threading.Thread(target=periodic_bambu_history,daemon=True).start()
     threading.Thread(target=farm_poll_loop,daemon=True).start()
     threading.Thread(target=power_alarm_loop,daemon=True).start()
     threading.Thread(target=widget_publish_loop,daemon=True).start()

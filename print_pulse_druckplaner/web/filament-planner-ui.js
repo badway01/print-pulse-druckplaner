@@ -27,7 +27,7 @@
    'Historie eingelesen: '+new Date(p.history_checked_at*1000).toLocaleDateString('de-DE')+
     ' ('+p.history_count+' Positionen)':
    'Noch keine vollständige Historie importiert. Die vorhandenen Bestellungen werden bereits berücksichtigt.';
-  const note='<p class="fp-note">'+h(history)+'</p><p class="fp-note">Letzte 90 Tage: '+p.sales_count_90+
+  const note='<p class="fp-note">'+h(history)+'</p><p class="fp-note">'+(p.cloud_coverage_days>=7?'Bambu-Verbrauch fließt als zweite Bedarfsgrundlage ein (höherer Wert, keine doppelte Addition).':'Bambu-Historie: noch keine ausreichende zeitliche Abdeckung für die Einkaufsprognose.')+'</p><p class="fp-note">Letzte 90 Tage: '+p.sales_count_90+
    ' verkaufte Stück · '+(p.assigned_g_90/1000).toLocaleString('de-DE',{maximumFractionDigits:2})+
    ' kg zugeordnet · '+(p.unassigned_g_90/1000).toLocaleString('de-DE',{maximumFractionDigits:2})+
    ' kg ohne eindeutige Farbe. Die Schätzung beträgt '+p.default_grams+
@@ -35,7 +35,7 @@
   const rows=candidates.map(f=>'<div class="fp-line"><span class="fp-swatch" style="background:'+h(f.color_hex)+'"></span>'+
     '<div class="fp-name"><b>'+h(f.color)+'</b><small>'+h(f.brand)+' · '+h(f.material)+
     (f.internal_code?' · Code '+h(f.internal_code):'')+'</small>'+
-    '<small>Verbrauch 90 T.: '+f.historical_g+' g · Prognose '+p.days+' T.: '+f.forecast_g+
+    '<small>Etsy-Bedarf 90 T.: '+f.historical_g+' g · Bambu 7 T.: '+(f.cloud_7_g||0)+' g · Prognose '+p.days+' T.: '+f.forecast_g+
     ' g · '+f.stock_spools+' volle, '+f.open_spools+' angebrochene Spulen</small></div>'+
     '<div class="fp-quantity"><b>+'+f.add_spools+'</b><small>'+euros(f.price_cents)+'/Sp.</small></div></div>').join('');
   const totalCost=candidates.reduce((sum,f)=>sum+(f.price_cents??0)*f.add_spools,0);

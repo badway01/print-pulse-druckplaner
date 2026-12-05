@@ -1,0 +1,43 @@
+import datetime as dt
+import importlib.util
+import sqlite3
+import unittest
+from pathlib import Path
+
+spec=importlib.util.spec_from_file_location("bambu_history",Path(__file__).resolve().parents[1]/"print_pulse_druckplaner"/"bambu_history.py")
+cloud=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cloud)
+
+class CloudHistory(unittest.TestCase):
+    def setUp(self):
+        self.db=sqlite3.connect(":memory:")
+        self.db.row_factory=sqlite3.Row
+        self.db.executescript("""CREATE TABLE filament_spools(id INTEGER PRIMARY KEY,brand TEXT,material TEXT,color TEXT,color_hex TEXT,stock_qty INTEGER,open_qty INTEGER,spool_g REAL,cart_qty INTEGER);
+        INSERT INTO filament_spools VALUES(1,'Bambu','PLA Basic','Weiß','#FFFFFF',2,1,1000,0);""")
+        cloud.schema(self.db)
+        self.now=int(dt.datetime(2026,12,5,tzinfo=dt.timezone.utc).timestamp())
+    def tearDown(self):
+        self.db.close()
+    def task(self,id=1,status=2):
+        return dict(id=id,status=status,startTime="2026-12-04T10:00:00Z",endTime="2026-12-04T12:00:00Z",weight=100,amsDetailMapping=[dict(targetColor="FFFFFFFF",filamentType="PLA",weight=80)])
+    def test_dedup_and_failed_not_full_consumption(self):
+        cloud.ingest(self.db,[self.task(),self.task(2,3)],self.now)
+        cloud.ingest(self.db,[self.task()],self.now)
+        s=cloud.summary(self.db,7,True,self.now)
+        self.assertEqual((s["finished"],s["failed"],s["grams"]),(1,1,100))
+        self.assertEqual(s["unassigned_grams"],20)
+        self.assertEqual(s["colors"][0]["filament_id"],1)
+        self.assertEqual(self.db.execute("SELECT stock_qty FROM filament_spools").fetchone()[0],2)
+    def test_ambiguous_color_is_not_assigned(self):
+        self.db.execute("INSERT INTO filament_spools VALUES(2,'Other','PLA Matte','Weiß','#FFFFFF',1,0,1000,0)")
+        cloud.ingest(self.db,[self.task()],self.now)
+        self.assertEqual(cloud.summary(self.db,7,True,self.now)["unassigned_grams"],100)
+    def test_mismatch_and_unfinished(self):
+        t=self.task()
+        t["amsDetailMapping"][0]["weight"]=500
+        cloud.ingest(self.db,[t,self.task(2,1)],self.now)
+        s=cloud.summary(self.db,7,True,self.now)
+        self.assertEqual(s["finished"],1)
+        self.assertEqual(s["unassigned_grams"],100)
+
+if __name__=="__main__":unittest.main()

@@ -234,6 +234,21 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
             grams_90[fid]=grams_90.get(fid,0)+grams
             if is30: grams_30[fid]=grams_30.get(fid,0)+grams
             if sale['status']=='open':open_g[fid]=open_g.get(fid,0)+grams
+    # Use cloud estimates as an independent signal, never add them to Etsy estimates.
+    cloud_7,cloud_30={},{}
+    coverage=0
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pp_bambu_jobs'").fetchone():
+        import importlib.util
+        from pathlib import Path
+        spec=importlib.util.spec_from_file_location("pp_cloud_plan",Path(__file__).with_name("bambu_history.py"))
+        cloud=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cloud)
+        oldest=db.execute("SELECT MIN(ended) FROM pp_bambu_jobs").fetchone()[0]
+        if oldest:coverage=min(30,max(0,(now-oldest)//86400))
+        for window,target in ((7,cloud_7),(30,cloud_30)):
+            for r in cloud.assigned(db,now-window*86400,now):
+                fid=r['filament_id']
+                if fid is not None:target[fid]=target.get(fid,0)+r['grams']
     cart=sum(f['cart_qty'] for f in filaments)
     free=max(0,spools-cart)
     suggestions=[]
@@ -242,19 +257,24 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
         recent=grams_30.get(fid,0)
         ninety=grams_90.get(fid,0)
         # Fast recent trend but never fill the shopping budget blindly.
-        forecast=max(recent/30.0,ninety/90.0)*days
+        cloud_recent=cloud_7.get(fid,0)
+        cloud_month=cloud_30.get(fid,0)
+        cloud_rate=max(cloud_recent/7,cloud_month/30) if coverage>=7 else 0
+        forecast=max(recent/30.0,ninety/90.0,cloud_rate)*days
         committed=open_g.get(fid,0)
         required=max(forecast,committed)
         reserve=round(required*.15) if required>0 else 0
-        available=f['stock_qty']*1000+f['open_qty']*500
-        deficit=max(0,required+reserve-available-f['cart_qty']*1000)
-        needed=math.ceil(deficit/1000) if deficit>0 else 0
-        if not ninety and not committed and not f['cart_qty']:
+        spool_g=f.get('spool_g') or 1000
+        available=(f['stock_qty']+f['open_qty']*.5)*spool_g
+        deficit=max(0,required+reserve-available-f['cart_qty']*spool_g)
+        needed=math.ceil(deficit/spool_g) if deficit>0 else 0
+        if not ninety and not committed and not f['cart_qty'] and not cloud_rate:
             continue
         suggestions.append(dict(id=fid,brand=f['brand'],material=f['material'],
           color=f['color'],color_hex=f['color_hex'],internal_code=f['internal_code'],
           stock_spools=f['stock_qty'],open_spools=f['open_qty'],cart_qty=f['cart_qty'],
           historical_g=round(ninety),recent_g=round(recent),forecast_g=round(forecast),
+          cloud_7_g=round(cloud_recent),cloud_30_g=round(cloud_month),
           open_order_g=round(committed),reserve_g=reserve,
           needed_spools=needed,add_spools=0,deficit_g=round(deficit),
           price_cents=f['price_cents'],purchase_url=f['purchase_url']))
@@ -275,7 +295,7 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
       'assigned_g_90':round(known),
       'history_checked_at':checked['checked_at'] if checked else 0,
       'history_count':checked['count'] if checked else 0,
-      'suggestions':suggestions}
+      'cloud_coverage_days':coverage,'suggestions':suggestions}
 
 
 def apply(db, additions, expected_cart):

@@ -1,3 +1,8 @@
+## 0.14.36 – Bambu-Druckhistorie und Filamentbedarf
+
+- Statistik: Bambu-Cloud-Druckhistorie mit einmalig lokal hinterlegtem Cloud-Zugang, täglichem Abgleich und manuellem Abruf. Eindeutige Job-ID verhindert doppelte Cloud-Einträge. Farben, Material, erfolgreiche/abgebrochene Drucke und geschätzte Lagerreichweite; Cloud-Verbrauch getrennt von manuellen Druckbuchungen.
+- Einkauf: eindeutig zuordenbare Cloud-Farbverbräuche ergänzen die Etsy-Prognose nach mindestens sieben Tagen zeitlicher Abdeckung, ohne beide Schätzungen zu addieren. Keine automatische Bestandsänderung. Nicht eindeutige Farben bleiben offen; fehlgeschlagene Drucke ohne Vollverbrauch. Cloud-Schnittstelle inoffiziell, Live-Zugang erforderlich; U1 nicht enthalten.
+
 ## 0.14.35 – Zentrale iCloud-Dateiverwaltung
 
 - Einstellungen → iCloud-Dateien verwalten: Links unabhängig von Druckempfehlungen anlegen, suchen, öffnen, bearbeiten und löschen. Auch über Produktion → Einstellungen erreichbar. Die Daten bleiben zentral im Add-on; keine Dateien werden verschoben oder gelöscht.
