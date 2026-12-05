@@ -61,3 +61,14 @@ assert.equal(simplePlan(history,[],free,{}, {}, {}, {X2D:[sp.rows[0].job.key]}).
 const urgent=simplePlan(history,d.groups,[{id:'P1S New',state:'idle'}],{});
 assert.equal(urgent.rows[0].job.forecast,false);
 assert.equal(urgent.rows[0].job.qty,6);
+
+const {cloudScopeKey,resolveCloudLink,cloudVariants,parseCloudKey}=require('../print_pulse_druckplaner/web/test-management.js');
+const cg={listingId:'1',partId:'b',color:'5. Schwarz',variants:new Set(['v'])};
+const shared=cloudScopeKey('1','b','*','P1S'),specific=cloudScopeKey('1','b','schwarz','P1S New');
+const url2='https://www.icloud.com/iclouddrive/xyz123#Test';
+assert.equal(resolveCloudLink(cg,'P1S Old',{[shared]:url}).url,url);
+assert.equal(resolveCloudLink(cg,'P1S New',{[shared]:url,[specific]:url2}).url,url2);
+assert.equal(resolveCloudLink(cg,'X2D',{[shared]:url}).url,'');
+assert.equal(resolveCloudLink({...cg,partId:'c'},'P1S Old',{[shared]:url}).url,'');
+assert.equal(parseCloudKey(shared).variant,'*');
+assert.deepEqual(cloudVariants({components:[{id:'b',property_name:'Buchfarbe'}],items:[{id:'v',label:'Buchfarbe: 5. Schwarz'},{id:'v2',label:'Buchfarbe: 1. Weiß'}]},'b'),[{id:'schwarz',label:'5. Schwarz'},{id:'weiss',label:'1. Weiß'}]);

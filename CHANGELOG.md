@@ -1,3 +1,8 @@
+## 0.14.35 – Zentrale iCloud-Dateiverwaltung
+
+- Einstellungen → iCloud-Dateien verwalten: Links unabhängig von Druckempfehlungen anlegen, suchen, öffnen, bearbeiten und löschen. Auch über Produktion → Einstellungen erreichbar. Die Daten bleiben zentral im Add-on; keine Dateien werden verschoben oder gelöscht.
+- Gemeinsame Links je Bauteil bzw. Modell für alle Farben/Varianten sowie für P1S Old + New sind ausdrücklich auswählbar. Exakte Zuordnungen haben Vorrang vor gemeinsamen Links. Bestehende Zuordnungen bleiben erhalten. Gemeinsame Links sind eine bestätigte Dateizuordnung, keine automatische Prüfung des Druckprofils.
+
 ## 0.14.34 – Einfache Druckempfehlungen und iCloud-Dateilinks
 
 - Je Drucker nur Status, Fortschritt, Restzeit und eine nächste Empfehlung mit Verkaufszahlen. Keine manuelle Zuordnung laufender Drucke und keine Testbuchungen auf der Produktionsseite. Empfehlungen entstehen unabhängig von Masterdateien; unbestätigte Druckereignung und geschätzte Mengen werden gekennzeichnet. Offene Aufträge zuerst, sonst Verkaufstrends. Keine automatische Bestands- oder Druckersteuerung.

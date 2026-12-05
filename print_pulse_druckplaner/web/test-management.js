@@ -207,6 +207,39 @@ function validCloudLink(value){
  // Only Apple iCloud Drive share links; never a script URL or unrelated host.
  return /^https:\/\/(?:www\.)?icloud\.com\/iclouddrive\/[A-Za-z0-9_-]+(?:[?#][^\s<>"\\]*)?$/i.test(String(value||''))&&String(value).length<=2048;
 }
+
+function cloudScopeKey(listing,part,variant,printer){return JSON.stringify([JSON.stringify([String(listing),String(part),String(variant)]),String(printer)]);}
+function parseCloudKey(key){
+ try{const [group,printer]=JSON.parse(key),[listing,part,variant]=JSON.parse(group);if([listing,part,variant,printer].every(v=>typeof v==='string'))return {listing,part,variant,printer};}catch{}
+ return null;
+}
+function resolveCloudLink(g,printer,links){
+ const exact=cloudKey(g,printer),q=parseCloudKey(exact);
+ const family=['P1S Old','P1S New'].includes(printer)?'P1S':null;
+ const keys=[exact,...(family?[cloudScopeKey(q.listing,q.part,q.variant,family)]:[]),cloudScopeKey(q.listing,q.part,'*',printer),...(family?[cloudScopeKey(q.listing,q.part,'*',family)]:[])];
+ for(const key of keys)if(validCloudLink(links?.[key]))return {key,url:links[key]};
+ return {key:exact,url:''};
+}
+function cloudVariants(product,partId){
+ const items=product?.items||[],part=product?.components?.find(p=>String(p.id)===partId);
+ if(!partId)return items.map(i=>({id:String(i.id),label:i.label||'Standard'}));
+ if(!part)return [];
+ const values=new Map();
+ const fixed=String(part.color||String(part.name||'').match(/[-–]\s*(weiß|weiss|schwarz|beige|gold|rot|blau|grün|gruen|silber)$/i)?.[1]||'');
+ const assigned=String(part.effective_variant_id||part.variant_id||'');
+ for(const item of items){
+  if(assigned&&assigned!==String(item.id))continue;
+  const mapped=part.property_name?fields({variant:item.label}).find(x=>compact(x.name)===compact(part.property_name))?.value:'';
+  if(part.property_name&&!mapped)continue;
+  if(mapped&&fixed&&colorName(mapped)!==colorName(fixed))continue;
+  const label=mapped||fixed||'Standard',id=colorName(mapped||fixed);
+  values.set(id,{id,label});
+ }
+ if(!values.size&&fixed)values.set(colorName(fixed),{id:colorName(fixed),label:fixed});
+ if(!values.size&&!part.property_name)values.set('',{id:'',label:'Standard'});
+ return [...values.values()];
+}
+
 function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternatives={},cloudLinks={}){
  const byKey=new Map();
  for(const h of salesCandidates(snapshot,tools,[],{}, {},true)){
@@ -228,7 +261,7 @@ function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternati
   for(const g of candidates){
    if(alternatives[p.id]?.includes(g.key))continue;
    const opts=options(g,p.id,tools).filter(x=>!x.requiresColorCheck);
-   const ck=cloudKey(g,p.id),cloud=validCloudLink(cloudLinks[ck])?cloudLinks[ck]:'';
+   const resolved=resolveCloudLink(g,p.id,cloudLinks),ck=cloudKey(g,p.id),cloud=resolved.url;
    const fixed=rules.preferred?.[g.partId||g.listingId];
    const role=norm(g.title);
    const knownFamily=/laterne/.test(role)?/^P1S/.test(p.id):/katze/.test(role)?/^(H2D|X2D)/.test(p.id):null;
@@ -240,7 +273,7 @@ function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternati
    const exact=opts.find(o=>o.batch===amount);
    const opt=exact||opts.slice().sort((a,b)=>Math.abs(a.batch-amount)-Math.abs(b.batch-amount)||a.seconds-b.seconds)[0];
    const qty=g.forecast&&opt?opt.batch:amount;
-   choices.push({row,g,cloud,ck,verified,qty,opt:opt&&opt.batch===qty?opt:null,
+   choices.push({row,g,cloud,ck,sourceKey:resolved.key,verified,qty,opt:opt&&opt.batch===qty?opt:null,
     pref:fixed===p.id?0:knownFamily===true?1:verified?2:3,
     rank:g.sale?salesRank(g.sale):0,finish:Number.isFinite(p.remaining_seconds)?p.remaining_seconds:0});
   }
@@ -250,17 +283,18 @@ function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternati
  for(const x of choices){
   if(x.row.job||used.has(x.g.key))continue;
   used.add(x.g.key);
-  x.row.job={...x.g,qty:x.qty,cloud:x.cloud,cloudKey:x.ck,verified:x.verified,seconds:x.opt?.seconds??null,cost:x.opt?.cost??null,estimated:x.g.forecast&&!x.opt};
+  x.row.job={...x.g,qty:x.qty,cloud:x.cloud,cloudKey:x.ck,cloudSourceKey:x.sourceKey,verified:x.verified,seconds:x.opt?.seconds??null,cost:x.opt?.cost??null,estimated:x.g.forecast&&!x.opt};
  }
  return {rows:out,candidates};
 }
 
 function orderPositions(lines,expanded=false){return {first:lines.slice(0,1),extra:expanded?lines.slice(1):[],remaining:Math.max(0,lines.length-1)};}
-if(typeof module!=='undefined'&&module.exports){module.exports={setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink,cloudScopeKey,parseCloudKey,resolveCloudLink,cloudVariants};return;}
 const $t=id=>document.getElementById(id);
 let search='',orderFilter='all',orderSort='ship';
 let ignoredSales={};
 let alternatives={};
+let cloudStore=null,cloudProducts=[],cloudEditing=null,cloudBusy=false,cloudEpoch=0;
 const salesDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const expandedOrders=new Set();
 let settings={preferred:{},parts:{},disabled:{},surplus:false,slicer:{}},done={},active={},snapshot=null,live=null,tools=null,power=null,errors={},refreshing=false,lastPlan=null,lastDemand=null;
@@ -304,7 +338,7 @@ function render(){
  const printers=(live?.printers?.length?live.printers:printerRows()).filter(p=>!['A1','A1 mini'].includes(p.id)).map(p=>errors.printers?{...p,state:'unknown'}:p);
  const fresh=Boolean(!errors.status&&snapshot.authorized&&snapshot.last_sync&&Date.now()/1000-Number(snapshot.last_sync)<3600&&!snapshot.sync?.error);
  const masterOK=Boolean(tools&&!errors['print-tools']);
- const links=snapshot.production_cloud_links||{};
+ const links=cloudStore||snapshot.production_cloud_links||{};
  const ignored=Object.fromEntries(Object.entries(ignoredSales).filter(([,day])=>day===salesDay()));
  const plan=simplePlan(snapshot,data.groups,printers,masterOK?tools:{},settings,ignored,alternatives,links);
  if(!fresh||!live?.connected||errors.printers)for(const r of plan.rows)r.job=null;
@@ -334,8 +368,9 @@ async function refresh(full=true){
    if(workspace!=='test-management'||document.hidden)break;
    try{
    const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
+   const startedCloudEpoch=cloudEpoch;
    let x;try{x=await api(key,undefined,controller.signal);}finally{clearTimeout(timeout);}
-   if(key==='status'){if(!Array.isArray(x.orders)||!Array.isArray(x.products))throw Error('Bestelldaten unvollständig');snapshot=x;}
+   if(key==='status'){if(!Array.isArray(x.orders)||!Array.isArray(x.products))throw Error('Bestelldaten unvollständig');snapshot=x;if(startedCloudEpoch===cloudEpoch&&!cloudBusy&&!$t('pp-cloud-dialog').open)cloudStore=x.production_cloud_links||{};}
    if(key==='printers'){if(!Array.isArray(x.printers))throw Error('Druckerdaten unvollständig');live=x;}
    if(key==='print-tools'){if(!Array.isArray(x.files))throw Error('Masterdaten unvollständig');tools=x;}
    if(key==='power-monitor')power=x;
@@ -355,7 +390,7 @@ function enter(){
 $t('tm-refresh').addEventListener('click',()=>refresh(true));
 function openCloudEditor(printer){
  const j=lastPlan?.rows.find(x=>x.printer.id===printer)?.job;if(!j)return;
- modal('3MF-Datei · '+printer,'<p>'+esc(j.title+' '+displayColor(j.color))+'</p><p class="hint">Freigabelink der passenden iCloud-Drive-Datei. Der Link wird zentral im Druckertool gespeichert.</p><label>iCloud-Link<input id="tm-cloud-url" type="url" maxlength="2048" placeholder="https://www.icloud.com/iclouddrive/…" value="'+esc(j.cloud||'')+'"></label><p class="hint">Leer lassen, um die Verknüpfung zu entfernen.</p><button class="tm-open" type="button" data-tm-save-cloud="'+esc(printer)+'">Speichern</button>');
+ modal('3MF-Datei · '+printer,'<p>'+esc(j.title+' '+displayColor(j.color))+'</p><p class="hint">Freigabelink der passenden iCloud-Drive-Datei. Der Link wird zentral im Druckertool gespeichert.</p><label>iCloud-Link<input id="tm-cloud-url" type="url" maxlength="2048" placeholder="https://www.icloud.com/iclouddrive/…" value="'+esc(j.cloud||'')+'"></label><p class="hint">Dies speichert einen Link für genau diese Farbe und diesen Drucker. Gemeinsame Links kannst du in der zentralen Dateiverwaltung ändern. Leer lassen entfernt nur die spezifische Zuordnung.</p><button class="tm-open" type="button" data-tm-save-cloud="'+esc(printer)+'">Speichern</button>');
 }
 async function saveCloud(printer,button){
  const j=lastPlan?.rows.find(x=>x.printer.id===printer)?.job;if(!j)return;
@@ -364,8 +399,7 @@ async function saveCloud(printer,button){
  button.disabled=true;
  try{
   const result=await api('production-cloud-link',{key:j.cloudKey,url});
-  snapshot.production_cloud_links={...(snapshot.production_cloud_links||{})};
-  if(result.url)snapshot.production_cloud_links[result.key]=result.url;else delete snapshot.production_cloud_links[result.key];
+  applyCloudResult(result);
   $t('tm-dialog').close();render();flash('Dateilink gespeichert.');
  }catch(e){flash(String(e.message||e),true);}finally{button.disabled=false;}
 }
@@ -382,9 +416,10 @@ function handleClick(e){
  }
  if(b.dataset.tmAgain!==undefined){delete alternatives[b.dataset.tmAgain];render();return;}
  if(b.id==='tm-top-rules'){
-  modal('Produktion · Einstellungen','<p>Die Vorschläge richten sich nach offenen Bestellungen und Verkäufen der letzten 24 Stunden, 3, 7 und 30 Tage. Katzenlaternen bevorzugen P1S, Katzen H2D/X2D.</p><p>„Haben wir genug“ blendet den Vorschlag heute auf diesem Browser aus. „Andere Empfehlung“ wechselt nur die Auswahl für diesen Drucker.</p><button type="button" class="secondary" id="tm-clear-suggestions">Empfehlungen zurücksetzen</button><button type="button" class="secondary" id="tm-models">Modelle verwalten</button>');return;
+  modal('Produktion · Einstellungen','<p>Die Vorschläge richten sich nach offenen Bestellungen und Verkäufen der letzten 24 Stunden, 3, 7 und 30 Tage. Katzenlaternen bevorzugen P1S, Katzen H2D/X2D.</p><p>„Haben wir genug“ blendet den Vorschlag heute auf diesem Browser aus. „Andere Empfehlung“ wechselt nur die Auswahl für diesen Drucker.</p><button type="button" class="secondary" id="tm-clear-suggestions">Empfehlungen zurücksetzen</button><button type="button" class="secondary" id="tm-cloud-manager">iCloud-Dateien verwalten</button><button type="button" class="secondary" id="tm-models">Modelle verwalten</button>');return;
  }
  if(b.id==='tm-clear-suggestions'){ignoredSales={};alternatives={};save();$t('tm-dialog').close();render();return;}
+ if(b.id==='tm-cloud-manager'){$t('tm-dialog').close();openCloudManager();return;}
  if(b.id==='tm-models'){$t('tm-dialog').close();showWorkspace('catalog');return;}
 }
 $t('tm-content').addEventListener('click',handleClick);
@@ -392,6 +427,107 @@ $t('tm-dialog').addEventListener('click',handleClick);
 $t('tm-top-rules').addEventListener('click',handleClick);
 $t('tm-dialog-close').addEventListener('click',()=>$t('tm-dialog').close());
 $t('tm-dialog').addEventListener('close',render);
-window.ppTestManagement={enter,render};
+
+const cloudPrinters=[['P1S','P1S Old + New'],['P1S Old','P1S Old'],['P1S New','P1S New'],['H2D No1','H2D No1'],['H2D No2','H2D No2'],['X2D','X2D'],['Snapmaker U1','Snapmaker U1']];
+const cloudSelect=(id,rows,value)=>{$t(id).innerHTML=rows.map(([v,label])=>'<option value="'+esc(v)+'"'+(String(v)===String(value)?' selected':'')+'>'+esc(label)+'</option>').join('');};
+const cloudProduct=id=>cloudProducts.find(p=>String(p.id)===String(id));
+function cloudLabel(key){
+ const q=parseCloudKey(key);if(!q)return 'Unbekannte Zuordnung';
+ const p=cloudProduct(q.listing),part=p?.components?.find(x=>String(x.id)===q.part);
+ const variant=q.variant==='*'?'Alle Farben/Varianten':cloudVariants(p,q.part).find(x=>x.id===q.variant)?.label||q.variant||'Standard';
+ return {title:p?shortTitle(p.title):'Produkt '+q.listing,part:part?.name||(q.part?'Bauteil '+q.part:'Komplettes Modell'),variant,printer:cloudPrinters.find(x=>x[0]===q.printer)?.[1]||q.printer};
+}
+function applyCloudResult(result){
+ cloudEpoch++;
+ cloudStore={...(result.links||cloudStore||snapshot?.production_cloud_links||model?.production_cloud_links||{})};
+ if(result.url)cloudStore[result.key]=result.url;else delete cloudStore[result.key];
+ if(snapshot)snapshot.production_cloud_links={...cloudStore};
+ if(model)model.production_cloud_links={...cloudStore};
+}
+function showCloudList(){
+ const q=norm($t('pp-cloud-search').value),entries=Object.entries(cloudStore||{}).filter(([k,v])=>validCloudLink(v)&&parseCloudKey(k)).map(([key,url])=>({key,url,...cloudLabel(key)})).sort((a,b)=>a.title.localeCompare(b.title,'de')||a.part.localeCompare(b.part,'de')||a.printer.localeCompare(b.printer,'de'));
+ const rows=entries.filter(x=>!q||norm([x.title,x.part,x.variant,x.printer].join(' ')).includes(q));
+ $t('pp-cloud-count').textContent=entries.length+' gespeichert';
+ $t('pp-cloud-list').innerHTML=rows.map(x=>'<article class="pp-cloud-row"><div><b>'+esc(x.title)+'</b><small>'+esc(x.part)+' · '+esc(x.variant)+'</small><small>'+esc(x.printer)+'</small></div><div class="pp-cloud-row-actions"><a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer">Öffnen ↗</a><button type="button" class="secondary small" data-cloud-edit="'+esc(x.key)+'">Bearbeiten</button><button type="button" class="secondary small pp-cloud-delete" data-cloud-delete="'+esc(x.key)+'" aria-label="Dateilink löschen">Löschen</button></div></article>').join('')||'<p class="hint">'+(entries.length?'Keine passenden Links.':'Noch keine iCloud-Dateien hinterlegt.')+'</p>';
+}
+function fillCloudParts(wanted='',variant='*'){
+ const p=cloudProduct($t('pp-cloud-product').value);
+ const parts=p?.components_enabled?(p.components||[]).map(x=>[String(x.id),x.name]):[['','Komplettes Modell']];
+ if(wanted&&!parts.some(x=>x[0]===wanted))parts.push([wanted,'Bauteil '+wanted+' (ältere Zuordnung)']);
+ cloudSelect('pp-cloud-part',parts,wanted);
+ fillCloudVariants(variant);
+}
+function fillCloudVariants(wanted='*'){
+ const p=cloudProduct($t('pp-cloud-product').value),part=$t('pp-cloud-part').value;
+ const rows=cloudVariants(p,part).map(x=>[x.id,x.label]);
+ rows.unshift(['*','Alle Farben/Varianten (gemeinsame Datei)']);
+ if(!rows.some(x=>x[0]===wanted))rows.push([wanted,wanted||'Standard']);
+ cloudSelect('pp-cloud-variant',rows,wanted);
+}
+function setCloudForm(key=null){
+ const q=key?parseCloudKey(key):null;
+ cloudEditing=key;
+ const products=cloudProducts.slice().sort((a,b)=>String(a.title).localeCompare(String(b.title),'de')).map(p=>[String(p.id),shortTitle(p.title)]);
+ if(q&&!products.some(x=>x[0]===q.listing))products.push([q.listing,'Produkt '+q.listing+' (ältere Zuordnung)']);
+ cloudSelect('pp-cloud-product',products,q?.listing||'');
+ fillCloudParts(q?.part||'',q?.variant??'*');
+ const printers=cloudPrinters.slice();
+ if(q&&!printers.some(x=>x[0]===q.printer))printers.push([q.printer,q.printer+' (ältere Zuordnung)']);
+ cloudSelect('pp-cloud-printer',printers,q?.printer||'P1S');
+ $t('pp-cloud-url').value=key?cloudStore?.[key]||'':'';
+ $t('pp-cloud-form-title').textContent=key?'Dateilink bearbeiten':'Neue Datei hinterlegen';
+ // Existing scope stays fixed while editing: no accidental copy or orphan.
+ for(const id of ['pp-cloud-product','pp-cloud-part','pp-cloud-variant','pp-cloud-printer'])$t(id).disabled=!!key;
+ $t('pp-cloud-save').disabled=!products.length;
+ $t('pp-cloud-new').hidden=!key;
+}
+function cloudMessage(msg,error=false){const el=$t('pp-cloud-message');el.textContent=msg;el.classList.toggle('warning',error);}
+async function openCloudManager(){
+ if($t('settings').open)$t('settings').close();
+ const dialog=$t('pp-cloud-dialog');
+ if(!dialog.open)dialog.showModal();
+ $t('pp-cloud-search').value='';$t('pp-cloud-save').disabled=true;
+ cloudMessage('Dateilinks werden geladen …');
+ try{
+  const fresh=await api('production-cloud-links');
+  cloudStore=fresh.links||{};cloudEpoch++;
+  // Reuse the already loaded product catalogue; no dependence on current recommendations.
+  cloudProducts=(model?.products||snapshot?.products||[]);
+  if(!cloudProducts.length){const x=await api('status');cloudProducts=x.products||[];}
+  if(!dialog.open)return;
+  showCloudList();setCloudForm();cloudMessage('');
+ }catch(e){cloudMessage(String(e.message||e),true);}
+}
+async function cloudWrite(key,url){
+ if(cloudBusy)return false;
+ cloudBusy=true;$t('pp-cloud-save').disabled=true;
+ try{
+  const result=await api('production-cloud-link',{key,url});applyCloudResult(result);
+  showCloudList();setCloudForm();cloudMessage(url?'Dateilink gespeichert.':'Dateilink gelöscht.');render();return true;
+ }catch(e){cloudMessage(String(e.message||e),true);return false;}finally{cloudBusy=false;$t('pp-cloud-save').disabled=false;}
+}
+$t('pp-cloud-open').addEventListener('click',openCloudManager);
+$t('pp-cloud-close').addEventListener('click',()=>$t('pp-cloud-dialog').close());
+$t('pp-cloud-search').addEventListener('input',showCloudList);
+$t('pp-cloud-product').addEventListener('change',()=>fillCloudParts());
+$t('pp-cloud-part').addEventListener('change',()=>fillCloudVariants());
+$t('pp-cloud-new').addEventListener('click',()=>setCloudForm());
+$t('pp-cloud-form').addEventListener('submit',async e=>{
+ e.preventDefault();if(cloudBusy)return;
+ const url=$t('pp-cloud-url').value.trim(),listing=$t('pp-cloud-product').value,part=$t('pp-cloud-part').value,variant=$t('pp-cloud-variant').value,printer=$t('pp-cloud-printer').value;
+ if(!listing||!printer||!$t('pp-cloud-part').options.length||!validCloudLink(url)){cloudMessage('Bitte Modell, Drucker und gültigen iCloud-Drive-Link auswählen.',true);return;}
+ const key=cloudEditing||cloudScopeKey(listing,part,variant,printer);
+ if(!cloudEditing&&cloudStore?.[key]&&cloudStore[key]!==url&&!confirm('Vorhandenen Link für diese Zuordnung ersetzen?'))return;
+ if(!cloudEditing&&(variant==='*'||printer==='P1S')&&!confirm('Ist diese Datei für alle ausgewählten Varianten und Drucker geeignet? Die Farben und Plattengröße vor dem Druck im Slicer kontrollieren.'))return;
+ await cloudWrite(key,url);
+});
+$t('pp-cloud-list').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||cloudBusy)return;
+ if(b.dataset.cloudEdit!==undefined){setCloudForm(b.dataset.cloudEdit);$t('pp-cloud-url').focus();return;}
+ if(b.dataset.cloudDelete!==undefined&&confirm('Diesen Dateilink entfernen? Die Datei in iCloud bleibt erhalten.'))cloudWrite(b.dataset.cloudDelete,'');
+});
+$t('pp-cloud-dialog').addEventListener('close',render);
+
+window.ppTestManagement={enter,render,openCloudManager};
 setInterval(()=>{if(workspace==='test-management'&&!document.hidden)refresh(false);},20000);
 })();

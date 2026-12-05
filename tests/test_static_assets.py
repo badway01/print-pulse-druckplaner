@@ -32,6 +32,32 @@ class StaticAssetsTests(unittest.TestCase):
         self.assertEqual(body, expected)
         get_overview.assert_called_once_with()
 
+    def test_cloud_link_read_and_write(self):
+        import json
+        import sqlite3
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        db = sqlite3.connect(':memory:')
+        db.row_factory = sqlite3.Row
+        db.execute('CREATE TABLE config(k TEXT PRIMARY KEY,value TEXT)')
+        @contextmanager
+        def connection():
+            with db:
+                yield db
+        key = json.dumps([json.dumps(['1','b','*']),'P1S'])
+        url = 'https://www.icloud.com/iclouddrive/abc123#Test'
+        try:
+            with patch.object(app,'connect',connection):
+                saved = app.save_production_cloud_link({'key':key,'url':url})
+                self.assertEqual(saved['links'],{key:url})
+                code,body,_ = app.Handler.do_GET(FakeRequest('/api/production-cloud-links'))
+                self.assertEqual((code,body),(200,{'links':{key:url}}))
+                with self.assertRaises(ValueError):
+                    app.save_production_cloud_link({'key':key,'url':'https://evil.example/iclouddrive/abc'})
+                self.assertEqual(app.save_production_cloud_link({'key':key,'url':''})['links'],{})
+        finally:
+            db.close()
+
     def test_printer_farm_frame_assets(self):
         for asset, mime in [('printer-farm-frame.html', 'text/html'), ('printer-farm-frame.js', 'application/javascript')]:
             with self.subTest(asset=asset):

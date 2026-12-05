@@ -3964,3 +3964,24 @@ body.pp-simple-workspace footer{display:none!important}
 .tm-footnote{font-size:11px;color:var(--tm-muted);margin:14px 0 0}
 #tm-dialog input[type=url]{width:100%;box-sizing:border-box;margin:8px 0;min-height:40px}
 @media(max-width:650px){#pp-test-shell .tm-printer-grid{grid-template-columns:1fr}#pp-test-shell .tm-simple-card{padding:14px}}
+
+/* Central iCloud file links: independent of the production suggestions. */
+#pp-cloud-dialog{width:980px;max-width:calc(100% - 24px);padding:22px}
+.pp-cloud-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px;align-items:start}
+.pp-cloud-panel{border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0;background:var(--surface-soft,transparent)}
+.pp-cloud-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.pp-cloud-heading h3{margin:0;font:650 16px system-ui,sans-serif}
+#pp-cloud-count{color:var(--muted);font-size:11px;white-space:nowrap}
+#pp-cloud-search,#pp-cloud-form select,#pp-cloud-form input{width:100%;min-width:0;max-width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--ink);background:var(--surface,#fff)}
+html[data-theme=dark] #pp-cloud-search,html[data-theme=dark] #pp-cloud-form select,html[data-theme=dark] #pp-cloud-form input{background:#242b2a;color:var(--ink)}
+#pp-cloud-list{max-height:52vh;overflow:auto;display:grid;gap:8px;margin-top:12px}
+.pp-cloud-row{display:flex;flex-direction:column;gap:9px;border:1px solid var(--line);border-radius:9px;padding:11px;overflow-wrap:anywhere}
+.pp-cloud-row b{display:block;font-size:14px}
+.pp-cloud-row small{display:block;color:var(--muted);font-size:12px}
+.pp-cloud-row-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.pp-cloud-row-actions a{font-size:12px;font-weight:650;color:#0878b8}
+.pp-cloud-delete{color:var(--red)}
+#pp-cloud-form label{margin:10px 0}
+#pp-cloud-save{width:100%;background:#086ba5;border-color:#086ba5;color:white}
+#pp-cloud-message{font-size:13px;min-height:1em}
+@media(max-width:700px){.pp-cloud-layout{grid-template-columns:1fr}#pp-cloud-dialog{padding:14px}#pp-cloud-list{max-height:30vh}}

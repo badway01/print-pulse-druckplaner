@@ -165,6 +165,13 @@ def put_cfg(db, key, value):
     db.execute("INSERT INTO config(k,value) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET value=excluded.value", (key, str(value)))
 
 
+def production_cloud_links(db):
+    try:
+        links=json.loads(cfg(db,'production_cloud_links','{}'))
+        return links if isinstance(links,dict) else {}
+    except (ValueError,TypeError):
+        return {}
+
 def save_production_cloud_link(data):
     """Persist only an explicitly chosen iCloud Drive link, never fetch it."""
     key=data.get('key')
@@ -183,15 +190,13 @@ def save_production_cloud_link(data):
         raise ValueError('Bitte einen iCloud-Drive-Freigabelink verwenden.')
     with connect() as db:
         db.execute('BEGIN IMMEDIATE')
-        try: links=json.loads(cfg(db,'production_cloud_links','{}'))
-        except (ValueError,TypeError): links={}
-        if not isinstance(links,dict): links={}
+        links=production_cloud_links(db)
         if url:
             if key not in links and len(links)>=2000: raise ValueError('Zu viele Dateilinks.')
             links[key]=url
         else: links.pop(key,None)
         put_cfg(db,'production_cloud_links',json.dumps(links,ensure_ascii=False))
-    return {'key':key,'url':url}
+    return {'key':key,'url':url,'links':links}
 
 def safe_etsy_image_url(value):
     """Accept only HTTPS images from the official Etsy image CDN."""
@@ -3277,6 +3282,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed(): return self.send(403,{'error':'Zugriff nur über Home Assistant.'})
         path=urllib.parse.urlsplit(self.path).path
+        if path=='/api/production-cloud-links':
+            with connect() as db:
+                return self.send(200,{'links':production_cloud_links(db)})
         if path=='/api/status':
             try:
                 return self.send(200,overview())
