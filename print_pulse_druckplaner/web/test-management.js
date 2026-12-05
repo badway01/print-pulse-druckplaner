@@ -253,7 +253,8 @@ function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternati
   byKey.set(key,{...g,key,sale:old?.sale||null,qty:g.qty,forecast:false,candidates:[],variants:new Set(g.variants)});
  }
  const out=printers.map(printer=>({printer,job:null}));
- const eligible=p=>['idle','finished','printing','preparing'].includes(p.state);
+ const eligible=p=>!rules.disabled?.[p.id];
+ const availability=p=>['idle','finished'].includes(p.state)?0:['printing','preparing','paused'].includes(p.state)?1:2;
  const candidates=[...byKey.values()].filter(g=>!ignored[g.key]);
  const choices=[];
  for(const row of out){
@@ -275,10 +276,10 @@ function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternati
    const qty=g.forecast&&opt?opt.batch:amount;
    choices.push({row,g,cloud,ck,sourceKey:resolved.key,verified,qty,opt:opt&&opt.batch===qty?opt:null,
     pref:fixed===p.id?0:knownFamily===true?1:verified?2:3,
-    rank:g.sale?salesRank(g.sale):0,finish:Number.isFinite(p.remaining_seconds)?p.remaining_seconds:0});
+    rank:g.sale?salesRank(g.sale):0,availability:availability(p),finish:Number.isFinite(p.remaining_seconds)?p.remaining_seconds:0});
   }
  }
- choices.sort((a,b)=>Number(a.g.forecast)-Number(b.g.forecast)||(!a.g.forecast?a.g.due-b.g.due:0)||Number(b.verified)-Number(a.verified)||b.rank-a.rank||a.pref-b.pref||a.finish-b.finish);
+ choices.sort((a,b)=>Number(a.g.forecast)-Number(b.g.forecast)||(!a.g.forecast?a.g.due-b.g.due:0)||Number(b.verified)-Number(a.verified)||b.rank-a.rank||a.pref-b.pref||a.availability-b.availability||a.finish-b.finish);
  const used=new Set();
  for(const x of choices){
   if(x.row.job||used.has(x.g.key))continue;
@@ -335,16 +336,16 @@ function render(){
  if(workspace!=='test-management'||$t('tm-dialog')?.open)return;
  if(!snapshot){updateHTML($t('tm-content'),'<p class="hint">'+esc(errors.status||'Verkaufsdaten werden geladen …')+'</p>');return;}
  const data=demand(snapshot,settings,{});lastDemand=data;
- const printers=(live?.printers?.length?live.printers:printerRows()).filter(p=>!['A1','A1 mini'].includes(p.id)).map(p=>errors.printers?{...p,state:'unknown'}:p);
+ const byPrinter=new Map((live?.printers||[]).map(p=>[p.id,p]));
+ const printers=printerFallback().filter(p=>!['A1','A1 mini'].includes(p.id)).map(p=>{const current=byPrinter.get(p.id);return current&&!errors.printers&&live?.connected?current:{...p,state:errors.printers?'unknown':current?.state||'offline'};});
  const fresh=Boolean(!errors.status&&snapshot.authorized&&snapshot.last_sync&&Date.now()/1000-Number(snapshot.last_sync)<3600&&!snapshot.sync?.error);
  const masterOK=Boolean(tools&&!errors['print-tools']);
  const links=cloudStore||snapshot.production_cloud_links||{};
  const ignored=Object.fromEntries(Object.entries(ignoredSales).filter(([,day])=>day===salesDay()));
- const plan=simplePlan(snapshot,data.groups,printers,masterOK?tools:{},settings,ignored,alternatives,links);
- if(!fresh||!live?.connected||errors.printers)for(const r of plan.rows)r.job=null;
+ const plan=simplePlan(snapshot,data.groups,printers,tools||{},settings,ignored,alternatives,links);
  lastPlan=plan;
  const cards=plan.rows.map(({printer:p,job:j})=>{
-  const running=['printing','preparing','paused'].includes(p.state),progress=Number.isFinite(p.progress)?Math.max(0,Math.min(100,p.progress)):null;
+  const running=['printing','preparing','paused'].includes(p.state),unavailable=!['idle','finished','printing','preparing','paused'].includes(p.state),progress=Number.isFinite(p.progress)?Math.max(0,Math.min(100,p.progress)):null;
   const state=printerStateLabels[p.state]||'Unbekannt';
   const displayTitle=shortTitle(j?.title||'').replace(/[-–]\s*$/,'').trim();
   const color=displayColor(j?.color);
@@ -352,12 +353,12 @@ function render(){
   const current=running?'<div class="tm-simple-current"><small>Aktueller Druck</small><div class="tm-current-line"><b>'+(progress===null?'–':progress+' %')+'</b><span>'+esc(fmtTime(p.remaining_seconds))+' Restzeit</span></div><div class="tm-progress"><span style="width:'+(progress??0)+'%"></span></div></div>':'';
   const stats=j?.sale?'<div class="tm-sale-numbers">'+[['h','24 Std.'],['d','3 Tage'],['w','7 Tage'],['m','30 Tage']].map(([k,label])=>'<span><b>'+j.sale[k]+'</b>'+label+'</span>').join('')+'</div>':'<small>Keine variantengenaue Verkaufshistorie verfügbar.</small>';
   const main=j?(j.cloud?'<a class="tm-open tm-main-action" href="'+esc(j.cloud)+'" target="_blank" rel="noopener noreferrer">3MF in iCloud öffnen ↗</a>':'<button type="button" class="tm-open tm-main-action" data-tm-cloud="'+esc(p.id)+'">iCloud-Datei hinterlegen</button>'):'';
-  const job=j?'<div class="tm-simple-job"><small>'+(running?'Danach empfohlen':'Jetzt empfohlen')+'</small><strong>'+j.qty+' × '+esc(title)+'</strong><p>'+esc(j.forecast?'Verkaufstrend der letzten Tage · '+(j.estimated?'geschätzte Stückzahl':'Plattengröße aus Masterdatei'):'Für offene Bestellungen')+'</p>'+(!j.verified?'<p class="tm-caution">Druckereignung noch nicht bestätigt.</p>':'')+stats+((j.seconds!==null&&j.seconds!==undefined)?'<small>'+esc(fmtTime(j.seconds))+(Number.isFinite(j.cost)?' · '+esc(fmtMoney(j.cost)):'')+' je Platte</small>':'')+main+'<div class="tm-simple-actions"><button type="button" data-tm-enough="'+esc(p.id)+'">Haben wir genug</button><button type="button" data-tm-other="'+esc(p.id)+'">Andere Empfehlung</button></div>'+(j.cloud?'<button type="button" class="tm-link-edit" data-tm-cloud="'+esc(p.id)+'">Dateilink ändern</button>':'')+'</div>':'<div class="tm-simple-empty">'+esc(!['idle','finished','printing','preparing'].includes(p.state)?'Nicht verfügbar':!fresh?'Etsy-Daten noch nicht aktuell':!live?.connected||errors.printers?'Druckerstatus nicht verfügbar':'Keine weitere Empfehlung')+(alternatives[p.id]?.length?'<button type="button" data-tm-again="'+esc(p.id)+'">Alternativen zurücksetzen</button>':'')+'</div>';
+  const job=j?'<div class="tm-simple-job"><small>'+(unavailable?'Für später empfohlen':running?'Danach empfohlen':'Jetzt empfohlen')+'</small><strong>'+j.qty+' × '+esc(title)+'</strong><p>'+esc(j.forecast?'Verkaufstrend der letzten Tage · '+(j.estimated?'geschätzte Stückzahl':'Plattengröße aus Masterdatei'):'Für offene Bestellungen')+'</p>'+(unavailable?'<p class="tm-caution">Drucker derzeit nicht bereit. Empfehlung bleibt sichtbar.</p>':'')+(!fresh?'<p class="tm-caution">Letzter gespeicherter Etsy-Stand · vor dem Druck prüfen.</p>':'')+(!j.verified?'<p class="tm-caution">Druckereignung noch nicht bestätigt.</p>':'')+stats+((j.seconds!==null&&j.seconds!==undefined)?'<small>'+esc(fmtTime(j.seconds))+(Number.isFinite(j.cost)?' · '+esc(fmtMoney(j.cost)):'')+' je Platte</small>':'')+main+'<div class="tm-simple-actions"><button type="button" data-tm-enough="'+esc(p.id)+'">Haben wir genug</button><button type="button" data-tm-other="'+esc(p.id)+'">Andere Empfehlung</button></div>'+(j.cloud?'<button type="button" class="tm-link-edit" data-tm-cloud="'+esc(p.id)+'">Dateilink ändern</button>':'')+'</div>':'<div class="tm-simple-empty">'+esc(settings.disabled?.[p.id]?'Für Druckplanung deaktiviert':'Keine passende weitere Empfehlung')+(alternatives[p.id]?.length?'<button type="button" data-tm-again="'+esc(p.id)+'">Alternativen zurücksetzen</button>':'')+'</div>';
   return '<article class="tm-printer tm-simple-card" data-tm-printer="'+esc(p.id)+'"><div class="tm-simple-head"><b>'+esc(p.id)+'</b><span class="tm-state '+esc(p.state)+'">● '+esc(state)+'</span></div>'+current+job+'</article>';
  }).join('');
  const jobs=plan.rows.filter(x=>x.job).length;
  const statusLine='<div class="tm-compact-status"><span>● Etsy '+(fresh?'aktuell':'Abgleich prüfen')+'</span><span>● '+printers.length+' Drucker</span><span>'+jobs+' Empfehlungen</span>'+(!masterOK?'<span>Masterdaten noch nicht verfügbar</span>':'')+(data.reviews.length?'<span>'+data.reviews.length+' unklare Bestellpositionen</span>':'')+'</div>';
- updateHTML($t('tm-content'),statusLine+'<div class="tm-printer-grid">'+cards+'</div><p class="tm-footnote">Verkaufszahlen = Etsy-Verkaufseinheiten, keine Lagerzählung. Laufende Drucke werden nicht automatisch vom Bedarf abgezogen. Vorschläge ohne bestätigtes Druckprofil sind unverbindlich.</p>');
+ updateHTML($t('tm-content'),statusLine+'<div class="tm-printer-grid">'+cards+'</div><p class="tm-footnote">Verkaufszahlen = Etsy-Verkaufseinheiten, keine Lagerzählung. Laufende Drucke werden nicht automatisch vom Bedarf abgezogen. Vorschläge ohne bestätigtes Druckprofil sind unverbindlich. Ausgeschaltete Drucker erhalten ebenfalls Empfehlungen. Der Druckstatus ist keine Startfreigabe.</p>');
 }
 async function refresh(full=true){
  if(refreshing||document.hidden||workspace!=='test-management')return;refreshing=true;
@@ -416,7 +417,7 @@ function handleClick(e){
  }
  if(b.dataset.tmAgain!==undefined){delete alternatives[b.dataset.tmAgain];render();return;}
  if(b.id==='tm-top-rules'){
-  modal('Produktion · Einstellungen','<p>Die Vorschläge richten sich nach offenen Bestellungen und Verkäufen der letzten 24 Stunden, 3, 7 und 30 Tage. Katzenlaternen bevorzugen P1S, Katzen H2D/X2D.</p><p>„Haben wir genug“ blendet den Vorschlag heute auf diesem Browser aus. „Andere Empfehlung“ wechselt nur die Auswahl für diesen Drucker.</p><button type="button" class="secondary" id="tm-clear-suggestions">Empfehlungen zurücksetzen</button><button type="button" class="secondary" id="tm-cloud-manager">iCloud-Dateien verwalten</button><button type="button" class="secondary" id="tm-models">Modelle verwalten</button>');return;
+  modal('Druckplanung · Einstellungen','<p>Die Vorschläge richten sich nach offenen Bestellungen und Verkäufen der letzten 24 Stunden, 3, 7 und 30 Tage. Katzenlaternen bevorzugen P1S, Katzen H2D/X2D.</p><p>„Haben wir genug“ blendet den Vorschlag heute auf diesem Browser aus. „Andere Empfehlung“ wechselt nur die Auswahl für diesen Drucker.</p><button type="button" class="secondary" id="tm-clear-suggestions">Empfehlungen zurücksetzen</button><button type="button" class="secondary" id="tm-cloud-manager">iCloud-Dateien verwalten</button><button type="button" class="secondary" id="tm-models">Modelle verwalten</button>');return;
  }
  if(b.id==='tm-clear-suggestions'){ignoredSales={};alternatives={};save();$t('tm-dialog').close();render();return;}
  if(b.id==='tm-cloud-manager'){$t('tm-dialog').close();openCloudManager();return;}
