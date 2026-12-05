@@ -3985,3 +3985,19 @@ html[data-theme=dark] #pp-cloud-search,html[data-theme=dark] #pp-cloud-form sele
 #pp-cloud-save{width:100%;background:#086ba5;border-color:#086ba5;color:white}
 #pp-cloud-message{font-size:13px;min-height:1em}
 @media(max-width:700px){.pp-cloud-layout{grid-template-columns:1fr}#pp-cloud-dialog{padding:14px}#pp-cloud-list{max-height:30vh}}
+
+/* Unified filament history: compact first panel, CSP-safe SVG color chips. */
+.bh-hero{margin:12px 0 16px;padding:14px;display:grid;gap:10px}
+.bh-heading,.bh-stat-status,.bh-map-head,.bh-stat-color-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bh-heading h3{margin:3px 0 0}.bh-stat-status p{flex:1}
+.bh-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.bh-overview>div{border:1px solid var(--line);border-radius:8px;padding:9px;min-width:0}
+.bh-overview b{display:block;font-size:19px;color:var(--ink)}.bh-overview small{display:block;font-size:11px;color:var(--muted)}
+.bh-hero details{border-top:1px solid var(--line);padding:9px 0 0}.bh-hero summary{cursor:pointer;font-weight:700}
+.bh-hero form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:8px 0}.bh-hero form label{flex:1;min-width:140px}
+.bh-map-row,.bh-job{padding:10px 0;border-bottom:1px solid var(--line)}
+.bh-swatch{display:block;width:28px;height:28px;flex:0 0 28px}.bh-unknown-swatch{border:1px solid var(--line);border-radius:50%;text-align:center;line-height:26px}
+.bh-stat-name{flex:1;min-width:0;overflow-wrap:anywhere}.bh-stat-name b,.bh-stat-name small{display:block}.bh-stat-name small{font-size:11px;color:var(--muted);margin-top:3px}
+.bh-map-head strong,.bh-stat-color-head strong{flex:none;white-space:nowrap;font-size:12px}.bh-map-actions{display:flex;gap:7px;margin:9px 0 0;align-items:center}.bh-map-actions select{min-width:0;flex:1;width:100%;font-size:12px}
+.bh-stat-color .filament-stats-track{margin:5px 0 0 38px}.bh-stat-color-head b{font-size:12px}
+@media(max-width:600px){.bh-stat-status{align-items:flex-start;flex-wrap:wrap}.bh-map-actions{align-items:stretch;flex-direction:column}.bh-map-actions button{align-self:flex-end}.bh-overview>div{padding:7px}.bh-overview b{font-size:16px}.bh-overview small{font-size:10px}}

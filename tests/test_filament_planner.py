@@ -104,6 +104,32 @@ class FilamentPlannerTests(unittest.TestCase):
             self.assertEqual(result["suggestions"][0]["cloud_7_g"],700)
             self.assertEqual(result["suggestions"][0]["forecast_g"],3000)
             self.assertEqual(db.execute("SELECT stock_qty FROM filament_spools WHERE id=?",(fid,)).fetchone()[0],0)
+    def test_shared_dashboard_mapping_cost_and_planner(self):
+        fid=self.add(stock=3)
+        now=int(time.time())
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+        with app.connect() as db:
+            db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("old","old","P1S",now-8*86400,2,100,60))
+            db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("recent","recent","P1S",now-60,2,700,60))
+            db.execute("INSERT INTO pp_bambu_usage VALUES(?,?,?,?)",("recent","#000000","PLA",700))
+            app.filament_stats.record_print(db,{"id":"manual"},{"filaments":[{"filament_id":fid,"grams":700}]},created=now-60)
+            stamp=dt.datetime.fromtimestamp(now,ZoneInfo("Europe/Berlin"))
+            out=app.bambu_history.dashboard(db,"7d",True,app.filament_stats,stamp)
+            self.assertEqual(out["printed_grams"],700)
+            self.assertEqual(out["manual_recorded_prints"],1)
+            self.assertEqual(out["unassigned_grams"],700)
+            self.assertIsNone(out["material_cost_eur"])
+            app.bambu_history.save_mapping(db,{"action":"map","color_hex":"#000000","material":"PLA","filament_id":fid})
+            out=app.bambu_history.dashboard(db,"7d",True,app.filament_stats,stamp)
+            self.assertEqual(out["printed_grams"],700)
+            self.assertEqual(out["unassigned_grams"],0)
+            self.assertEqual(out["material_cost_eur"],10.15)
+            self.assertEqual(out["color_rows"][0]["filament_id"],fid)
+            self.assertEqual(sum(r["grams"] for r in out["chart"]),700)
+            plan=app.filament_planner.plan(db,14,30)
+            self.assertEqual(plan["suggestions"][0]["cloud_7_g"],700)
+            self.assertEqual(db.execute("SELECT stock_qty FROM filament_spools WHERE id=?",(fid,)).fetchone()[0],3)
     def test_explicit_opt_in_and_existing_cart_preserved(self):
         fid=self.add(cart=5)
         self.sale(quantity=100)

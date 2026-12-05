@@ -84,7 +84,7 @@ _bambu_spec.loader.exec_module(bambu_history)
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.36'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.37'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -3411,14 +3411,14 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/filament-stats':
             query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             period=(query.get('period') or ['month'])[0]
-            if period not in ('week','month','year','all'):
+            if period not in ('today','7d','30d','week','month','year','all'):
                 return self.send(400,{'error':'Ungültiger Statistikzeitraum.'})
             with connect() as db:
-                return self.send(200,filament_stats.summary(db,period))
+                return self.send(200,bambu_history.dashboard(db,period,bool(cfg(db,'bambu_history_token')),filament_stats))
         if path=='/api/sales-statistics':
             query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             period=(query.get('period') or ['month'])[0]
-            if period not in ('week','month','year','all'):
+            if period not in ('today','7d','30d','week','month','year','all'):
                 return self.send(400,{'error':'Ungültiger Statistikzeitraum.'})
             with connect() as db:
                 return self.send(200,sales_statistics(db,period))
@@ -3956,6 +3956,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,save_order_master_default(data))
             if path=='/api/bambu-history':
                 action=data.get('action')
+                if action in ('map','unmap'):
+                    with connect() as db:
+                        db.execute('BEGIN IMMEDIATE')
+                        result=bambu_history.save_mapping(db,data)
+                    return self.send(200,result)
                 if action=='request-code':
                     bambu_history.request_code(data.get('email'))
                     return self.send(200,{'ok':True,'message':'Code bei Bambu angefordert. Bitte E-Mail prüfen.'})

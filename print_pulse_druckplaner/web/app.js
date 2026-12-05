@@ -1408,7 +1408,7 @@ function showWorkspace(value){
  $('calculator-shell').hidden=value!=='calculator';
  if(value==='calculator'){if(typeof economyLoaded!=='undefined'&&economyLoaded)econRefresh();else loadEconomics();}
  if(value==='catalog'){renderCatalog();loadPrintTools();}
- if(value==='filament')loadFilaments();
+ if(value==='filament'){loadFilaments();window.ppBambuHistory?.refresh?.();}
  if(value!=='printers')closePrinterDetails();
  if(value==='printers'){showThemeMode();renderPrinterMonitor();loadPrinters();}
  if(value==='farm'&&typeof loadFarmStats==='function'){

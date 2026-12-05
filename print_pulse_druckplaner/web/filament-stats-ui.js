@@ -1,102 +1,74 @@
-/* Read-only filament statistics. GLD snapshots, not inferred Etsy demand. */
+/* One filament statistic: cloud usage + physical inventory movements. */
 (()=>{
  'use strict';
- const root=document.getElementById('filament-statistics');
- if(!root)return;
  const el=id=>document.getElementById(id);
- const fmt=(n,digits=1)=>Number(n||0).toLocaleString('de-DE',{minimumFractionDigits:digits,maximumFractionDigits:digits});
+ const root=el('filament-statistics');
+ if(!root)return;
+ const fmt=(n,d=1)=>Number(n||0).toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d});
  const eur=n=>n==null?'—':Number(n).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
- const escape=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
- let period='month',seen=0,loading=false,pending=false,serial=0,lastPeriod='',lastData=null;
- function tile(label,value,sub,muted=false){
-  return '<div class="filament-stats-tile'+(muted?' is-muted':'')+'"><span>'+escape(label)+'</span>'+
-    '<strong>'+escape(value)+'</strong><small>'+escape(sub)+'</small></div>';
+ const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+ const swatch=c=>/^#[0-9A-Fa-f]{6}$/.test(c||'')?'<svg class="bh-swatch" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="'+c+'" stroke="#929292" stroke-width="1"/></svg>':'<span class="bh-swatch bh-unknown-swatch" aria-hidden="true">?</span>';
+ let period='7d',serial=0;
+ function tile(label,value,sub){
+  return '<div class="filament-stats-tile"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></div>';
  }
- function render(data){
-  const have=data.recorded_prints>0;
-  const totalCost=data.material_cost_eur==null&&have?eur(data.known_material_cost_eur)+'*':eur(data.material_cost_eur);
-  const emptyCount=data.empty_rolls;
-  const meters=data.meters_estimate;
-  const spent=data.purchase_spend_eur==null&&data.purchased_rolls?eur(data.known_purchase_spend_eur)+'*':eur(data.purchase_spend_eur);
-  const tiles=[
-   tile('Bestätigter Materialverbrauch',fmt(data.printed_grams/1000,2)+' kg',
-    fmt(data.printed_grams,0)+' g · '+data.recorded_prints+' Druck'+(data.recorded_prints===1?'':'e')),
-   tile('Entspricht vollen Rollen',fmt(data.roll_equivalents,2)+' Rollen',
-    'Gerechnet aus hinterlegten Spulengewichten'),
-   tile('Filamentstrecke',meters==null?'—':fmt(meters,0)+' m',
-    'Näherung mit 1,75-mm-Filament und Materialdichte'),
-   tile('Materialkosten (GLD)',totalCost,
-    'Preisstand zum bestätigten Druck'),
-   tile('Als leer ausgebuchte Rollen',String(emptyCount),
-    'Nur tatsächlich mit „Leer“ bestätigte Rollen'),
-   tile('Dokumentierte Einkäufe',spent,
-    data.purchased_rolls+' '+(data.purchased_rolls===1?'Rolle':'Rollen')+' mit Wareneingang')
-  ];
-  el('filament-stats-tiles').innerHTML=tiles.join('');
-  const max=Math.max(1,...data.chart.map(x=>x.grams));
-  const chart=el('filament-stats-chart');
-  chart.innerHTML=data.chart.map((x,i)=>
-    '<div class="filament-stats-bar-col"><small>'+escape(fmt(x.grams,0)+' g')+'</small>'+
-    '<div class="filament-stats-bar-track"><span class="filament-stats-bar" data-bar-index="'+i+
-    '"></span></div><span class="filament-stats-bar-label">'+escape(x.label)+'</span></div>'
-  ).join('');
-  chart.querySelectorAll('[data-bar-index]').forEach(bar=>{
-   const grams=Number(data.chart[Number(bar.dataset.barIndex)]?.grams||0);
-   bar.style.height=(grams>0?Math.max(4,100*grams/max):0)+'%';
-   bar.title=fmt(grams,1)+' Gramm';
+ function render(d){
+  const cloud=d.cloud?.mode;
+  const cost=d.material_cost_eur==null&&d.unpriced_grams&&(!cloud||d.priced_grams>0)?eur(d.known_material_cost_eur)+'*':eur(d.material_cost_eur);
+  const spent=d.purchase_spend_eur==null&&d.purchased_rolls?eur(d.known_purchase_spend_eur)+'*':eur(d.purchase_spend_eur);
+  el('filament-stats-tiles').innerHTML=[
+   tile(cloud?'Materialverbrauch (Bambu)':'Manuell erfasster Materialverbrauch',fmt(d.printed_grams/1000,2)+' kg',fmt(d.printed_grams,0)+' g · '+d.recorded_prints+' erfolgreiche '+(cloud?'Cloud-Drucke':'Druckbuchungen')+(cloud?' · '+d.failed_prints+' fehlgeschlagen/abgebrochen':'')),
+   tile(cloud?'Entspricht 1-kg-Rollen':'Entspricht vollen Rollen',fmt(d.roll_equivalents,2)+' Rollen',cloud?'Vergleichsgröße: 1.000 g je Rolle':'Hinterlegte Spulengewichte'),
+   tile('Filamentstrecke',d.meters_estimate==null?'—':fmt(d.meters_estimate,0)+' m','Näherung mit 1,75 mm und Materialdichte'),
+   tile('Materialkosten (GLD)',cost,cloud?'Schätzung mit aktuellem Filamentpreis':'Preisstand zum bestätigten Druck'),
+   tile('Als leer ausgebuchte Rollen',String(d.empty_rolls),'Physisch als leer gebuchte Rollen'),
+   tile('Dokumentierte Einkäufe',spent,d.purchased_rolls+' Rollen mit Wareneingang')
+  ].join('');
+  const max=Math.max(1,...d.chart.map(x=>x.grams));
+  el('filament-stats-chart').innerHTML=d.chart.map((x,i)=>'<div class="filament-stats-bar-col"><small>'+esc(fmt(x.grams,0)+' g')+'</small><div class="filament-stats-bar-track"><span class="filament-stats-bar" data-bar-index="'+i+'"></span></div><span class="filament-stats-bar-label">'+esc(x.label)+'</span></div>').join('');
+  el('filament-stats-chart').querySelectorAll('[data-bar-index]').forEach(bar=>{
+   const g=Number(d.chart[Number(bar.dataset.barIndex)]?.grams||0);
+   bar.style.height=(g>0?Math.max(4,100*g/max):0)+'%';bar.title=fmt(g,1)+' g';
   });
-  const top=el('filament-stats-top');
-  top.innerHTML=data.by_material.length?data.by_material.map((x,i)=>{
-   const fraction=Math.min(100,100*x.grams/Math.max(1,data.printed_grams));
-   return '<div class="filament-stats-material"><div><b>'+escape(x.name)+'</b>'+
-    '<span>'+escape(fmt(x.grams,0))+' g'+(x.cost_eur==null?'': ' · '+escape(eur(x.cost_eur)))+
-    '</span></div><div class="filament-stats-track"><span data-mat-index="'+i+'"></span></div></div>';
-  }).join(''):'<p class="filament-stats-empty">Noch keine dokumentierten Druckverbräuche für diesen Zeitraum.</p>';
-  top.querySelectorAll('[data-mat-index]').forEach(bar=>{
-   const grams=Number(data.by_material[Number(bar.dataset.matIndex)]?.grams||0);
-   bar.style.width=Math.min(100,100*grams/Math.max(1,data.printed_grams))+'%';
+  const colors=cloud?d.color_rows:(d.top_colors||[]).map(x=>({...x,filament_id:null}));
+  el('filament-stats-top').innerHTML=colors.length?colors.map((c,i)=>{
+   const open=cloud&&c.filament_id==null;
+   const stock=cloud&&c.filament_id!=null?'<small>'+esc(c.stock_qty+' voll · '+c.open_qty+' angebrochen')+'</small>':open?'<small>Farbzuordnung offen</small>':'';
+   return '<div class="bh-stat-color"><div class="bh-stat-color-head">'+swatch(c.color_hex)+'<div class="bh-stat-name"><b>'+esc(c.name)+'</b>'+stock+'</div><strong>'+fmt(c.grams,1)+' g</strong></div><div class="filament-stats-track"><span data-color-index="'+i+'"></span></div></div>';
+  }).join(''):'<p class="filament-stats-empty">Noch keine Verbrauchsdaten für diesen Zeitraum.</p>';
+  el('filament-stats-top').querySelectorAll('[data-color-index]').forEach(bar=>{
+   const g=Number(colors[Number(bar.dataset.colorIndex)]?.grams||0);bar.style.width=Math.min(100,100*g/Math.max(1,d.printed_grams))+'%';
   });
-  let notes=['Die Auswertung beginnt mit den bestätigten Druck- und Rollenbuchungen dieser Version. Vorherige 3MF-Druckzähler ohne Datum werden nicht rückwirkend als Verbrauch gebucht.'];
-  if(data.incomplete_prints)notes.push(data.incomplete_prints+' Druckbuchung(en) ohne vollständige Grammwerte – der tatsächliche Verbrauch kann höher sein.');
-  if(data.unpriced_grams)notes.push(fmt(data.unpriced_grams,0)+' g ohne eindeutig hinterlegten GLD: Kosten mit * sind nur der bekannte Teil.');
-  if(data.missing_meter_grams)notes.push('Für '+fmt(data.missing_meter_grams,0)+' g ist das Material unbekannt; Meterangabe zeigt nur den berechenbaren Teil.');
-  if(data.unpriced_purchase_rolls)notes.push(data.unpriced_purchase_rolls+' dokumentierte Einkaufsrollen ohne Preis; Einkaufskosten mit * sind unvollständig.');
-  notes.push('Leere Rollen und Druckverbrauch werden getrennt gezählt. Meter sind eine Näherung, keine Messung am Drucker.');
+  const notes=[cloud?'Bambu-Grammwerte sind Slicer-Schätzungen. Fehlgeschlagene Drucke zählen nicht als voller Verbrauch. Der Snapmaker U1 ist nicht in der Bambu-Historie enthalten.':'Noch keine Bambu-Historie verbunden. Es werden nur die vorhandenen manuellen Druckbuchungen angezeigt.'];
+  if(cloud&&d.manual_recorded_prints)notes.push(d.manual_recorded_prints+' manuelle Druckbuchungen bleiben gespeichert, werden aber nicht zur Cloud addiert.');
+  if(cloud&&d.unassigned_grams)notes.push(fmt(d.unassigned_grams,1)+' g ohne eindeutige Lagerfarbe. Zuordnung im Filament-Reiter; der Gesamtverbrauch enthält diese Gramm bereits.');
+  if(d.incomplete_prints)notes.push(d.incomplete_prints+' Drucke ohne vollständige Grammangabe.');
+  if(d.unpriced_grams)notes.push(fmt(d.unpriced_grams,1)+' g ohne hinterlegten Preis. * zeigt nur den bekannten Kostenanteil.');
+  if(d.missing_meter_grams)notes.push(fmt(d.missing_meter_grams,1)+' g ohne berechenbare Materialdichte.');
+  if(d.unpriced_purchase_rolls)notes.push(d.unpriced_purchase_rolls+' Einkaufsrollen ohne Preis.');
+  notes.push('Keine automatische Lagerabbuchung.');
   el('filament-stats-notes').textContent=notes.join(' ');
-  el('filament-stats-status').textContent=data.recorded_prints||data.empty_rolls||data.purchased_rolls?
-   'Erfasst: '+data.recorded_prints+' Druckbuchungen · '+data.empty_rolls+' leere Rollen · '+data.purchased_rolls+' eingekaufte Rollen':
-   'Noch keine Buchungen in diesem Zeitraum. Neue Daten erscheinen nach „Druck zählen“ oder einer Rollenbuchung.';
+  const state=d.cloud||{};
+  el('filament-stats-status').textContent=cloud?
+   (state.connected?'Bambu verbunden':'Gespeicherte Bambu-Historie')+(state.checked?' · Letzter Abruf: '+new Date(state.checked*1000).toLocaleString('de-DE'):'')+(state.error?' · '+state.error:'')+(state.limited?' · Historie möglicherweise unvollständig.':''):
+   'Bambu noch nicht verbunden · manuelle Daten';
  }
- async function refresh(force=false){
-  if(root.hidden)return;
-  if(loading){pending=true;return;}
-  if(!force&&lastData&&lastPeriod===period&&Date.now()-seen<60000){render(lastData);return;}
-  loading=true;
-  const current=++serial,requested=period;
+ async function refresh(){
+  if(root.hidden||root.closest('[hidden]'))return;
+  const current=++serial;
   el('filament-stats-status').textContent='Filament-Statistik wird geladen …';
-  try{
-   const data=await api('filament-stats?period='+encodeURIComponent(period));
-   if(current!==serial||requested!==period)return;
-   lastData=data;lastPeriod=requested;seen=Date.now();
-   render(data);
-  }catch(err){
-   el('filament-stats-status').textContent='Filament-Statistik derzeit nicht verfügbar: '+err.message;
-  }finally{
-   loading=false;
-   if(pending){pending=false;refresh(true);}
-  }
+  try{const d=await api('filament-stats?period='+encodeURIComponent(period));if(current===serial)render(d);}
+  catch(e){if(current===serial)el('filament-stats-status').textContent='Statistik derzeit nicht verfügbar: '+e.message;}
  }
  root.addEventListener('click',event=>{
-  const b=event.target.closest('[data-filament-stats-period]');
-  if(!b)return;
+  const b=event.target.closest('[data-filament-stats-period]');if(!b)return;
   period=b.dataset.filamentStatsPeriod;
-  for(const button of root.querySelectorAll('[data-filament-stats-period]')){
-   const active=button.dataset.filamentStatsPeriod===period;
-   button.classList.toggle('selected',active);
-   button.setAttribute('aria-pressed',String(active));
-  }
-  seen=0;
-  refresh(true);
+  root.querySelectorAll('[data-filament-stats-period]').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-pressed',String(x===b));});
+  refresh();
+ });
+ el('stats-bambu-open').addEventListener('click',()=>{
+  document.querySelector('[data-workspace="filament"]')?.click();
+  window.ppBambuHistory?.openMappings?.();
  });
  window.ppFilamentStats={refresh};
 })();

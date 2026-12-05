@@ -1,7 +1,7 @@
 /* Druckfarm: no fictitious readings; all calculations come from the HA backend. */
 let farmDays=7, farmBusy=false, farmStats=null;
-let statsPeriod='month',statsSerial=0;
-const statsPeriodName={week:'Kalenderwoche',month:'Kalendermonat',year:'Kalenderjahr',all:'Gesamt'};
+let statsPeriod='7d',statsSerial=0;
+const statsPeriodName={today:'Heute','7d':'7 Tage','30d':'30 Tage',week:'Kalenderwoche',month:'Kalendermonat',year:'Kalenderjahr',all:'Gesamt'};
 async function loadSalesStatistics(){
  const serial=++statsSerial,host=document.getElementById('stats-sales-content');
  if(!host)return;

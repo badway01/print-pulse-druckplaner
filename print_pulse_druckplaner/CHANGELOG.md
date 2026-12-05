@@ -1,3 +1,8 @@
+## 0.14.37 – Gemeinsame Filament-Statistik und Farbzuordnung
+
+- Druckhistorie, Cloud-Anmeldung, manueller Abgleich und Farbzuordnungen ganz oben im Filament-Reiter. Die Statistik verwendet direkt die gespeicherten Bambu-Drucke, kombiniert mit tatsächlichen Wareneingängen und Leerbuchungen. Einheitlicher Zeitraum Heute, 7 Tage, 30 Tage, Jahr und Gesamt. Manuelle Druckzähler bleiben erhalten, werden aber bei Cloud-Nutzung nicht doppelt addiert.
+- Farben anhand von Material und HEX erkennen, ähnliche Lagerfarben vorschlagen und einmalig bestätigen. Gespeicherte Zuordnungen sind editierbar, wirken rückwirkend und bei neuen Drucken in Statistik, Filamentlager und Einkauf. Unbekannte Gramm bleiben im Gesamtverbrauch. Farbkreise werden ohne blockierte Inline-Stile dargestellt. Historische Kosten sind Schätzungen mit aktuellem GLD; Lagerbestände werden nicht automatisch verändert.
+
 ## 0.14.36 – Bambu-Druckhistorie und Filamentbedarf
 
 - Statistik: Bambu-Cloud-Druckhistorie mit einmaliger Anmeldung per E-Mail-Code oder lokal hinterlegtem Cloud-Zugang, täglichem Abgleich und manuellem Abruf. Eindeutige Job-ID verhindert doppelte Cloud-Einträge. Farben, Material, erfolgreiche/abgebrochene Drucke und geschätzte Lagerreichweite; Cloud-Verbrauch getrennt von manuellen Druckbuchungen.

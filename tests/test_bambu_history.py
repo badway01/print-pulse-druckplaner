@@ -32,6 +32,30 @@ class CloudHistory(unittest.TestCase):
         self.db.execute("INSERT INTO filament_spools VALUES(2,'Other','PLA Matte','Weiß','#FFFFFF',1,0,1000,0)")
         cloud.ingest(self.db,[self.task()],self.now)
         self.assertEqual(cloud.summary(self.db,7,True,self.now)["unassigned_grams"],100)
+    def test_manual_mapping_updates_history_and_new_jobs(self):
+        self.db.execute("INSERT INTO filament_spools VALUES(2,'Other','PLA Matte','Weiß','#FFFFFF',1,0,1000,0)")
+        cloud.ingest(self.db,[self.task()],self.now)
+        self.assertEqual(cloud.mapping_overview(self.db,self.now)["open_count"],1)
+        cloud.save_mapping(self.db,{"action":"map","color_hex":"#FFFFFF","material":"PLA","filament_id":2})
+        self.assertEqual(cloud.assigned(self.db,0,self.now)[0]["filament_id"],2)
+        cloud.ingest(self.db,[self.task(2)],self.now)
+        s=cloud.summary(self.db,7,True,self.now)
+        self.assertEqual(s["grams"],200)
+        self.assertEqual(s["colors"][0]["filament_id"],2)
+        self.assertEqual(s["colors"][0]["grams"],160)
+        self.assertEqual(s["mapping"]["open_count"],0)
+        cloud.save_mapping(self.db,{"action":"unmap","color_hex":"#FFFFFF","material":"PLA"})
+        self.assertEqual(cloud.mapping_overview(self.db,self.now)["open_count"],1)
+        with self.assertRaises(ValueError):
+            cloud.save_mapping(self.db,{"action":"map","color_hex":"#FFFFFF","material":"PLA","filament_id":99})
+        with self.assertRaises(ValueError):
+            cloud.save_mapping(self.db,{"action":"map","color_hex":"#123456","material":"PLA","filament_id":1})
+    def test_missing_color_data_still_counts(self):
+        self.db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("old","old","P1S",self.now-60,2,100,60))
+        result=cloud.summary(self.db,7,True,self.now)
+        self.assertEqual(result["grams"],100)
+        self.assertEqual(result["unassigned_grams"],100)
+        self.assertEqual(result["mapping"]["unknown_grams"],100)
     def test_auth_validation_and_code_flow(self):
         from unittest.mock import patch
         cloud.AUTH_LAST.update(request=0.,verify=0.)

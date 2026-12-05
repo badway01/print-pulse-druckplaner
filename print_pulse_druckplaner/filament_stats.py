@@ -88,6 +88,9 @@ def _date(timestamp):
 
 def _period_start(period, now):
     day=now.replace(hour=0,minute=0,second=0,microsecond=0)
+    if period=="today":return day
+    if period=="7d":return day-dt.timedelta(days=6)
+    if period=="30d":return day-dt.timedelta(days=29)
     if period=="week":return day-dt.timedelta(days=day.weekday())
     if period=="month":return day.replace(day=1)
     if period=="year":return day.replace(month=1,day=1)
@@ -95,21 +98,53 @@ def _period_start(period, now):
     raise ValueError("Ungültiger Statistikzeitraum.")
 
 def _bucket(date, grouping):
+    if grouping=="hour4":
+        hour=(date.hour//4)*4
+        return f"{hour:02d}",f"{hour:02d} Uhr"
+    if grouping=="day":return date.strftime("%Y-%m-%d"),date.strftime("%d.%m.")
     if grouping=="week":
         iso=date.isocalendar()
         return f"{iso.year}-W{iso.week:02d}",f"KW {iso.week:02d}"
     if grouping=="month":return date.strftime("%Y-%m"),date.strftime("%m/%y")
     return str(date.year),str(date.year)
 
+def chart_group(period):
+    return {"today":"hour4","7d":"day","30d":"week","week":"week","month":"month","year":"month","all":"year"}[period]
+
+def chart_buckets(period,now,chart,oldest=None):
+    group=chart_group(period)
+    if period=="today":
+        starts=[now.replace(hour=h,minute=0,second=0,microsecond=0) for h in range(0,24,4)]
+    elif period=="7d":
+        starts=[now-dt.timedelta(days=k) for k in range(6,-1,-1)]
+    elif period=="30d":
+        first=_period_start(period,now)
+        first-=dt.timedelta(days=first.weekday())
+        starts=[first+dt.timedelta(days=7*k) for k in range((now.date()-first.date()).days//7+1)]
+    elif group=="week":
+        ref=now-dt.timedelta(days=now.weekday())
+        starts=[ref-dt.timedelta(weeks=k) for k in range(7,-1,-1)]
+    elif group=="month":
+        starts=[]
+        for back in range(11,-1,-1):
+            year=now.year+(now.month-1-back)//12
+            month=(now.month-1-back)%12+1
+            starts.append(now.replace(year=year,month=month,day=1))
+    else:
+        first=min(now.year-4,_date(oldest).year) if oldest else now.year-4
+        starts=[now.replace(year=y,month=1,day=1) for y in range(first,now.year+1)]
+    return [{"key":key,"label":label,"grams":round(chart[key],1)}
+            for d in starts for key,label in [_bucket(d,group)]]
+
 def summary(db, period="month", now=None):
     """Local-period dashboard. No inferred print history or price retrofits."""
-    if period not in ("week","month","year","all"):
+    if period not in ("today","7d","30d","week","month","year","all"):
         raise ValueError("Ungültiger Statistikzeitraum.")
     now=now or dt.datetime.now(TZ)
     if now.tzinfo is None:now=now.replace(tzinfo=TZ)
     start=_period_start(period,now)
     since=int(start.timestamp()) if start else 0
-    grouping={"week":"week","month":"month","year":"month","all":"year"}[period]
+    grouping=chart_group(period)
     used=[dict(row) for row in db.execute(
         "SELECT * FROM pp_filament_used WHERE created>=? ORDER BY created",(since,))]
     events=[dict(row) for row in db.execute(
@@ -156,23 +191,7 @@ def summary(db, period="month", now=None):
                         else r["cost_cents"] or 0) for r in purchases)
     unpriced_purchase=sum(int(r["quantity"]) for r in purchases
                           if "cost_cents" in r and r["cost_cents"] is None)
-    # Full calendar buckets, even when an entire period has zero recorded prints.
-    buckets=[]
-    ref=now
-    if grouping=="week":
-        ref=now-dt.timedelta(days=now.weekday())
-        starts=[ref-dt.timedelta(weeks=k) for k in range(7,-1,-1)]
-    elif grouping=="month":
-        starts=[]
-        for back in range(11,-1,-1):
-            year=now.year+(now.month-1-back)//12
-            month=(now.month-1-back)%12+1
-            starts.append(now.replace(year=year,month=month,day=1))
-    else:
-        starts=[now.replace(year=now.year-back,month=1,day=1) for back in range(4,-1,-1)]
-    for d in starts:
-        key,label=_bucket(d,grouping)
-        buckets.append({"key":key,"label":label,"grams":round(chart[key],1)})
+    buckets=chart_buckets(period,now,chart)
     known_grams=total_g-missing_meter_g
     return {
       "period":period,"since":since,"generated_at":int(now.timestamp()),

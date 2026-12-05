@@ -1,4 +1,4 @@
-"""Read-only Bambu Cloud history, kept apart from manually counted prints."""
+"""Bambu Cloud history and durable, user-confirmed inventory color mappings."""
 import datetime as dt
 import json
 import math
@@ -29,6 +29,10 @@ def schema(db):
         color TEXT NOT NULL, material TEXT NOT NULL, grams REAL NOT NULL,
         PRIMARY KEY(job_id,color,material));
       CREATE INDEX IF NOT EXISTS pp_bambu_ended ON pp_bambu_jobs(ended);
+      CREATE TABLE IF NOT EXISTS pp_bambu_color_map(
+        color TEXT NOT NULL, material_key TEXT NOT NULL,
+        filament_id INTEGER NOT NULL REFERENCES filament_spools(id) ON DELETE CASCADE,
+        updated INTEGER NOT NULL, PRIMARY KEY(color,material_key));
       CREATE TABLE IF NOT EXISTS pp_bambu_state(
         id INTEGER PRIMARY KEY CHECK(id=1), checked INTEGER NOT NULL,
         error TEXT NOT NULL, limited INTEGER NOT NULL);
@@ -105,30 +109,190 @@ def ingest(db, hits, now=None):
         count+=1
     return count
 
-def match(c,m,spools):
-    """An exact RGB and unambiguous material match only; no current AMS slot guesses."""
+def match(c,m,spools,mappings=None):
+    """Use a confirmed mapping first, otherwise exact RGB + unique material family."""
+    c=color(c)
     if not c or not m:return None
+    key=(c,norm(m))
+    if mappings is not None and key in mappings:
+        return next((f for f in spools if f["id"]==mappings[key]
+                     and family(f["material"])==family(m)),None)
     candidates=[f for f in spools if color(f["color_hex"])==c and family(f["material"])==family(m)]
-    # A generic cloud type cannot distinguish different PLA formulations.
     return candidates[0] if len(candidates)==1 else None
 
-def assigned(db,since,until=None):
+def saved_mappings(db):
+    return {(r["color"],r["material_key"]):r["filament_id"]
+            for r in db.execute("SELECT color,material_key,filament_id FROM pp_bambu_color_map")}
+
+def inventory(db):
+    return [dict(r) for r in db.execute("SELECT * FROM filament_spools ORDER BY brand,material,color,id")]
+
+def save_mapping(db,data):
+    c=color(data.get("color_hex"))
+    m=data.get("material")
+    if not c or not isinstance(m,str) or not norm(m) or len(m)>80:
+        raise ValueError("Für diese Drucke fehlt ein verwendbarer Farb- oder Materialcode.")
+    key=norm(m)
+    known=any(norm(r["material"])==key for r in db.execute(
+        "SELECT DISTINCT material FROM pp_bambu_usage WHERE color=?",(c,)))
+    if not known:raise ValueError("Diese Cloud-Farbe ist nicht in der Druckhistorie vorhanden.")
+    if data.get("action")=="unmap":
+        db.execute("DELETE FROM pp_bambu_color_map WHERE color=? AND material_key=?",(c,key))
+        return {"ok":True,"message":"Manuelle Zuordnung entfernt; Automatik wird erneut geprüft."}
+    fid=data.get("filament_id")
+    if type(fid) is not int:raise ValueError("Bitte eine Filamentfarbe aus deinem Lager auswählen.")
+    row=db.execute("SELECT id,material FROM filament_spools WHERE id=?",(fid,)).fetchone()
+    if not row or family(row["material"])!=family(m):
+        raise ValueError("Die Filamentfarbe fehlt im Lager oder der Materialtyp passt nicht.")
+    db.execute("""INSERT INTO pp_bambu_color_map VALUES(?,?,?,?)
+        ON CONFLICT(color,material_key) DO UPDATE SET filament_id=excluded.filament_id,updated=excluded.updated""",
+        (c,key,fid,int(time.time())))
+    return {"ok":True,"message":"Farbe gespeichert. Auch die bisherige Historie wird neu zugeordnet."}
+
+def usage_rows(db,since,until):
+    """One reconciled set of grams per successful job, including unknown residuals."""
+    def emit(rows):
+        if not rows:return []
+        first=rows[0]
+        job_g=number(first["job_grams"])
+        parts=[(color(r["color"]),str(r["material"] or ""),g)
+               for r in rows if (g:=number(r["usage_grams"])) is not None]
+        mapped=sum(x[2] for x in parts)
+        if job_g and mapped>job_g+max(2,job_g*.05):
+            parts=[];mapped=0
+        # A small rounding discrepancy uses the more detailed split. A missing
+        # split never removes a known total or invents a source color.
+        if job_g and job_g-mapped>.00001:parts.append(("","",job_g-mapped))
+        return [(first["ended"],c,m,g) for c,m,g in parts]
+    rows=[]
+    for r in db.execute("""SELECT j.id,j.ended,j.grams AS job_grams,u.color,u.material,u.grams AS usage_grams
+         FROM pp_bambu_jobs j LEFT JOIN pp_bambu_usage u ON u.job_id=j.id
+         WHERE j.status=2 AND j.ended BETWEEN ? AND ? ORDER BY j.id""",(since,until)):
+        if rows and rows[0]["id"]!=r["id"]:
+            yield from emit(rows)
+            rows=[]
+        rows.append(r)
+    yield from emit(rows)
+
+def assigned(db,since,until=None,spools=None,mappings=None):
     until=int(time.time()) if until is None else until
-    spools=[dict(r) for r in db.execute("SELECT id,brand,material,color,color_hex,stock_qty,open_qty,spool_g,cart_qty FROM filament_spools")]
+    spools=inventory(db) if spools is None else spools
+    mappings=saved_mappings(db) if mappings is None else mappings
     groups=defaultdict(float)
-    for r in db.execute("""SELECT u.color,u.material,SUM(u.grams) grams FROM pp_bambu_usage u
-         JOIN pp_bambu_jobs j ON j.id=u.job_id WHERE j.status=2 AND j.ended BETWEEN ? AND ?
-         GROUP BY u.color,u.material""",(since,until)):
-        groups[r["color"],r["material"]]+=r["grams"]
+    names={}
+    for _,c,m,g in usage_rows(db,since,until):
+        key=(c,norm(m))
+        groups[key]+=g
+        names.setdefault(key,m)
     result=[]
-    for (c,m),g in groups.items():
-        f=match(c,m,spools)
+    for (c,k),g in groups.items():
+        m=names[c,k]
+        f=match(c,m,spools,mappings)
         result.append(dict(color_hex=c,material=m or "Unbekannt",grams=round(g,2),
-             filament_id=f["id"] if f else None,
+             filament_id=f["id"] if f else None,manual=(c,k) in mappings,
              name=" · ".join((f["brand"],f["material"],f["color"])) if f else "Nicht eindeutig zugeordnet",
+             display_hex=color(f["color_hex"]) if f else c,
              stock_qty=f["stock_qty"] if f else None,open_qty=f["open_qty"] if f else None,
-             spool_g=f["spool_g"] if f else None,cart_qty=f["cart_qty"] if f else None))
+             spool_g=f["spool_g"] if f else None,cart_qty=f["cart_qty"] if f else None,
+             price_cents=f.get("price_cents") if f else None))
     return sorted(result,key=lambda r:-r["grams"])
+
+def distance(a,b):
+    if not a or not b:return 10**9
+    return sum((int(a[i:i+2],16)-int(b[i:i+2],16))**2 for i in (1,3,5))
+
+def mapping_overview(db,now=None):
+    now=int(time.time()) if now is None else now
+    spools=inventory(db)
+    mappings=saved_mappings(db)
+    rows=assigned(db,0,now,spools,mappings)
+    choices=[dict(id=f["id"],name=" · ".join((f["brand"],f["material"],f["color"])),
+              material=f["material"],family=family(f["material"]),color_hex=color(f["color_hex"]),
+              internal_code=f.get("internal_code","")) for f in spools]
+    editable=[];unknown=0.
+    for r in rows:
+        c,m=r["color_hex"],r["material"]
+        if not c or m=="Unbekannt":
+            unknown+=r["grams"]
+            continue
+        compatible=[f for f in choices if f["family"]==family(m)]
+        compatible.sort(key=lambda f:(distance(c,f["color_hex"]),f["name"].casefold()))
+        editable.append(dict(color_hex=c,material=m,grams=r["grams"],filament_id=r["filament_id"],
+                             name=r["name"],manual=r["manual"],
+                             candidate_ids=[f["id"] for f in compatible[:5]],
+                             compatible_ids=[f["id"] for f in compatible]))
+    return {"rows":editable,"choices":choices,"unknown_grams":round(unknown,2),
+            "open_count":sum(r["filament_id"] is None for r in editable),
+            "open_grams":round(sum(r["grams"] for r in editable if r["filament_id"] is None),2)}
+
+def dashboard(db,period,connected,stats,now=None):
+    """One statistic: cloud usage when available, local receipts/empty-roll journal.
+    Local manual print counters are preserved but never added to cloud jobs."""
+    now=now or dt.datetime.now(TZ)
+    if now.tzinfo is None:now=now.replace(tzinfo=TZ)
+    end=int(now.timestamp())
+    first=stats._period_start(period,now)
+    since=int(first.timestamp()) if first else 0
+    local=stats.summary(db,period,now)
+    state=db.execute("SELECT * FROM pp_bambu_state WHERE id=1").fetchone()
+    oldest=db.execute("SELECT MIN(ended) FROM pp_bambu_jobs").fetchone()[0]
+    cloud_mode=bool(connected or oldest is not None)
+    cloud=dict(connected=connected,checked=state["checked"] if state else 0,
+               error=state["error"] if state else "",limited=bool(state["limited"]) if state else False,
+               oldest=oldest,mode=cloud_mode)
+    local["cloud"]=cloud
+    local["manual_recorded_prints"]=local["recorded_prints"]
+    if not cloud_mode:
+        local["color_rows"]=[]
+        local["failed_prints"]=0
+        return local
+    rows=assigned(db,since,end)
+    total=sum(r["grams"] for r in rows)
+    known_meter=known_cost=missing_meter=missing_price=priced_grams=0.
+    by_material=defaultdict(lambda:{"grams":0.,"cost_eur":0.,"unpriced":False})
+    colors={}
+    for r in rows:
+        g=r["grams"]
+        material=r["material"]
+        density=stats._density(material)
+        if density:known_meter+=g/(math.pi*(stats.SPOOL_DIAMETER_MM/20)**2*100*density)
+        else:missing_meter+=g
+        m=by_material[material];m["grams"]+=g
+        price,weight=r["price_cents"],r["spool_g"]
+        if price is not None and weight and weight>0:
+            cost=g*price/(100*weight);known_cost+=cost;priced_grams+=g;m["cost_eur"]+=cost
+        else:missing_price+=g;m["unpriced"]=True
+        key=("id",r["filament_id"]) if r["filament_id"] is not None else (r["color_hex"],norm(material))
+        if key not in colors:
+            label=r["name"] if r["filament_id"] is not None else (
+                material+" "+r["color_hex"] if r["color_hex"] else "Ohne Farbcode")
+            colors[key]={"name":label,"grams":0.,"color_hex":r["display_hex"],
+                "filament_id":r["filament_id"],"stock_qty":r["stock_qty"],"open_qty":r["open_qty"]}
+        colors[key]["grams"]+=g
+    color_rows=sorted(colors.values(),key=lambda r:-r["grams"])
+    for r in color_rows:r["grams"]=round(r["grams"],1)
+    group=stats.chart_group(period)
+    chart=defaultdict(float)
+    for ended,_,_,grams in usage_rows(db,since,end):
+        chart[stats._bucket(stats._date(ended),group)[0]]+=grams
+    jobs=db.execute("""SELECT COUNT(*) AS n,
+        COALESCE(SUM(CASE WHEN grams IS NULL THEN 1 ELSE 0 END),0) AS incomplete
+        FROM pp_bambu_jobs WHERE status=2 AND ended BETWEEN ? AND ?""",(since,end)).fetchone()
+    failed=db.execute("SELECT COUNT(*) FROM pp_bambu_jobs WHERE status=3 AND ended BETWEEN ? AND ?",(since,end)).fetchone()[0]
+    local.update(printed_grams=round(total,2),roll_equivalents=round(total/1000,2),
+        roll_reference_g=1000,meters_estimate=round(known_meter,1) if total-missing_meter>.00001 else None,
+        meters_coverage_grams=round(total-missing_meter,2),missing_meter_grams=round(missing_meter,2),
+        material_cost_eur=round(known_cost,2) if total and missing_price<.00001 else None,
+        known_material_cost_eur=round(known_cost,2),priced_grams=round(priced_grams,2),
+        unpriced_grams=round(missing_price,2),recorded_prints=jobs["n"],incomplete_prints=jobs["incomplete"],
+        failed_prints=failed,unassigned_grams=round(sum(r["grams"] for r in rows if r["filament_id"] is None),2),
+        by_material=[{"name":name,"grams":round(s["grams"],1),
+            "cost_eur":None if s["unpriced"] else round(s["cost_eur"],2)}
+            for name,s in sorted(by_material.items(),key=lambda kv:-kv[1]["grams"])],
+        top_colors=[{"name":r["name"],"grams":r["grams"]} for r in color_rows[:5]],
+        color_rows=color_rows,chart=stats.chart_buckets(period,now,chart,oldest),
+        note="Bambu-Slicer-Schätzungen erfolgreicher Drucke; Kosten zum heutigen GLD. Keine doppelte manuelle Druckzählung.")
+    return local
 
 def summary(db,days,connected,now=None):
     now=int(time.time()) if now is None else now
@@ -149,10 +313,11 @@ def summary(db,days,connected,now=None):
     return dict(connected=connected,checked=state["checked"] if state else 0,
         error=state["error"] if state else "",limited=bool(state["limited"]) if state else False,
         oldest=oldest,days=days,finished=sum(r["status"]==2 for r in rows),
-        failed=sum(r["status"]==3 for r in rows),grams=round(sum(r["grams"] or 0 for r in rows),2),
+        failed=sum(r["status"]==3 for r in rows),grams=round(sum(r["grams"] for r in colors),2),
         unknown_weight=sum(r["status"]==2 and r["grams"] is None for r in rows),
         unassigned_grams=round(sum(r["grams"] for r in colors if r["filament_id"] is None),2),
-        colors=colors,jobs=[{k:v for k,v in r.items() if k!="id"} for r in rows[:20]])
+        colors=colors,jobs=[{k:v for k,v in r.items() if k!="id"} for r in rows[:20]],
+        mapping=mapping_overview(db,now))
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None

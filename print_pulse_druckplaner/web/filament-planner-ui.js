@@ -114,6 +114,7 @@
   }catch(error){status(error.message,true);}
   finally{running=false;}
  }
+ window.addEventListener('pp-bambu-history-changed',()=>{plan=null;applyButton.hidden=true;results.innerHTML='';status('Druckhistorie aktualisiert. Bedarf erneut berechnen.');});
  planButton.addEventListener('click',calculate);
  importButton.addEventListener('click',importHistory);
  applyButton.addEventListener('click',apply);
