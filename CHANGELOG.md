@@ -1,3 +1,8 @@
+## 0.14.39 – Datenbanksperren entschärft
+
+- Etsy und Bambu: begrenzte Wiederholungen ausschließlich für isolierte, zurückgerollte Datenbanktransaktionen; verständliche Hinweise statt roher SQLite-Meldung. Manuelle Bestandsbuchungen werden nicht automatisch wiederholt.
+- Druckfarm: HA-Netzwerkabruf vor der Schreibtransaktion. 3MF-Übersicht gibt die Schreibsperre zwischen Cache-Einträgen frei. Der automatische Etsy-Abgleich bleibt auch nach vorübergehenden Fehlern aktiv. Keine Datenbankmigration oder Bestandsänderung.
+
 ## 0.14.38 – Druckplanung auch offline und automatische Filamentprognose
 
 - Reiter Produktion heißt Druckplanung. Empfehlungen sind auch für ausgeschaltete oder nicht erreichbare Drucker sichtbar; Status und Datenalter bleiben gekennzeichnet. Bei gleicher Eignung werden verfügbare Drucker bevorzugt. Keine automatische Druckersteuerung.

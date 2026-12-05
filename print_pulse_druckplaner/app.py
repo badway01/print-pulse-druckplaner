@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Print & Pulse Lager v0.1. Local inventory, read-only Etsy integration."""
 import base64
+import functools
 import datetime as dt
 import hashlib
 import hmac
@@ -84,7 +85,7 @@ _bambu_spec.loader.exec_module(bambu_history)
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.38'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.39'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -136,6 +137,7 @@ def record_rate_limit(headers):
         seconds=900
     seconds=max(1,min(86400,seconds))
     with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
         failures=min(6,int(cfg(db,'etsy_rate_limit_failures','0'))+1)
         delay=max(seconds,min(6*3600,15*60*2**(failures-1)))
         until=max(int(time.time())+delay,int(cfg(db,'etsy_rate_limit_until','0')))
@@ -161,6 +163,35 @@ def connect():
         raise
     finally:
         db.close()
+
+def sqlite_busy(exc):
+    if not isinstance(exc,sqlite3.OperationalError):
+        return False
+    code=getattr(exc,'sqlite_errorcode',None)
+    if code is not None:
+        return (code & 255) in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED)
+    message=str(exc).lower()
+    return 'database is locked' in message or 'database table is locked' in message
+
+
+def retry_db(operation, attempts=3):
+    """Retry only a complete, rolled-back DB operation, never user HTTP mutations."""
+    for attempt in range(attempts):
+        try:
+            return operation()
+        except sqlite3.OperationalError as exc:
+            if not sqlite_busy(exc) or attempt+1>=attempts:
+                raise
+            log.warning('SQLite-Schreibsperre: Datenbankoperation wird erneut versucht (%s/%s).',attempt+2,attempts)
+            time.sleep(.25*(attempt+1))
+
+
+def retry_db_only(function):
+    @functools.wraps(function)
+    def wrapped(*args,**kwargs):
+        return retry_db(lambda:function(*args,**kwargs))
+    return wrapped
+
 
 def cfg(db, key, default=""):
     row = db.execute("SELECT value FROM config WHERE k=?", (key,)).fetchone()
@@ -747,9 +778,12 @@ def fetch_receipts(shop, include_orders=False):
             orders.append((rid,int(r.get('create_timestamp') or r.get('created_timestamp') or 0),
                            min(ship_dates) if ship_dates else 0,customer,
                            json.dumps(lines,ensure_ascii=False)))
-    with connect() as db:
-        for receipt,txs in amounts:
-            record_sales_amounts(db,receipt,txs)
+    def persist_amounts():
+        with connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            for receipt,txs in amounts:
+                record_sales_amounts(db,receipt,txs)
+    retry_db(persist_amounts)
     return (result,set(receipts),orders) if include_orders else (result,set(receipts))
 
 
@@ -783,6 +817,7 @@ def write_catalog_listings(db,catalog,now):
                    [(str(entry[0]['listing_id']),) for entry in catalog])
 
 
+@retry_db_only
 def apply_snapshot(catalog, transactions, receipt_ids, warning='', orders=None, candidates=None):
     now=int(time.time())
     with connect() as db:
@@ -902,39 +937,41 @@ def refresh_shop_availability(shop, transactions, force=False):
         with STATUS_LOCK:
             STATUS['message']='Etsy-Varianten prüfen: '+str(len(to_scan))+' Artikel'
     details=fetch_listing_details(to_scan,include_images=False) if to_scan else []
-    now=int(time.time())
-    with connect() as db:
-        db.execute('BEGIN IMMEDIATE')
-        untracked=[]
-        for lid,row in summaries.items():
-            state=str(row.get('state') or '')
-            if state not in ('active','sold_out'):
-                continue
-            qty=row.get('quantity')
-            qty=qty if type(qty) is int and qty>=0 else None
-            if qty is not None:
-                db.execute("""INSERT INTO etsy_stock_reference(listing_id,variant_id,peak_qty,updated)
-                    VALUES(?,'',?,?) ON CONFLICT(listing_id,variant_id) DO UPDATE SET
-                    peak_qty=MAX(peak_qty,excluded.peak_qty),updated=excluded.updated""",
-                    (lid,qty,now))
-            if lid not in known:
-                reference=db.execute("""SELECT peak_qty FROM etsy_stock_reference
-                    WHERE listing_id=? AND variant_id=''""",(lid,)).fetchone()
-                untracked.append({'id':lid,
-                                  'title':html.unescape(str(row.get('title') or 'Etsy-Artikel')),
-                                  'state':state,'etsy_qty':qty,
-                                  'etsy_reference_qty':reference[0] if reference else None,
-                                  'items':[]})
-                continue
-            db.execute('''UPDATE stock_listings SET etsy_qty=?,state=?,updated=?
-                WHERE id=?''',(qty,state,now,lid))
-        write_catalog_listings(db,details,now)
-        # Read-only Etsy alerts include unimported products; do not silently
-        # ignore a sold-out Etsy listing just because it is not in the catalog.
-        put_cfg(db,'stock_untracked_availability',json.dumps(untracked,ensure_ascii=False))
-        put_cfg(db,'stock_last_availability_sync',now)
-        put_cfg(db,'stock_availability_cursor',
-                0 if not ids or force else (cursor+min(12,len(ids)))%len(ids))
+    def persist_availability():
+        now=int(time.time())
+        with connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            untracked=[]
+            for lid,row in summaries.items():
+                state=str(row.get('state') or '')
+                if state not in ('active','sold_out'):
+                    continue
+                qty=row.get('quantity')
+                qty=qty if type(qty) is int and qty>=0 else None
+                if qty is not None:
+                    db.execute("""INSERT INTO etsy_stock_reference(listing_id,variant_id,peak_qty,updated)
+                        VALUES(?,'',?,?) ON CONFLICT(listing_id,variant_id) DO UPDATE SET
+                        peak_qty=MAX(peak_qty,excluded.peak_qty),updated=excluded.updated""",
+                        (lid,qty,now))
+                if lid not in known:
+                    reference=db.execute("""SELECT peak_qty FROM etsy_stock_reference
+                        WHERE listing_id=? AND variant_id=''""",(lid,)).fetchone()
+                    untracked.append({'id':lid,
+                                      'title':html.unescape(str(row.get('title') or 'Etsy-Artikel')),
+                                      'state':state,'etsy_qty':qty,
+                                      'etsy_reference_qty':reference[0] if reference else None,
+                                      'items':[]})
+                    continue
+                db.execute('''UPDATE stock_listings SET etsy_qty=?,state=?,updated=?
+                    WHERE id=?''',(qty,state,now,lid))
+            write_catalog_listings(db,details,now)
+            # Read-only Etsy alerts include unimported products; do not silently
+            # ignore a sold-out Etsy listing just because it is not in the catalog.
+            put_cfg(db,'stock_untracked_availability',json.dumps(untracked,ensure_ascii=False))
+            put_cfg(db,'stock_last_availability_sync',now)
+            put_cfg(db,'stock_availability_cursor',
+                    0 if not ids or force else (cursor+min(12,len(ids)))%len(ids))
+    retry_db(persist_availability)
 
 
 def synchronize(force_availability=False):
@@ -950,7 +987,10 @@ def synchronize(force_availability=False):
         shop_data=api_request('/application/shops/'+shop)
         sold=shop_data.get('transaction_sold_count')
         if type(sold) is int and sold>=0:
-            with connect() as db: put_cfg(db,'etsy_sales_total',str(sold))
+            def save_sales_counter():
+                with connect() as db:
+                    put_cfg(db,'etsy_sales_total',str(sold))
+            retry_db(save_sales_counter)
     except Exception as exc:
         log.warning('Etsy-Verkaufszähler derzeit nicht verfügbar: %s',type(exc).__name__)
     due=not existing or not catalog_at or time.time()-catalog_at>=CATALOG_INTERVAL
@@ -981,7 +1021,8 @@ def run_sync(force_availability=False):
             synchronize(force_availability=force_availability)
         except Exception as exc:
             log.warning('Etsy-Abgleich fehlgeschlagen: %s',type(exc).__name__)
-            with STATUS_LOCK: STATUS['error']=str(exc)[:300]
+            with STATUS_LOCK:
+                STATUS['error']=('Etsy-Abgleich vorübergehend durch eine Datenbanksperre unterbrochen. Gespeicherte Bestellungen bleiben erhalten. Bitte erneut abgleichen.' if sqlite_busy(exc) else str(exc)[:300])
         finally:
             with STATUS_LOCK: STATUS.update(running=False,message='')
             IMPORT_LOCK.release()
@@ -2028,6 +2069,7 @@ def print_tools_overview(listing_id=None):
     """Central printer assignments and immutable 3MF revisions."""
     with connect() as db:
         sync_master_revisions(db,listing_id)
+        db.commit()
         where=' WHERE listing_id=?' if listing_id else ''
         args=(listing_id,) if listing_id else ()
         profiles=[dict(r) for r in db.execute(
@@ -2101,7 +2143,10 @@ def print_tools_overview(listing_id=None):
         for file in files:
             try:
                 file['insights']=master_insights.summarize(db,file,MASTER_ROOT,insight_spools)
+                # Release any lazy cache write before reading the next 3MF archive.
+                db.commit()
             except (OSError,ValueError,TypeError,sqlite3.Error):
+                db.rollback()
                 log.exception('3MF-Druckdaten unvollständig für %s',file['id'])
                 file['insights']={'filaments':[],'time_seconds':None,'production_eur':None,
                                   'material_eur':None,'print_count':0,'last_print':None}
@@ -4215,6 +4260,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(429,{'error':str(exc)[:300]})
         except RuntimeError as exc:
             return self.send(502,{'error':str(exc)[:300]})
+        except sqlite3.OperationalError as exc:
+            if sqlite_busy(exc):
+                return self.send(503,{'error':'Datenbank gerade beschäftigt. Bitte aktualisieren und den Speicherstand prüfen, bevor du die Aktion wiederholst.'})
+            log.exception('Lokaler Datenbankfehler')
+            return self.send(500,{'error':'Datenbankoperation fehlgeschlagen. Bitte App-Protokoll prüfen.'})
         except sqlite3.IntegrityError:
             return self.send(409,{'error':'Diese Bestellung oder Buchung existiert bereits. Bitte die Bestellübersicht aktualisieren.'})
         except (ValueError, TypeError) as exc:
@@ -4229,11 +4279,15 @@ def farm_poll_loop():
     while True:
         try:
             current=printer_dashboard(force=True)
+            # Never keep SQLite's single writer slot while waiting for HA.
+            states=None
+            if current['connected']:
+                try:states=homeassistant_states()
+                except RuntimeError:pass
             with connect() as db:
                 db.execute('BEGIN IMMEDIATE')
                 farm_stats.record_poll(db,current['printers'])
-                if current['connected']:
-                    states=homeassistant_states()
+                if states is not None:
                     ensure_a1_energy_binding(db,states)
                     farm_stats.record_energy(db,states)
         except Exception:
@@ -4468,13 +4522,22 @@ def sync_bambu_history():
         count=0
         try:
             hits,limited=bambu_history.fetch(credential)
-            with connect() as db:
-                if cfg(db,'bambu_history_token')!=credential:return {'ok':False,'message':'Verbindung geändert.'}
-                count=bambu_history.ingest(db,hits)
+            def persist_history():
+                with connect() as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    if cfg(db,'bambu_history_token')!=credential:return None
+                    return bambu_history.ingest(db,hits)
+            count=retry_db(persist_history)
+            if count is None:return {'ok':False,'message':'Verbindung geändert.'}
         except (ValueError,OSError) as exc:
             error=str(exc) if isinstance(exc,ValueError) else 'Bambu Cloud derzeit nicht verfügbar.'
-        with connect() as db:
-            db.execute('INSERT OR REPLACE INTO pp_bambu_state VALUES(1,?,?,?)',(int(time.time()),error,int(limited)))
+        except sqlite3.OperationalError as exc:
+            if not sqlite_busy(exc):raise
+            return {'ok':False,'message':'Datenbank beschäftigt. Bisherige Historie bleibt erhalten; bitte erneut abgleichen.'}
+        def persist_sync_state():
+            with connect() as db:
+                db.execute('INSERT OR REPLACE INTO pp_bambu_state VALUES(1,?,?,?)',(int(time.time()),error,int(limited)))
+        retry_db(persist_sync_state)
         return {'ok':not error,'message':error or str(count)+' Druckaufträge abgeglichen.'}
     finally:
         bambu_history.LOCK.release()
@@ -4495,13 +4558,15 @@ def periodic_bambu_history():
 
 def periodic_sync():
     while True:
-        with connect() as db:
-            authorized=bool(cfg(db,'access_token'))
-        if authorized:
-            try:
-                run_sync()
-            except EtsyRateLimited:
-                pass
+        try:
+            with connect() as db:
+                authorized=bool(cfg(db,'access_token'))
+            if authorized:run_sync()
+        except EtsyRateLimited:
+            pass
+        except Exception as exc:
+            # A transient DB/network error must not terminate the scheduler.
+            log.warning('Etsy-Zeitsteuerung: %s; nächster Abgleich bleibt aktiv.',type(exc).__name__)
         time.sleep(RECEIPT_INTERVAL)
 
 

@@ -45,6 +45,38 @@ class StockTests(unittest.TestCase):
 
     def item(self): return app.overview()['products'][0]['items'][0]
 
+    def test_sqlite_retry_only_for_transient_locks(self):
+        import sqlite3
+        from unittest.mock import Mock
+        operation=Mock(side_effect=[sqlite3.OperationalError("database is locked"),"ok"])
+        with patch.object(app.time,'sleep'):
+            self.assertEqual(app.retry_db(operation),"ok")
+        self.assertEqual(operation.call_count,2)
+        operation=Mock(side_effect=sqlite3.OperationalError("no such table: missing"))
+        with self.assertRaises(sqlite3.OperationalError):
+            app.retry_db(operation)
+        self.assertEqual(operation.call_count,1)
+
+    def test_retry_rolled_back_snapshot_never_debits_twice(self):
+        import sqlite3
+        first=transaction(status='open',qty=2)
+        app.apply_snapshot(None,[first],{'401'})
+        item_id=self.item()['id']
+        with app.connect() as db:
+            db.execute('UPDATE stock_items SET on_hand=10 WHERE id=?',(item_id,))
+        shipped=(*first[:-1],'shipped')
+        original=app.filament_planner.record_synced
+        attempts=[]
+        def temporarily_locked(db,rows):
+            attempts.append(1)
+            if len(attempts)==1:
+                raise sqlite3.OperationalError("database is locked")
+            return original(db,rows)
+        with patch.object(app.filament_planner,'record_synced',side_effect=temporarily_locked),patch.object(app.time,'sleep'):
+            app.apply_snapshot(None,[shipped],{'401'})
+        self.assertEqual(len(attempts),2)
+        self.assertEqual(self.item()['on_hand'],8)
+
     def test_dashboard_order_counts_calendar_periods_and_completed_orders(self):
         berlin=ZoneInfo('Europe/Berlin')
         def at(month,day,hour=0,minute=0):
