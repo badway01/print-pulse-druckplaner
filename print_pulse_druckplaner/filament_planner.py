@@ -246,7 +246,7 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
         oldest=db.execute("SELECT MIN(ended) FROM pp_bambu_jobs").fetchone()[0]
         if oldest:coverage=min(30,max(0,(now-oldest)//86400))
         for window,target in ((7,cloud_7),(30,cloud_30)):
-            for r in cloud.assigned(db,now-window*86400,now):
+            for r in cloud.assigned(db,cloud.calendar_since(window,now),now):
                 fid=r['filament_id']
                 if fid is not None:target[fid]=target.get(fid,0)+r['grams']
     cart=sum(f['cart_qty'] for f in filaments)

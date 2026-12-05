@@ -1583,11 +1583,18 @@ def filament_overview():
             ORDER BY s.brand COLLATE NOCASE,s.color COLLATE NOCASE,s.material COLLATE NOCASE,s.id""")]
         usage={}
         now=int(time.time())
-        for item in bambu_history.assigned(db,now-7*86400,now):
+        since=bambu_history.calendar_since(7,now)
+        oldest=db.execute('SELECT MIN(ended) FROM pp_bambu_jobs').fetchone()[0]
+        for item in bambu_history.assigned(db,since,now):
             fid=item['filament_id']
             if fid is not None:usage[fid]=usage.get(fid,0)+item['grams']
         for row in rows:
-            row['bambu_7_g']=round(usage[row['id']],1) if row['id'] in usage else None
+            grams=usage.get(row['id'])
+            row['bambu_7_g']=round(grams,1) if grams is not None else None
+            row['bambu_reach_days']=None
+            if grams and oldest is not None and oldest<=since and row['spool_g'] and row['spool_g']>0:
+                stock_g=(row['stock_qty']+.5*row['open_qty'])*row['spool_g']
+                row['bambu_reach_days']=round(stock_g*7/grams,1)
     selected=[row for row in rows if row['cart_qty']>0]
     return {'filaments':rows,'cart_count':sum(row['cart_qty'] for row in selected),
             'cart_known_total_cents':sum(row['cart_qty']*row['price_cents'] for row in selected if row['price_cents'] is not None),

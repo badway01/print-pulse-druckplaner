@@ -294,9 +294,13 @@ def dashboard(db,period,connected,stats,now=None):
         note="Bambu-Slicer-Schätzungen erfolgreicher Drucke; Kosten zum heutigen GLD. Keine doppelte manuelle Druckzählung.")
     return local
 
+def calendar_since(days,now):
+    day=dt.datetime.fromtimestamp(now,TZ).replace(hour=0,minute=0,second=0,microsecond=0)
+    return int((day-dt.timedelta(days=days-1)).timestamp())
+
 def summary(db,days,connected,now=None):
     now=int(time.time()) if now is None else now
-    since=int(dt.datetime.fromtimestamp(now,TZ).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()) if days==1 else now-days*DAY
+    since=calendar_since(days,now)
     state=db.execute("SELECT * FROM pp_bambu_state WHERE id=1").fetchone()
     rows=[dict(r) for r in db.execute("SELECT * FROM pp_bambu_jobs WHERE ended BETWEEN ? AND ? ORDER BY ended DESC",(since,now))]
     colors=assigned(db,since,now)

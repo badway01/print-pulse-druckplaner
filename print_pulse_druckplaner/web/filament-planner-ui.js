@@ -31,7 +31,7 @@
    ' verkaufte Stück · '+(p.assigned_g_90/1000).toLocaleString('de-DE',{maximumFractionDigits:2})+
    ' kg zugeordnet · '+(p.unassigned_g_90/1000).toLocaleString('de-DE',{maximumFractionDigits:2})+
    ' kg ohne eindeutige Farbe. Die Schätzung beträgt '+p.default_grams+
-   ' g pro Artikel. Angebrochene Spulen sind rechnerisch mit je 500 g angesetzt.</p>';
+   ' g pro Artikel. Angebrochene Spulen sind rechnerisch mit 50 % ihres ursprünglichen Gewichts angesetzt.</p>';
   const rows=candidates.map(f=>'<div class="fp-line"><span class="fp-swatch" style="background:'+h(f.color_hex)+'"></span>'+
     '<div class="fp-name"><b>'+h(f.color)+'</b><small>'+h(f.brand)+' · '+h(f.material)+
     (f.internal_code?' · Code '+h(f.internal_code):'')+'</small>'+

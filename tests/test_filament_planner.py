@@ -130,6 +130,9 @@ class FilamentPlannerTests(unittest.TestCase):
             plan=app.filament_planner.plan(db,14,30)
             self.assertEqual(plan["suggestions"][0]["cloud_7_g"],700)
             self.assertEqual(db.execute("SELECT stock_qty FROM filament_spools WHERE id=?",(fid,)).fetchone()[0],3)
+        row=next(x for x in app.filament_overview()["filaments"] if x["id"]==fid)
+        self.assertEqual(row["bambu_7_g"],700)
+        self.assertEqual(row["bambu_reach_days"],30)
     def test_explicit_opt_in_and_existing_cart_preserved(self):
         fid=self.add(cart=5)
         self.sale(quantity=100)
