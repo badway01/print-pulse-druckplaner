@@ -1,3 +1,8 @@
+## 0.14.34 – Einfache Druckempfehlungen und iCloud-Dateilinks
+
+- Je Drucker nur Status, Fortschritt, Restzeit und eine nächste Empfehlung mit Verkaufszahlen. Keine manuelle Zuordnung laufender Drucke und keine Testbuchungen auf der Produktionsseite. Empfehlungen entstehen unabhängig von Masterdateien; unbestätigte Druckereignung und geschätzte Mengen werden gekennzeichnet. Offene Aufträge zuerst, sonst Verkaufstrends. Keine automatische Bestands- oder Druckersteuerung.
+- iCloud-Drive-Freigabelinks pro Modell/Bauteil, Farbe bzw. Variante und Drucker direkt an der Empfehlung hinterlegen. Zentral im Add-on gespeichert; nur Apple-HTTPS-Links erlaubt. Kein Abruf der Datei durch HA. Bestehende Masterdateien bleiben erhalten. „Haben wir genug“ blendet lokal bis zum nächsten Tag aus; „Andere Empfehlung“ wählt eine Alternative für den Drucker.
+
 ## 0.14.33 – Druckertool auf das Wesentliche reduziert
 
 - Fünf Hauptreiter: Drucker (Startseite), Produktion, Filament, Strom, Statistik. Bisherige Daten und Ansichten bleiben intern erhalten; Modelle/3MF sind über Einstellungen erreichbar. Strom erhält einen eigenen Reiter.

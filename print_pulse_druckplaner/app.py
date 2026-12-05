@@ -164,6 +164,35 @@ def cfg(db, key, default=""):
 def put_cfg(db, key, value):
     db.execute("INSERT INTO config(k,value) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET value=excluded.value", (key, str(value)))
 
+
+def save_production_cloud_link(data):
+    """Persist only an explicitly chosen iCloud Drive link, never fetch it."""
+    key=data.get('key')
+    url=data.get('url')
+    if not isinstance(key,str) or not 1<=len(key)<=500 or not isinstance(url,str) or len(url)>2048:
+        raise ValueError('Ungültiger Dateilink.')
+    try:
+        group,printer=json.loads(key)
+        listing,part,variant=json.loads(group)
+        if not all(isinstance(v,str) for v in (listing,part,variant,printer)) or not listing or not printer:
+            raise ValueError()
+    except (ValueError,TypeError):
+        raise ValueError('Ungültige Modellzuordnung.')
+    url=url.strip()
+    if url and not re.fullmatch(r'https://(?:www\.)?icloud\.com/iclouddrive/[A-Za-z0-9_-]+(?:[?#][^\s<>"\\]*)?',url,re.IGNORECASE):
+        raise ValueError('Bitte einen iCloud-Drive-Freigabelink verwenden.')
+    with connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        try: links=json.loads(cfg(db,'production_cloud_links','{}'))
+        except (ValueError,TypeError): links={}
+        if not isinstance(links,dict): links={}
+        if url:
+            if key not in links and len(links)>=2000: raise ValueError('Zu viele Dateilinks.')
+            links[key]=url
+        else: links.pop(key,None)
+        put_cfg(db,'production_cloud_links',json.dumps(links,ensure_ascii=False))
+    return {'key':key,'url':url}
+
 def safe_etsy_image_url(value):
     """Accept only HTTPS images from the official Etsy image CDN."""
     try:
@@ -1085,6 +1114,10 @@ def overview():
             if not isinstance(untracked,list): untracked=[]
         except (TypeError,ValueError):
             untracked=[]
+        try:
+            production_cloud_links=json.loads(cfg(db,'production_cloud_links','{}'))
+            if not isinstance(production_cloud_links,dict): production_cloud_links={}
+        except (ValueError,TypeError): production_cloud_links={}
         sync_at=int(cfg(db,'stock_last_sync','0'))
         configured=bool(cfg(db,'keystring') and cfg(db,'callback'))
         authorized=bool(cfg(db,'access_token'))
@@ -1212,7 +1245,7 @@ def overview():
         components.snapshot(db,listings,orders)
         local_orders.enrich(db,orders)
     with STATUS_LOCK: status=dict(STATUS)
-    return {'orders':orders,'order_counts':order_counts,'etsy_sales_total':int(sales_total) if sales_total.isdigit() else None,'products':listings,'days':days,'last_sync':sync_at,'last_catalog_sync':catalog_at,'last_availability_sync':availability_at,'etsy_alert_percent':etsy_percent,'etsy_stock_alerts':low_etsy,'cooldown_until':cooldown,'sync':status,'configured':configured,'authorized':authorized,'warning':warning,'undo':undo,'priority_dismissed':priority_dismissed,'version':'0.1'}
+    return {'production_cloud_links':production_cloud_links,'orders':orders,'order_counts':order_counts,'etsy_sales_total':int(sales_total) if sales_total.isdigit() else None,'products':listings,'days':days,'last_sync':sync_at,'last_catalog_sync':catalog_at,'last_availability_sync':availability_at,'etsy_alert_percent':etsy_percent,'etsy_stock_alerts':low_etsy,'cooldown_until':cooldown,'sync':status,'configured':configured,'authorized':authorized,'warning':warning,'undo':undo,'priority_dismissed':priority_dismissed,'version':'0.1'}
 
 
 def mutate_stock(data):
@@ -3884,6 +3917,10 @@ class Handler(BaseHTTPRequestHandler):
                 with connect() as db:
                     return self.send(200,master_insights.change(db,MASTER_ROOT,data.get('id'),data,
                         on_count=lambda connection,file,estimate:filament_stats.record_print(connection,file,estimate)))
+            if path=='/api/production-cloud-link':
+                if self.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
+                    return self.send(403,{'error':'Ungültiger Ursprung.'})
+                return self.send(200,save_production_cloud_link(data))
             if path=='/api/print-profile':
                 return self.send(200,save_print_profile(data))
             if path=='/api/master-component-link':

@@ -41,3 +41,23 @@ addSalesJobs(hp,history,historyTools,[],{}, {},{});assert.equal(hp.rows[0].job.f
 assert.equal(salesCandidates(history,historyTools,[{listingId:'1',qty:1}],{},{}).length,0);
 assert.equal(salesCandidates(history,historyTools,[],{},{[hist[0].key]:true}).length,0);
 assert.equal(salesCandidates({products:[{...history.products[0],made_to_order:true}]},historyTools,[],{},{}).length,0);
+
+const {simplePlan,cloudKey,validCloudLink}=require('../print_pulse_druckplaner/web/test-management.js');
+const free=[{id:'X2D',state:'printing',remaining_seconds:200},{id:'P1S New',state:'idle'},{id:'H2D',state:'offline'}];
+const sp=simplePlan(history,[],free,{});
+assert.equal(sp.rows[0].job.title,'Katze');
+assert.equal(sp.rows[0].job.qty,4);
+assert.equal(sp.rows[0].job.cloud,'');
+assert.equal(sp.rows[1].job,null);
+assert.equal(sp.rows[2].job,null);
+const k=sp.rows[0].job.cloudKey;
+const url='https://www.icloud.com/iclouddrive/abc_123#Katze';
+assert.equal(validCloudLink(url),true);
+assert.equal(validCloudLink('https://www.icloud.com.evil.example/iclouddrive/abc'),false);
+assert.equal(validCloudLink('javascript:alert(1)'),false);
+assert.equal(simplePlan(history,[],free,{}, {}, {}, {}, {[k]:url}).rows[0].job.cloud,url);
+assert.equal(simplePlan(history,[],free,{}, {}, {[sp.rows[0].job.key]:true}).rows[0].job,null);
+assert.equal(simplePlan(history,[],free,{}, {}, {}, {X2D:[sp.rows[0].job.key]}).rows[0].job,null);
+const urgent=simplePlan(history,d.groups,[{id:'P1S New',state:'idle'}],{});
+assert.equal(urgent.rows[0].job.forecast,false);
+assert.equal(urgent.rows[0].job.qty,6);
