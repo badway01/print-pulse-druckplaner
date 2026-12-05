@@ -126,9 +126,11 @@ function makePlan(groups,printers,tools,rules={},active={}){
  }
  return {rows:out,left};
 }
-if(typeof module!=='undefined'&&module.exports){module.exports={setInfo,demand,options,makePlan,colorName};return;}
+function orderPositions(lines,expanded=false){return {first:lines.slice(0,1),extra:expanded?lines.slice(1):[],remaining:Math.max(0,lines.length-1)};}
+if(typeof module!=='undefined'&&module.exports){module.exports={setInfo,demand,options,makePlan,colorName,orderPositions};return;}
 const $t=id=>document.getElementById(id);
 let search='',orderFilter='all',orderSort='ship';
+const expandedOrders=new Set();
 let settings={preferred:{},parts:{},disabled:{},surplus:false,slicer:{}},done={},active={},snapshot=null,live=null,tools=null,power=null,errors={},refreshing=false,lastPlan=null,lastDemand=null;
 const storageKey='pp-test-management-v1';
 try{const x=JSON.parse(localStorage.getItem(storageKey)||'{}');settings={...settings,...x.settings};done=x.done||{};active=x.active||{};}catch{}
@@ -184,8 +186,10 @@ function render(){
  const orders=filtered.map(({order,lines})=>{
   const complete=lines.every(l=>l.rows.length&&!l.warnings.length&&l.rows.every(r=>!r.qty&&!r.running));
   const shipping=typeof shipInfo==='function'?shipInfo(order):{date:deadline(Number(order.ship_by)||Infinity),countdown:''};
-  return '<article class="tm-order"><div class="tm-order-title"><b><span class="tm-etsy-mark">'+(order.source==='local'?'L':'E')+'</span> '+(order.source==='local'?'Lokal':'Etsy')+' · #'+esc(order.id)+'</b><span class="tm-order-state '+(complete?'ready':'')+'">'+(complete?'Test fertig':'Offen')+'</span></div><h4>'+esc(order.customer||'Bestellung')+'</h4><div class="tm-deadline"><span>'+esc(shipping.date)+'</span><span>'+esc(shipping.countdown||'')+'</span></div>'+
-  lines.map(({line,set,rows,warnings})=>'<div class="tm-order-item"><div class="tm-order-line">'+picture(line.image,line.title)+'<div><strong title="'+esc(line.title)+'">'+N(line.quantity)+' × '+esc(shortTitle(line.title))+'</strong><small>'+N(Math.max(0,N(line.quantity)-N(line.remaining)))+'/'+N(line.quantity)+' im Live-Betrieb erledigt</small></div></div><div class="tm-variants">'+(fields(line).length?fields(line).map(x=>'<span><small>'+esc(x.name)+'</small><b>'+colorDot(x.value)+esc(x.value)+'</b></span>').join(''):'<span><small>Variante</small><b>'+esc(line.variant||'Standard')+'</b></span>')+'</div><div class="tm-order-parts">'+rows.map(r=>'<span>'+r.qty+' × '+esc(shortTitle(r.title))+' '+esc(displayColor(r.color))+(r.warning?' '+reviewButton(r.key):'')+'</span>').join('')+(warnings.length&&!rows.some(r=>r.warning)?'<button type="button" class="tm-review-button" data-tm-order="'+esc(order.id)+'">! Prüfen</button>':'')+'</div></div>').join('')+'<div class="tm-order-footer">'+orderDetailsButton(order)+'<button type="button" class="tm-open" data-tm-order="'+esc(order.id)+'">Bestellung ansehen ›</button></div></article>';
+  const renderPosition=({line,set,rows,warnings})=>'<div class="tm-order-item"><div class="tm-order-line">'+picture(line.image,line.title)+'<div><strong title="'+esc(line.title)+'">'+N(line.quantity)+' × '+esc(shortTitle(line.title))+'</strong><small>'+N(Math.max(0,N(line.quantity)-N(line.remaining)))+'/'+N(line.quantity)+' im Live-Betrieb erledigt</small></div></div><div class="tm-variants">'+(fields(line).length?fields(line).map(x=>'<span><small>'+esc(x.name)+'</small><b>'+colorDot(x.value)+esc(x.value)+'</b></span>').join(''):'<span><small>Variante</small><b>'+esc(line.variant||'Standard')+'</b></span>')+'</div><div class="tm-order-parts">'+rows.map(r=>'<span>'+r.qty+' × '+esc(shortTitle(r.title))+' '+esc(displayColor(r.color))+(r.warning?' '+reviewButton(r.key):'')+'</span>').join('')+(warnings.length&&!rows.some(r=>r.warning)?'<button type="button" class="tm-review-button" data-tm-order="'+esc(order.id)+'">! Prüfen</button>':'')+'</div></div>';
+  const orderId=String(order.id),expanded=expandedOrders.has(orderId),positions=orderPositions(lines,expanded);
+  return '<article class="tm-order'+(expanded?' tm-order-expanded':'')+'"><div class="tm-order-title"><b><span class="tm-etsy-mark">'+(order.source==='local'?'L':'E')+'</span> '+(order.source==='local'?'Lokal':'Etsy')+' · #'+esc(order.id)+'</b><span class="tm-order-state '+(complete?'ready':'')+'">'+(complete?'Test fertig':'Offen')+'</span></div><h4>'+esc(order.customer||'Bestellung')+'</h4><div class="tm-deadline"><span>'+esc(shipping.date)+'</span><span>'+esc(shipping.countdown||'')+'</span></div>'+
+  positions.first.map(renderPosition).join('')+(positions.remaining?'<button type="button" class="tm-order-expand" data-tm-expand="'+esc(orderId)+'" aria-expanded="'+String(expanded)+'">'+(expanded?'Weniger anzeigen ↑':'+ '+positions.remaining+' weitere '+(positions.remaining===1?'Position':'Positionen')+' anzeigen ↓')+'</button>':'')+(expanded?'<div class="tm-order-extra" aria-label="Weitere Positionen">'+positions.extra.map(renderPosition).join('')+'</div>':'')+'<div class="tm-order-footer">'+orderDetailsButton(order)+'<button type="button" class="tm-open" data-tm-order="'+esc(order.id)+'">Bestellung ansehen ›</button></div></article>';
  }).join('');
  const cards=plan.rows.map(({printer:p,job:j,active:a})=>{
   const running=['printing','preparing','paused'].includes(p.state),blocked=settings.disabled?.[p.id],pstate=printerStateLabels[p.state]||'Status unklar';
@@ -262,6 +266,7 @@ $t('tm-content').addEventListener('change',handleChange);
 $t('tm-dialog').addEventListener('change',handleChange);
 function handleClick(e){
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.tmExpand!==undefined){const id=b.dataset.tmExpand;if(expandedOrders.has(id))expandedOrders.delete(id);else expandedOrders.add(id);render();const next=[...$t('tm-content').querySelectorAll('[data-tm-expand]')].find(x=>x.dataset.tmExpand===id);next?.focus({preventScroll:true});return;}
  if(b.dataset.tmFilter){orderFilter=b.dataset.tmFilter;render();return;}
  if(b.dataset.tmScroll){$t('tm-order-strip')?.scrollBy({left:Number(b.dataset.tmScroll)*360,behavior:'smooth'});return;}
  if(b.dataset.tmReview!==undefined){inspectGroup(b.dataset.tmReview);return;}

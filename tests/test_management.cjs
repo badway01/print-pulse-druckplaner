@@ -22,3 +22,12 @@ assert.equal(makePlan(d.groups,[{id:'P1S New',state:'idle'},{id:'H2D',state:'pri
 assert.equal(require('../print_pulse_druckplaner/web/test-management.js').colorName('1. Weiß'),'weiss');
 assert.equal(require('../print_pulse_druckplaner/web/test-management.js').colorName('5. Schwarz'),'schwarz');
 assert.notEqual(require('../print_pulse_druckplaner/web/test-management.js').colorName('5. Schwarz'),require('../print_pulse_druckplaner/web/test-management.js').colorName('1. Weiß'));
+
+const {orderPositions}=require('../print_pulse_druckplaner/web/test-management.js');
+const positions=[{id:'one'},{id:'two'},{id:'three'},{id:'four'}];
+assert.deepEqual(orderPositions(positions),{first:[positions[0]],extra:[],remaining:3});
+assert.deepEqual(orderPositions(positions,true),{first:[positions[0]],extra:positions.slice(1),remaining:3});
+assert.deepEqual(orderPositions(positions.slice(0,1)),{first:[positions[0]],extra:[],remaining:0});
+assert.equal(positions.length,4);
+const multi={products:[p],orders:[{id:'multi',items:positions.map(x=>({...line,transaction_id:x.id}))}]};
+assert.equal(demand(multi).groups[0].qty,24);

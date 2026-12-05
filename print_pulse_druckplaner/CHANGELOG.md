@@ -1,3 +1,8 @@
+## 0.14.32 – Kompakte Bestellkarten im Test Management
+
+- Pro Bestellung wird zunächst nur die erste offene Position angezeigt. Weitere Positionen lassen sich pro Karte ein- und ausklappen; der Zustand bleibt beim Datenabgleich erhalten.
+- Karten werden nicht mehr auf die Höhe der längsten Bestellung gestreckt. Zusatzpositionen erhalten einen begrenzten, scrollbareren Bereich; Etsy- und Detailaktionen bleiben erhalten. Produktionsbedarf und Planungslogik berücksichtigen weiterhin alle Positionen.
+
 ## 0.14.31 – Test Management im neuen Design
 
 - Warme neutrale Flächen, kontrastreiche blaue Akzente, Kennzahlen, große seitlich scrollbare Bestellkarten, Druckplan mit Druckerbildern und Fortschritt, kompakte Live-Datenquellen und Produktionsbedarf. Bestehende Navigation bleibt auf kleinen Bildschirmen erhalten; Desktop mit seitlicher Navigation im Test-Reiter.

@@ -3909,3 +3909,14 @@ body.tm-workspace-active #dashboard-heading,body.tm-workspace-active footer{disp
 }
 @media(max-width:1100px){.tm-order-strip{grid-auto-columns:minmax(285px,calc((100% - 12px)/2))}.tm-bottom{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}.tm-bottom>section:last-child{grid-column:1/-1}.tm-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){#pp-test-shell{padding:10px}.tm-order-strip{grid-auto-columns:minmax(0,90%)}.tm-bottom{grid-template-columns:1fr}.tm-stat{padding:11px;gap:7px}.tm-stat-icon{font-size:22px}.tm-header-actions{justify-content:flex-start}.tm-search{width:100%}.tm-search input{width:100%}.tm-printer-grid{grid-template-columns:1fr}.tm-order-footer{gap:7px}.tm-header p{font-size:11px}}
+
+/* Compact order cards: one position by default, individual expansion. */
+#pp-test-shell .tm-order-strip{align-items:start;grid-auto-columns:minmax(290px,calc((100% - 24px)/3))}
+#pp-test-shell .tm-order{align-self:start;min-height:290px}
+#pp-test-shell .tm-order h4{overflow-wrap:anywhere}
+#pp-test-shell .tm-order-line strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#pp-test-shell .tm-order-expand{width:100%;text-align:left;background:var(--tm-blue-soft);color:var(--tm-blue);border:1px solid var(--tm-line);border-radius:8px;font-size:12px;padding:8px 10px;line-height:1.35;white-space:normal}
+#pp-test-shell .tm-order-extra{display:grid;gap:8px;max-height:340px;overflow-y:auto;overscroll-behavior:contain;padding-right:3px}
+#pp-test-shell .tm-order-expanded{border-top-color:var(--tm-blue)}
+@media(max-width:1100px){#pp-test-shell .tm-order-strip{grid-auto-columns:minmax(285px,calc((100% - 12px)/2))}}
+@media(max-width:650px){#pp-test-shell .tm-order-strip{grid-auto-columns:minmax(0,90%)}#pp-test-shell .tm-order{min-height:0}}
