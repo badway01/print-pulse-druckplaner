@@ -1588,7 +1588,11 @@ def filament_overview():
         for item in bambu_history.assigned(db,since,now):
             fid=item['filament_id']
             if fid is not None:usage[fid]=usage.get(fid,0)+item['grams']
+        aliases={}
+        for (c,m),fid in bambu_history.saved_mappings(db).items():
+            if fid is not None:aliases.setdefault(fid,[]).append({'color_hex':c,'material':m})
         for row in rows:
+            row['bambu_aliases']=aliases.get(row['id'],[])
             grams=usage.get(row['id'])
             row['bambu_7_g']=round(grams,1) if grams is not None else None
             row['bambu_reach_days']=None
@@ -3415,6 +3419,19 @@ class Handler(BaseHTTPRequestHandler):
             if days not in ('1','7','30','90'):return self.send(400,{'error':'Ungültiger Zeitraum.'})
             with connect() as db:
                 return self.send(200,bambu_history.summary(db,int(days),bool(cfg(db,'bambu_history_token'))))
+        if path=='/api/bambu-jobs':
+            args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            try:offset=int((args.get('offset') or ['0'])[0])
+            except ValueError:return self.send(400,{'error':'Ungültige Seite.'})
+            query=(args.get('q') or [''])[0].strip()
+            if not 0<=offset<=100000 or len(query)>120:return self.send(400,{'error':'Ungültige Suche.'})
+            with connect() as db:return self.send(200,bambu_history.jobs_page(db,offset,query))
+        if path=='/api/filament-forecast':
+            args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            try:days=int((args.get('days') or ['14'])[0]);lead=int((args.get('lead') or ['5'])[0])
+            except ValueError:return self.send(400,{'error':'Ungültiger Zeitraum.'})
+            if days not in (7,14,30) or lead not in (3,5,7):return self.send(400,{'error':'Ungültiger Zeitraum.'})
+            with connect() as db:return self.send(200,filament_planner.quick_forecast(db,days,lead))
         if path=='/api/filament-stats':
             query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             period=(query.get('period') or ['month'])[0]
@@ -3963,7 +3980,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,save_order_master_default(data))
             if path=='/api/bambu-history':
                 action=data.get('action')
-                if action in ('map','unmap'):
+                if action in ('job-map','job-unmap'):
+                    with connect() as db:
+                        db.execute('BEGIN IMMEDIATE')
+                        result=bambu_history.save_job_mapping(db,data)
+                    return self.send(200,result)
+                if action in ('map','unmap','ambiguous'):
                     with connect() as db:
                         db.execute('BEGIN IMMEDIATE')
                         result=bambu_history.save_mapping(db,data)

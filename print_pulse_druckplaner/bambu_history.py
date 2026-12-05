@@ -33,6 +33,13 @@ def schema(db):
         color TEXT NOT NULL, material_key TEXT NOT NULL,
         filament_id INTEGER NOT NULL REFERENCES filament_spools(id) ON DELETE CASCADE,
         updated INTEGER NOT NULL, PRIMARY KEY(color,material_key));
+      CREATE TABLE IF NOT EXISTS pp_bambu_color_ambiguous(
+        color TEXT NOT NULL, material_key TEXT NOT NULL, PRIMARY KEY(color,material_key));
+      CREATE TABLE IF NOT EXISTS pp_bambu_job_color_map(
+        job_id TEXT NOT NULL REFERENCES pp_bambu_jobs(id) ON DELETE CASCADE,
+        color TEXT NOT NULL, material_key TEXT NOT NULL,
+        filament_id INTEGER NOT NULL REFERENCES filament_spools(id) ON DELETE CASCADE,
+        updated INTEGER NOT NULL, PRIMARY KEY(job_id,color,material_key));
       CREATE TABLE IF NOT EXISTS pp_bambu_state(
         id INTEGER PRIMARY KEY CHECK(id=1), checked INTEGER NOT NULL,
         error TEXT NOT NULL, limited INTEGER NOT NULL);
@@ -61,7 +68,7 @@ def norm(v):
     return re.sub(r"[^a-z0-9+]","",str(v or "").lower())
 
 def family(v):
-    s=norm(v)
+    s=norm(v).removeprefix("generic")
     for x in ("petg","pla","abs","asa","tpu","pa","pc","hips","pva"):
         if s.startswith(x) or s.endswith(x): return x
     return s
@@ -121,8 +128,23 @@ def match(c,m,spools,mappings=None):
     return candidates[0] if len(candidates)==1 else None
 
 def saved_mappings(db):
-    return {(r["color"],r["material_key"]):r["filament_id"]
+    mappings={(r["color"],r["material_key"]):r["filament_id"]
             for r in db.execute("SELECT color,material_key,filament_id FROM pp_bambu_color_map")}
+    mappings.update({(r["color"],r["material_key"]):None for r in db.execute("SELECT color,material_key FROM pp_bambu_color_ambiguous")})
+    return mappings
+
+def job_mappings(db):
+    return {(r["job_id"],r["color"],r["material_key"]):r["filament_id"]
+            for r in db.execute("SELECT job_id,color,material_key,filament_id FROM pp_bambu_job_color_map")}
+
+def resolve(jid,c,m,spools,mappings,overrides):
+    key=(jid,c,norm(m))
+    if key in overrides:
+        f=next((x for x in spools if x["id"]==overrides[key] and family(x["material"])==family(m)),None)
+        if f:return f,True
+        # A stale explicit correction must not silently revert to a guess.
+        return None,True
+    return match(c,m,spools,mappings),False
 
 def inventory(db):
     return [dict(r) for r in db.execute("SELECT * FROM filament_spools ORDER BY brand,material,color,id")]
@@ -136,20 +158,26 @@ def save_mapping(db,data):
     known=any(norm(r["material"])==key for r in db.execute(
         "SELECT DISTINCT material FROM pp_bambu_usage WHERE color=?",(c,)))
     if not known:raise ValueError("Diese Cloud-Farbe ist nicht in der Druckhistorie vorhanden.")
-    if data.get("action")=="unmap":
+    action=data.get("action")
+    if action in ("unmap","ambiguous"):
         db.execute("DELETE FROM pp_bambu_color_map WHERE color=? AND material_key=?",(c,key))
+        db.execute("DELETE FROM pp_bambu_color_ambiguous WHERE color=? AND material_key=?",(c,key))
+        if action=="ambiguous":
+            db.execute("INSERT INTO pp_bambu_color_ambiguous VALUES(?,?)",(c,key))
+            return {"ok":True,"message":"Wechselnde Farbe gespeichert. Einzelne Drucke bitte separat zuordnen."}
         return {"ok":True,"message":"Manuelle Zuordnung entfernt; Automatik wird erneut geprüft."}
     fid=data.get("filament_id")
     if type(fid) is not int:raise ValueError("Bitte eine Filamentfarbe aus deinem Lager auswählen.")
     row=db.execute("SELECT id,material FROM filament_spools WHERE id=?",(fid,)).fetchone()
     if not row or family(row["material"])!=family(m):
         raise ValueError("Die Filamentfarbe fehlt im Lager oder der Materialtyp passt nicht.")
+    db.execute("DELETE FROM pp_bambu_color_ambiguous WHERE color=? AND material_key=?",(c,key))
     db.execute("""INSERT INTO pp_bambu_color_map VALUES(?,?,?,?)
         ON CONFLICT(color,material_key) DO UPDATE SET filament_id=excluded.filament_id,updated=excluded.updated""",
         (c,key,fid,int(time.time())))
     return {"ok":True,"message":"Farbe gespeichert. Auch die bisherige Historie wird neu zugeordnet."}
 
-def usage_rows(db,since,until):
+def usage_rows(db,since,until,with_job=False,job_id=None):
     """One reconciled set of grams per successful job, including unknown residuals."""
     def emit(rows):
         if not rows:return []
@@ -163,39 +191,88 @@ def usage_rows(db,since,until):
         # A small rounding discrepancy uses the more detailed split. A missing
         # split never removes a known total or invents a source color.
         if job_g and job_g-mapped>.00001:parts.append(("","",job_g-mapped))
-        return [(first["ended"],c,m,g) for c,m,g in parts]
+        return [(first["id"],first["ended"],c,m,g) if with_job else (first["ended"],c,m,g) for c,m,g in parts]
     rows=[]
     for r in db.execute("""SELECT j.id,j.ended,j.grams AS job_grams,u.color,u.material,u.grams AS usage_grams
          FROM pp_bambu_jobs j LEFT JOIN pp_bambu_usage u ON u.job_id=j.id
-         WHERE j.status=2 AND j.ended BETWEEN ? AND ? ORDER BY j.id""",(since,until)):
+         WHERE j.status=2 AND j.ended BETWEEN ? AND ? AND (? IS NULL OR j.id=?) ORDER BY j.id""",(since,until,job_id,job_id)):
         if rows and rows[0]["id"]!=r["id"]:
             yield from emit(rows)
             rows=[]
         rows.append(r)
     yield from emit(rows)
 
-def assigned(db,since,until=None,spools=None,mappings=None):
+def assigned(db,since,until=None,spools=None,mappings=None,use_overrides=True):
     until=int(time.time()) if until is None else until
     spools=inventory(db) if spools is None else spools
     mappings=saved_mappings(db) if mappings is None else mappings
+    overrides=job_mappings(db) if use_overrides else {}
     groups=defaultdict(float)
     names={}
-    for _,c,m,g in usage_rows(db,since,until):
-        key=(c,norm(m))
+    for jid,_,c,m,g in usage_rows(db,since,until,with_job=True):
+        f,corrected=resolve(jid,c,m,spools,mappings,overrides)
+        key=(c,norm(m),f["id"] if f else None)
         groups[key]+=g
-        names.setdefault(key,m)
+        names.setdefault(key,(m,f))
     result=[]
-    for (c,k),g in groups.items():
-        m=names[c,k]
-        f=match(c,m,spools,mappings)
+    for key,g in groups.items():
+        c,k,fid=key
+        m,f=names[key]
         result.append(dict(color_hex=c,material=m or "Unbekannt",grams=round(g,2),
-             filament_id=f["id"] if f else None,manual=(c,k) in mappings,
+             filament_id=fid,manual=(c,k) in mappings and mappings[c,k] is not None,
+             blocked=(c,k) in mappings and mappings[c,k] is None,
              name=" · ".join((f["brand"],f["material"],f["color"])) if f else "Nicht eindeutig zugeordnet",
              display_hex=color(f["color_hex"]) if f else c,
              stock_qty=f["stock_qty"] if f else None,open_qty=f["open_qty"] if f else None,
              spool_g=f["spool_g"] if f else None,cart_qty=f["cart_qty"] if f else None,
              price_cents=f.get("price_cents") if f else None))
     return sorted(result,key=lambda r:-r["grams"])
+
+def save_job_mapping(db,data):
+    jid=data.get("job_id")
+    c=color(data.get("color_hex"))
+    m=data.get("material")
+    if not isinstance(jid,str) or not jid or len(jid)>100 or not c or not isinstance(m,str) or not norm(m) or len(m)>80:
+        raise ValueError("Druck oder Farb-/Materialcode ungültig.")
+    key=norm(m)
+    valid=any(rc==c and norm(rm)==key for _,rc,rm,_ in usage_rows(db,0,int(time.time()),job_id=jid))
+    if not valid:raise ValueError("Diese Farbe gehört nicht zu diesem gespeicherten Druck.")
+    if data.get("action")=="job-unmap":
+        db.execute("DELETE FROM pp_bambu_job_color_map WHERE job_id=? AND color=? AND material_key=?",(jid,c,key))
+        return {"ok":True,"message":"Einzelkorrektur entfernt."}
+    fid=data.get("filament_id")
+    row=db.execute("SELECT id,material FROM filament_spools WHERE id=?",(fid,)).fetchone() if type(fid) is int else None
+    if not row or family(row["material"])!=family(m):
+        raise ValueError("Bitte eine passende Lagerfarbe auswählen.")
+    db.execute("""INSERT INTO pp_bambu_job_color_map VALUES(?,?,?,?,?)
+        ON CONFLICT(job_id,color,material_key) DO UPDATE SET filament_id=excluded.filament_id,updated=excluded.updated""",
+        (jid,c,key,fid,int(time.time())))
+    return {"ok":True,"message":"Nur dieser Druck wurde korrigiert. Statistik und Einkauf sind aktualisiert."}
+
+def jobs_page(db,offset=0,query=""):
+    now=int(time.time())
+    spools=inventory(db);mappings=saved_mappings(db);overrides=job_mappings(db)
+    # Filter by title/printer, never embed user text in SQL syntax.
+    pattern="%"+query.replace("\\","\\\\").replace("%","\\%").replace("_","\\_")+"%"
+    rows=[dict(r) for r in db.execute("""SELECT * FROM pp_bambu_jobs
+        WHERE ended<=? AND (title LIKE ? ESCAPE '\\' OR printer LIKE ? ESCAPE '\\')
+        ORDER BY ended DESC,id DESC LIMIT 21 OFFSET ?""",(now,pattern,pattern,offset))]
+    more=len(rows)>20;rows=rows[:20]
+    for j in rows:
+        parts={};j["colors"]=[]
+        for _,c,m,g in usage_rows(db,0,now,job_id=j["id"]):
+            key=(c,norm(m))
+            if key not in parts:parts[key]=[c,m,0.]
+            parts[key][2]+=g
+        for c,m,g in parts.values():
+            f,corrected=resolve(j["id"],c,m,spools,mappings,overrides)
+            j["colors"].append(dict(color_hex=c,material=m,grams=round(g,2),
+                filament_id=f["id"] if f else None,corrected=corrected,
+                name=" · ".join((f["brand"],f["material"],f["color"])) if f else "Nicht zugeordnet",
+                compatible_ids=[x["id"] for x in spools if c and m and family(x["material"])==family(m)]))
+    choices=[dict(id=f["id"],name=" · ".join((f["brand"],f["material"],f["color"])),
+                  internal_code=f.get("internal_code","")) for f in spools]
+    return {"jobs":rows,"choices":choices,"offset":offset,"more":more}
 
 def distance(a,b):
     if not a or not b:return 10**9
@@ -205,7 +282,11 @@ def mapping_overview(db,now=None):
     now=int(time.time()) if now is None else now
     spools=inventory(db)
     mappings=saved_mappings(db)
-    rows=assigned(db,0,now,spools,mappings)
+    rows=assigned(db,0,now,spools,mappings,use_overrides=False)
+    actual=assigned(db,0,now,spools,mappings)
+    actual_open=defaultdict(float)
+    for r in actual:
+        if r["filament_id"] is None:actual_open[r["color_hex"],norm(r["material"])]+=r["grams"]
     choices=[dict(id=f["id"],name=" · ".join((f["brand"],f["material"],f["color"])),
               material=f["material"],family=family(f["material"]),color_hex=color(f["color_hex"]),
               internal_code=f.get("internal_code","")) for f in spools]
@@ -218,12 +299,13 @@ def mapping_overview(db,now=None):
         compatible=[f for f in choices if f["family"]==family(m)]
         compatible.sort(key=lambda f:(distance(c,f["color_hex"]),f["name"].casefold()))
         editable.append(dict(color_hex=c,material=m,grams=r["grams"],filament_id=r["filament_id"],
-                             name=r["name"],manual=r["manual"],
+                             name=r["name"],manual=r["manual"],blocked=r["blocked"],
+                             open_grams=round(actual_open[c,norm(m)],2),
                              candidate_ids=[f["id"] for f in compatible[:5]],
                              compatible_ids=[f["id"] for f in compatible]))
     return {"rows":editable,"choices":choices,"unknown_grams":round(unknown,2),
-            "open_count":sum(r["filament_id"] is None for r in editable),
-            "open_grams":round(sum(r["grams"] for r in editable if r["filament_id"] is None),2)}
+            "open_count":sum(r["open_grams"]>0 for r in editable),
+            "open_grams":round(sum(r["open_grams"] for r in editable),2)}
 
 def dashboard(db,period,connected,stats,now=None):
     """One statistic: cloud usage when available, local receipts/empty-roll journal.

@@ -133,6 +133,23 @@ class FilamentPlannerTests(unittest.TestCase):
         row=next(x for x in app.filament_overview()["filaments"] if x["id"]==fid)
         self.assertEqual(row["bambu_7_g"],700)
         self.assertEqual(row["bambu_reach_days"],30)
+    def test_quick_forecast_without_mutating_cart(self):
+        fid=self.add(stock=1)
+        now=int(time.time())
+        with app.connect() as db:
+            db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("old","old","P1S",now-31*86400,2,100,60))
+            db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("recent","recent","P1S",now-60,2,1400,60))
+            db.execute("INSERT INTO pp_bambu_usage VALUES(?,?,?,?)",("recent","#080808","PLA",1400))
+            out=app.filament_planner.quick_forecast(db,14,5)
+            row=out["rows"][0]
+            self.assertEqual(row["id"],fid)
+            self.assertEqual(row["cloud_14_g"],1400)
+            self.assertEqual(row["reach_days"],5)
+            self.assertTrue(row["urgent"])
+            self.assertEqual(row["needed_spools"],3)
+            self.assertEqual(db.execute("SELECT cart_qty FROM filament_spools WHERE id=?",(fid,)).fetchone()[0],0)
+            db.execute("UPDATE filament_spools SET cart_qty=3 WHERE id=?",(fid,))
+            self.assertEqual(app.filament_planner.quick_forecast(db,14,5)["total_spools"],0)
     def test_explicit_opt_in_and_existing_cart_preserved(self):
         fid=self.add(cart=5)
         self.sale(quantity=100)
