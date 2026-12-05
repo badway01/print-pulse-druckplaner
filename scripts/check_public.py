@@ -31,7 +31,10 @@ for name in sorted(files):
   if not (root/name).read_bytes().startswith(b'\x89PNG\r\n\x1a\n'):errors.append('Brand asset is not PNG')
   continue
  data=(root/name).read_text(encoding='utf-8')
- for literal in known_literals.get(name,[]):data=data.replace(literal,'<known fixture or config key>')
+ literals=known_literals.get(name,[])
+ # This scanner also contains the exact fixture literals as its exception list.
+ if name=='scripts/check_public.py':literals=[literal for values in known_literals.values() for literal in values]
+ for literal in literals:data=data.replace(literal,'<known fixture or config key>')
  if re.search(r'(?<!\d)\d{10,}(?!\d)',data):errors.append(f'Potential hardcoded order/listing/shop ID: {name}')
  if re.search(r'(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b',data):errors.append(f'Email address in code: {name}')
  if re.search(r'(?i)(?:(?:etsy[_-]?)?(?:api[_-]?)?(?:key|secret|token|password))\s*[:=]\s*[\\\"\\\']?[A-Za-z0-9_-]{20,}',data):errors.append(f'Potential embedded credential: {name}')
