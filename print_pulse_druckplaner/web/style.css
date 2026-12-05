@@ -3920,3 +3920,22 @@ body.tm-workspace-active #dashboard-heading,body.tm-workspace-active footer{disp
 #pp-test-shell .tm-order-expanded{border-top-color:var(--tm-blue)}
 @media(max-width:1100px){#pp-test-shell .tm-order-strip{grid-auto-columns:minmax(285px,calc((100% - 12px)/2))}}
 @media(max-width:650px){#pp-test-shell .tm-order-strip{grid-auto-columns:minmax(0,90%)}#pp-test-shell .tm-order{min-height:0}}
+
+/* Reduced daily workflow: one consistent top navigation. */
+body.tm-workspace-active main{display:block;max-width:1480px;padding:24px}
+body.tm-workspace-active main>.workspace-tabs{display:flex;flex-direction:row;position:static;overflow-x:auto;border:1px solid var(--line);border-radius:12px;gap:0;align-items:stretch}
+body.tm-workspace-active main>.workspace-tabs button{justify-content:center;min-height:48px;white-space:nowrap;flex:1}
+body.tm-workspace-active #pp-test-shell{margin:16px 0}
+body.pp-simple-workspace footer{display:none!important}
+#pp-test-shell .tm-printer-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px}
+#pp-test-shell .tm-printer{min-height:160px;padding:15px}
+#pp-test-shell .tm-job strong{font-size:19px;line-height:1.35}
+#pp-test-shell .tm-job>span{font-size:13px;font-weight:600}
+#pp-test-shell .tm-open{font-size:13px;min-height:37px}
+.tm-simple-status{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#pp-test-shell .tm-simple-status .tm-source{border:1px solid var(--tm-line);background:var(--tm-card);border-radius:9px;padding:8px 11px;flex:1;min-width:132px}
+.tm-sale-numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:5px 0}
+.tm-sale-numbers>span{background:var(--tm-card);border:1px solid var(--tm-line);border-radius:6px;display:grid;gap:2px;text-align:center;padding:5px 1px;font-size:10px;color:var(--tm-muted)}
+.tm-sale-numbers b{font-size:16px;color:var(--tm-text)}
+.tm-simple-more>summary{font-size:13px;font-weight:650;color:var(--tm-muted)}
+@media(max-width:759px){body.tm-workspace-active main{padding:12px}body.tm-workspace-active main>.workspace-tabs button{flex:0 0 auto}}

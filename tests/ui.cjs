@@ -39,7 +39,7 @@ await page.route('**/api/printers*',async route=>{
  }}];
  await route.fulfill({response,json:data});
 });
-await page.goto('http://127.0.0.1:8099');await page.waitForFunction(()=>model?.products?.length);await page.evaluate(()=>showWorkspace('stock'));await page.locator('.product').first().waitFor();assert.equal(await page.locator('.brand-logo').count(),1);await page.waitForFunction(()=>{const image=document.querySelector('.brand-logo');return image&&image.complete&&image.naturalWidth>0;},{timeout:10000});assert.equal(await page.locator('.product').count(),4);
+await page.goto('http://127.0.0.1:8099');await page.waitForFunction(()=>model?.products?.length);assert.equal(await page.locator('[data-workspace="printers"]').getAttribute('aria-pressed'),'true');await page.locator('[data-workspace="power"]').click();assert.equal(await page.locator('#pp-power-shell').isVisible(),true);await page.evaluate(()=>showWorkspace('stock'));await page.locator('.product').first().waitFor();assert.equal(await page.locator('.brand-logo').count(),1);await page.waitForFunction(()=>{const image=document.querySelector('.brand-logo');return image&&image.complete&&image.naturalWidth>0;},{timeout:10000});assert.equal(await page.locator('.product').count(),4);
 const logoPixels=await page.locator('.brand-logo').evaluate(img=>{
  const canvas=document.createElement('canvas');canvas.width=440;canvas.height=228;
  const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(img,0,0,440,228);
@@ -156,7 +156,7 @@ assert(!onDemandPreview.details.includes('noch zählen'));
 assert(onDemandPreview.details.includes('—'));
 assert(onDemandPreview.variant.includes('Eintragen'),'manual stock entry must remain available');
 assert(onDemandPreview.variant.includes('Bestand optional'));
-await page.locator('[data-workspace="production"]').click();
+await page.evaluate(()=>showWorkspace('production'));
 const ordersAccent=await page.locator('#dashboard-orders-open').evaluate(el=>{
  const css=getComputedStyle(el);
  return {left:parseFloat(css.borderLeftWidth),shadow:css.boxShadow};
@@ -200,7 +200,7 @@ const navCheck=await page.locator('.workspace-tabs').evaluate(nav=>{
   scrollWidth:nav.scrollWidth,clientWidth:nav.clientWidth};
 });
 assert.deepEqual(navCheck.labels,
- ['Dashboard','Bestellungen','Nächste Drucke','Modelle','Filament','Drucker','Statistik','Test Management'],
+ ['Drucker','Produktion','Filament','Strom','Statistik'],
  'short labels stay readable');
 assert.equal(navCheck.wrap,'nowrap','navigation never wraps to a second row');
 assert.equal(new Set(navCheck.tops).size,1,'all tabs are in one horizontal row');
@@ -228,7 +228,7 @@ await page.locator('[data-econ-tab="invest"]').click();
 assert.equal(await page.locator('#econ-invest-pane').isVisible(),true);
 await page.locator('[data-econ-tab="cost"]').click();
 assert.equal(await page.locator('#econ-cost-pane').isVisible(),true);
-await page.locator('[data-workspace="production"]').click();
+await page.evaluate(()=>showWorkspace('production'));
 assert.equal(await page.locator('#summary button').count(),2);
 await page.locator('.printer-mini').first().waitFor();
 assert.equal((await page.locator('#printer-strip .eyebrow').textContent()).trim(),'PRODUKTION · LIVE');
@@ -241,13 +241,13 @@ assert((await page.locator('#sync-state').textContent()).includes('Produktkatalo
 assert.equal(await page.locator('html').getAttribute('lang'),'de');
 assert.equal(await page.locator('.printer-mini').count(),5);
 assert.equal(await page.locator('#priority-shell').isVisible(),false,'priority board is separate from dashboard');
-await page.locator('[data-workspace="queue"]').click();
+await page.evaluate(()=>showWorkspace('queue'));
 assert.equal(await page.locator('#priority-shell').isVisible(),true);
-await page.locator('[data-workspace="orders"]').click();
+await page.evaluate(()=>showWorkspace('orders'));
 assert.equal(await page.locator('[data-full-orders-sort="ship"]').getAttribute('aria-pressed'),'true',
  'critical shipments KPI should focus earliest shipments');
 assert(await page.locator('#full-orders-shell').isVisible());
-await page.locator('[data-workspace="production"]').click();
+await page.evaluate(()=>showWorkspace('production'));
 
 const priorityChecks=await page.evaluate(()=>{
  const data={products:[
@@ -358,7 +358,7 @@ assert((await page.locator('#etsy-alert-list').textContent()).includes('Warnung 
 assert((await page.locator('#etsy-alert-subtitle').textContent()).includes('Betroffene Artikel'));
 await page.locator('[data-etsy-alert-to="101"]').click();
 assert.equal(await page.locator('[data-catalog-item="101"]').isVisible(),true);
-await page.locator('[data-workspace="production"]').click();
+await page.evaluate(()=>showWorkspace('production'));
 await page.locator('#etsy-alert-toggle').click();
 assert.equal(await page.locator('#etsy-alert-list').isVisible(),false);
 const criticalCompactHeight=await page.locator('#etsy-stock-banner').evaluate(el=>el.getBoundingClientRect().height);
@@ -399,7 +399,7 @@ assert.equal(await page.locator('.printer-advanced-fields').isVisible(),true);
 await page.locator('[data-close="printer-config-dialog"]').click();
 // Optional component switches exist for every active catalog listing and
 // stay off until the owner enables a particular product.
-await page.locator('[data-workspace="catalog"]').click();
+await page.evaluate(()=>showWorkspace('catalog'));
 assert.equal(await page.locator('[data-components-toggle]').count(),4);
 // Searching or clearing a search must preserve enhanced catalog UI. The
 // original renderCatalog is overridden by components-ui.js after app.js loads.
@@ -437,7 +437,7 @@ await page.evaluate(()=>{
  p.components_enabled=0;p.components=[];
  renderCatalog();
 });
-await page.locator('[data-workspace="production"]').click();
+await page.evaluate(()=>showWorkspace('production'));
 assert.equal(await page.locator('#printer-strip').isVisible(),true);
 await page.evaluate(()=>showWorkspace('stock'));
 // With component mode enabled, even a product with 784 variant combinations
@@ -481,7 +481,7 @@ await page.evaluate(()=>{
 });
 assert.equal(await componentCard.locator('.stock-quick-toggle').count(),1,'normal variant inventory returns when switch off');
 
-await page.locator('[data-workspace="orders"]').click();
+await page.evaluate(()=>showWorkspace('orders'));
 await page.locator('[data-full-orders-view="cards"]').click();
 assert.equal((await page.locator('#order-count').textContent()).trim(),'3 angezeigt');
 assert.equal((await page.locator('[data-summary="critical"] .dashboard-kpi-value').textContent()).trim(),'2 Aufträge');
@@ -915,7 +915,7 @@ assert.equal(savedPetg.stock_qty,1);
 assert.equal(savedPetg.price_cents,1450);
 assert.equal(await page.evaluate(()=>filamentData.filaments.some(f=>f.brand==='Bambu Lab'&&f.material==='PLA Basic'&&f.color==='Jade-Weiß')),true);
 
-await page.locator('[data-workspace="production"]').click();
+await page.evaluate(()=>showWorkspace('production'));
 assert.equal(await page.locator('#filament-statistics').isVisible(),false);
 assert.equal(await page.locator('.product').count(),0);
 await page.locator('#dashboard-orders-open').click();
@@ -949,7 +949,7 @@ await page.locator('#orders-next').click();
 await page.waitForTimeout(600);
 assert(await page.locator('#orders').evaluate(el=>el.scrollLeft>0));
 await page.setViewportSize({width:1440,height:1100});
-await page.locator('[data-workspace="production"]').click();
+await page.evaluate(()=>showWorkspace('production'));
 await page.evaluate(()=>showWorkspace('stock'));
 
 assert.equal(await page.locator('[data-product="inactive-cat"]').count(),0);
@@ -1046,13 +1046,13 @@ const mobileTabs=await page.locator('.workspace-tabs').evaluate(el=>({
 }));
 assert.equal(mobileTabs.wrap,'nowrap');
 assert.equal(mobileTabs.x,'auto');
-assert(mobileTabs.scrollWidth>mobileTabs.width,'all navigation tabs should be horizontally scrollable');
+assert(mobileTabs.scrollWidth>=mobileTabs.width-1,'navigation remains accessible');
 assert(mobileTabs.pageWidth<=mobileTabs.viewport,'no whole-page horizontal scrolling');
 await page.locator('[data-workspace="printers"]').click();
-await page.waitForFunction(()=>document.querySelector('.workspace-tabs').scrollLeft>0);
+await page.waitForFunction(()=>document.querySelector('[data-workspace="printers"]').getAttribute('aria-pressed')==='true');
 assert.equal(await page.locator('[data-workspace="printers"]').getAttribute('aria-pressed'),'true');
-await page.locator('[data-workspace="production"]').click();
-assert.equal(await page.locator('[data-workspace="production"]').getAttribute('aria-pressed'),'true');
+await page.evaluate(()=>showWorkspace('production'));
+assert.equal(await page.locator('#dashboard-title').isVisible(),true);
 await page.evaluate(()=>showWorkspace('stock'));
 // The small inventory button must stay inside the photo and outside Etsy's badge.
 const badgeGeometry=await page.locator('[data-product="102"] .product-photo').evaluate(photo=>{

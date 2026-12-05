@@ -126,15 +126,89 @@ function makePlan(groups,printers,tools,rules={},active={}){
  }
  return {rows:out,left};
 }
+
+function salesNumbers(i){return {h:N(i.sold24h),d:N(i.sold3),w:N(i.sold7),m:N(i.sold30)};}
+function salesRank(x){return Math.max(x.h,x.d/3,x.w/7,x.m/30);}
+function salesCandidates(snapshot,tools,groups,active,ignored={}){
+ const byKey=new Map(),busyListings=new Set(groups.filter(g=>g.qty||g.running).map(g=>g.listingId));
+ for(const a of Object.values(active))if(a.listingId)busyListings.add(a.listingId);
+ const liveFiles=(tools.files||[]).filter(f=>!f.is_history&&!f.needs_review);
+ const links=tools.component_links||[];
+ for(const p of snapshot.products||[]){
+  const lid=String(p.id);
+  if(p.state!=='active'||busyListings.has(lid))continue;
+  for(const i of p.items||[]){
+   if(!i.enabled||!i.id)continue;
+   const sale=salesNumbers(i);if(!salesRank(sale))continue;
+   const variant=String(i.id),fs=fields({variant:i.label});
+   let parts=[];
+   if(p.components_enabled){
+    for(const part of p.components||[]){
+     const assigned=String(part.effective_variant_id||part.variant_id||'');
+     if(assigned&&assigned!==variant)continue;
+     const mapped=part.property_name?fs.find(x=>compact(x.name)===compact(part.property_name))?.value:'';
+     if(part.property_name&&!mapped)continue;
+     const fixed=String(part.color||String(part.name||'').match(/[-–]\s*(weiß|weiss|schwarz|beige|gold|rot|blau|grün|gruen|silber)$/i)?.[1]||'');
+     if(mapped&&fixed&&colorName(mapped)!==colorName(fixed))continue;
+     const color=mapped||fixed;
+     if(!color&&!assigned&&!links.some(l=>String(l.component_id)===String(part.id)&&String(l.variant_id||'')===variant))continue;
+     parts.push({id:String(part.id),name:part.name,color});
+    }
+   }else{
+    if(p.made_to_order||setInfo({variant:i.label}).size!==1)continue;
+    parts=[{id:'',name:p.title,color:fs.filter(x=>/farbe|color/i.test(x.name)).map(x=>x.value).join(' · ')}];
+   }
+   for(const part of parts){
+    const key=JSON.stringify([lid,part.id,part.id?colorName(part.color):variant]);
+    if(ignored[key])continue;
+    const g={key,listingId:lid,partId:part.id,title:part.name,product:p.title,image:p.image||'',color:part.color,variants:new Set([variant]),warning:'',sale};
+    const available=liveFiles.filter(f=>{
+     if(String(f.listing_id)!==lid)return false;
+     if(!part.id)return String(f.variant_id||'')===variant;
+     return links.some(l=>String(l.component_id)===part.id&&l.file_id===f.id&&l.printer===f.printer&&(String(l.variant_id||'')===variant||(!l.variant_id&&!!part.color)));
+    });
+    if(!available.length)continue;
+    const opts=[...new Set(available.map(f=>f.printer))].flatMap(printer=>options(g,printer,{...tools,files:available})).filter(o=>!o.requiresColorCheck);
+    if(!opts.length)continue;
+    if(!byKey.has(key))byKey.set(key,{...g,candidates:[],sale:{h:0,d:0,w:0,m:0}});
+    const row=byKey.get(key);
+    for(const k of Object.keys(sale))row.sale[k]+=sale[k];
+    for(const o of opts)if(!row.candidates.some(x=>x.f.id===o.f.id))row.candidates.push(o);
+   }
+  }
+ }
+ return [...byKey.values()];
+}
+function addSalesJobs(plan,snapshot,tools,groups,rules,active,ignored){
+ const candidates=salesCandidates(snapshot,tools,groups,active,ignored);
+ const used=new Set(),choices=[];
+ for(const row of plan.rows){
+  const p=row.printer;
+  if(row.job||row.active||rules.disabled?.[p.id]||!['idle','finished','printing','preparing'].includes(p.state)||(['printing','preparing'].includes(p.state)&&!Number.isFinite(p.remaining_seconds)))continue;
+  for(const g of candidates)for(const o of g.candidates.filter(x=>x.f.printer===p.id)){
+   choices.push({row,g,o,rank:salesRank(g.sale),pref:preferred(g,p.id,rules),finish:(p.remaining_seconds||0)+o.seconds});
+  }
+ }
+ choices.sort((a,b)=>b.rank-a.rank||a.pref-b.pref||a.finish-b.finish||b.o.batch-a.o.batch);
+ for(const x of choices){
+  if(x.row.job||used.has(x.g.key))continue;
+  used.add(x.g.key);
+  x.row.job={...x.o,key:x.g.key,listingId:x.g.listingId,title:x.g.title,color:x.g.color,qty:x.o.batch,cover:0,surplus:0,allocations:[],sale:x.g.sale,forecast:true};
+ }
+ return plan;
+}
+
 function orderPositions(lines,expanded=false){return {first:lines.slice(0,1),extra:expanded?lines.slice(1):[],remaining:Math.max(0,lines.length-1)};}
-if(typeof module!=='undefined'&&module.exports){module.exports={setInfo,demand,options,makePlan,colorName,orderPositions};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs};return;}
 const $t=id=>document.getElementById(id);
 let search='',orderFilter='all',orderSort='ship';
+let ignoredSales={};
+const salesDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const expandedOrders=new Set();
 let settings={preferred:{},parts:{},disabled:{},surplus:false,slicer:{}},done={},active={},snapshot=null,live=null,tools=null,power=null,errors={},refreshing=false,lastPlan=null,lastDemand=null;
 const storageKey='pp-test-management-v1';
-try{const x=JSON.parse(localStorage.getItem(storageKey)||'{}');settings={...settings,...x.settings};done=x.done||{};active=x.active||{};}catch{}
-function save(){try{localStorage.setItem(storageKey,JSON.stringify({settings,done,active}));}catch{flash('Testdaten konnten nicht im Browser gespeichert werden.',true);}}
+try{const x=JSON.parse(localStorage.getItem(storageKey)||'{}');settings={...settings,...x.settings};done=x.done||{};active=x.active||{};ignoredSales=x.ignoredSales||{};}catch{}
+function save(){try{localStorage.setItem(storageKey,JSON.stringify({settings,done,active,ignoredSales}));}catch{flash('Testdaten konnten nicht im Browser gespeichert werden.',true);}}
 function status(label,ok,detail){return '<div class="tm-source"><span class="tm-dot '+(ok?'good':'muted')+'"></span><div><b>'+esc(label)+'</b><small>'+esc(detail)+'</small></div></div>';}
 const fmtTime=s=>Number.isFinite(s)?printerRemaining(s):'–';
 const fmtMoney=n=>Number.isFinite(n)?n.toLocaleString('de-DE',{style:'currency',currency:'EUR'}):'Kosten offen';
@@ -172,9 +246,12 @@ function render(){
  const fresh=Boolean(!errors.status&&snapshot.authorized&&snapshot.last_sync&&Date.now()/1000-Number(snapshot.last_sync)<3600&&!snapshot.sync?.error);
  const masterOK=Boolean(tools&&!errors['print-tools']);
  const plannerTools=masterOK&&fresh&&live?.connected&&!errors.printers?tools:{files:[],component_links:[],order_master_defaults:[]};
- const plan=makePlan(data.groups,printers,plannerTools,settings,active);lastPlan=plan;lastDemand=data;
+ const productionPrinters=printers.filter(p=>!['A1','A1 mini'].includes(p.id));
+ const plan=makePlan(data.groups,productionPrinters,plannerTools,settings,active);
+ if(masterOK&&fresh&&live?.connected&&!errors.printers)addSalesJobs(plan,snapshot,plannerTools,data.groups,settings,active,Object.fromEntries(Object.entries(ignoredSales).filter(([,day])=>day===salesDay())));
+ lastPlan=plan;lastDemand=data;
  const files=(tools?.files||[]).filter(f=>!f.is_history);
- const sources=status('Etsy',fresh,errors.status|| (snapshot.last_sync?'Abgleich '+new Date(snapshot.last_sync*1000).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'Kein bestätigter Abgleich'))+status('Druckerfarm',!!live?.connected&&!errors.printers,errors.printers||printers.length+' Drucker · '+printers.filter(p=>p.configured).length+' zugeordnet')+status('Masterdateien',masterOK,errors['print-tools']||files.length+' aktive 3MF')+status('Filament',masterOK&&!!tools?.filaments_library?.length,(tools?.filaments_library||[]).length+' Farbdaten · AMS aus HA')+status('Stromüberwachung',!!power&&!errors['power-monitor'],Number.isFinite(power?.watts)?power.watts.toLocaleString('de-DE')+' W aktuell · nur Anzeige':'Keine Messwerte');
+ const sources=status('Etsy',fresh,errors.status|| (snapshot.last_sync?'Abgleich '+new Date(snapshot.last_sync*1000).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'Kein bestätigter Abgleich'))+status('Druckerfarm',!!live?.connected&&!errors.printers,errors.printers||printers.length+' Drucker · '+printers.filter(p=>p.configured).length+' zugeordnet')+status('Masterdateien',masterOK,errors['print-tools']||files.length+' aktive 3MF')+status('Filament',masterOK&&!!tools?.filaments_library?.length,(tools?.filaments_library||[]).length+' Farbdaten · AMS aus HA');
  const ruleGroups=data.groups.filter(g=>g.qty>0);
  const rules=ruleGroups.map(g=>'<div class="tm-rule"><b>'+esc(g.title)+(g.color?' · '+esc(g.color):'')+'</b><label>Bevorzugt<select data-tm-pref="'+esc(g.partId||g.listingId)+'"><option value="">Automatisch</option>'+printers.map(p=>'<option value="'+esc(p.id)+'"'+(settings.preferred?.[g.partId||g.listingId]===p.id?' selected':'')+'>'+esc(p.id)+'</option>').join('')+'</select></label>'+(g.partId?'<label>Setmenge<select data-tm-part="'+esc(g.partId)+'"><option value="auto"'+(!settings.parts[g.partId]||settings.parts[g.partId]==='auto'?' selected':'')+'>Automatisch</option><option value="each"'+(settings.parts[g.partId]==='each'?' selected':'')+'>Je Figur</option><option value="once"'+(settings.parts[g.partId]==='once'?' selected':'')+'>Einmal je Set</option></select></label>':'')+'</div>').join('');
  const needs=data.groups.map(g=>'<article class="tm-need">'+picture(g.image,g.product)+'<div><b title="'+esc(g.title)+'">'+g.qty+' × '+esc(shortTitle(g.title))+'</b><small>'+colorDot(g.color)+esc(displayColor(g.color)||'Standard')+'</small>'+(g.running?'<small>'+g.running+' im Druck</small>':'')+(g.warning||((plan.left.get(g.key)||0)>0&&g.qty)?reviewButton(g.key):'')+(g.testDone?'<small>'+g.testDone+' im Test fertig</small>':'')+'</div></article>').join('');
@@ -193,24 +270,26 @@ function render(){
  }).join('');
  const cards=plan.rows.map(({printer:p,job:j,active:a})=>{
   const running=['printing','preparing','paused'].includes(p.state),blocked=settings.disabled?.[p.id],pstate=printerStateLabels[p.state]||'Status unklar';
-  const current=a?'<b>'+a.qty+' × '+esc(a.title)+'</b> · Testzuordnung':esc(p.filename||'Datei nicht gemeldet');
+  const current=a?'<b>'+a.qty+' × '+esc(a.title)+'</b> · Zugeordnet':esc(p.filename||'Datei nicht gemeldet');
   const image=typeof connectImages!=='undefined'?connectImages[p.id]:null;
   const progress=Number.isFinite(p.progress)?Math.max(0,Math.min(100,p.progress)):null;
   const choices=running&&!a?'<select data-tm-running="'+esc(p.id)+'"><option value="">Laufenden Druck zuordnen …</option>'+data.groups.filter(g=>g.qty&&!g.warning).map(g=>'<option value="'+esc(g.key)+'">'+esc(g.title+' '+g.color)+' · '+g.qty+' offen</option>').join('')+'</select>':'';
   return '<article class="tm-printer" data-tm-printer="'+esc(p.id)+'"><div class="tm-printer-head">'+(image?'<img class="tm-printer-photo" src="/local/print-pulse-farm/'+esc(image)+'" alt="" loading="lazy">':'')+'<div><b>'+esc(p.id)+'</b><small class="tm-printer-state '+esc(p.state)+'">'+esc(pstate)+'</small></div><label class="tm-disable"><input type="checkbox" data-tm-disable="'+esc(p.id)+'"'+(blocked?' checked':'')+'> Sperren</label></div>'+
    (running||a?'<div class="tm-current"><small>Aktuell</small><div>'+current+'</div>'+(running?'<small>'+esc(fmtTime(p.remaining_seconds))+' Restzeit'+(Number.isFinite(p.progress)?' · '+p.progress+' %':'')+'</small>'+(progress!==null?'<div class="tm-progress"><span style="width:'+progress+'%"></span></div>':''):'<small>HA: '+esc(pstate)+' · Ergebnis bestätigen</small>')+choices+(a?'<div class="tm-actions"><button type="button" class="secondary small" data-tm-finish="'+esc(p.id)+'"'+(!['idle','finished'].includes(p.state)||errors.printers?' disabled':'')+'>Test fertig</button><button type="button" class="secondary small" data-tm-cancel="'+esc(p.id)+'">Zuordnung lösen</button></div>':'')+'</div>':'')+
-   (j?'<div class="tm-job"><small>'+(running||a?'Danach':'Jetzt empfohlen')+'</small><strong>'+j.qty+' × '+esc(j.title)+(j.color?' · '+esc(j.color):'')+'</strong><span>'+esc(fmtTime(j.seconds))+' · '+esc(fmtMoney(j.cost))+' je Platte</span><small>'+esc(j.f.filename)+'</small><small>'+j.cover+' für Bestellungen'+(j.surplus?' · '+j.surplus+' Überschuss':'')+' · '+(j.requiresColorCheck?'Farbe im Slicer prüfen':'Farbmetadaten passend')+'</small><small>'+esc([...new Set(j.allocations.map(x=>'#'+x.orderId))].join(', '))+'</small><div class="tm-actions">'+openLink(j,p.id)+(!a&&!running?'<button type="button" class="secondary small" data-tm-start="'+esc(p.id)+'">Test zuordnen</button>':'')+'</div><label>Slicer <select data-tm-slicer="'+esc(p.id)+'">'+[['bambu','Bambu Studio'],['orca','OrcaSlicer'],['snapmaker','Snapmaker Orca']].map(([v,n])=>'<option value="'+v+'"'+((settings.slicer?.[p.id]||(p.id==='Snapmaker U1'?'snapmaker':'bambu'))===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label></div>':'<div class="tm-no-job">'+esc(blocked?'Für Test gesperrt':!['idle','finished','printing','preparing'].includes(p.state)?'Nicht verfügbar':!fresh?'Etsy-Daten nicht aktuell':!masterOK?'Masterdaten fehlen':'Kein eindeutiger passender Druckjob')+'</div>')+'</article>';
+   (j?'<div class="tm-job"><small>'+(running||a?'Danach':'Jetzt empfohlen')+' · '+(j.forecast?'Verkaufstrend':'Offene Aufträge')+'</small><strong>'+j.qty+' × '+esc(shortTitle(j.title))+(j.color?' · '+esc(displayColor(j.color)):'')+'</strong><span>'+esc(fmtTime(j.seconds))+' · '+esc(fmtMoney(j.cost))+' je Platte</span>'+
+   (j.forecast?'<div class="tm-sale-numbers"><span><b>'+j.sale.h+'</b>24 h</span><span><b>'+j.sale.d+'</b>3 Tage</span><span><b>'+j.sale.w+'</b>7 Tage</span><span><b>'+j.sale.m+'</b>30 Tage</span></div><small>Verkaufte Etsy-Einheiten, kein gemessener Lagerbedarf.</small>':'<small>'+j.cover+' Teile für offene Aufträge'+(j.surplus?' · '+j.surplus+' zusätzlich':'')+(j.requiresColorCheck?' · Farbe im Slicer prüfen':'')+'</small>')+
+   '<div class="tm-actions">'+openLink(j,p.id)+(!a&&!running&&!j.forecast?'<button type="button" class="secondary small" data-tm-start="'+esc(p.id)+'">Druck zuordnen</button>':'')+(j.forecast?'<button type="button" class="secondary small" data-tm-skip-sale="'+esc(j.key)+'">Heute nicht nötig</button>':'')+'</div><details><summary>Datei &amp; Slicer</summary><small>'+esc(j.f.filename)+'</small><label>Slicer <select data-tm-slicer="'+esc(p.id)+'">'+[['bambu','Bambu Studio'],['orca','OrcaSlicer'],['snapmaker','Snapmaker Orca']].map(([v,n])=>'<option value="'+v+'"'+((settings.slicer?.[p.id]||(p.id==='Snapmaker U1'?'snapmaker':'bambu'))===v?' selected':'')+'>'+n+'</option>').join('')+'</select></label></details></div>':'<div class="tm-no-job">'+esc(blocked?'Gesperrt':!['idle','finished','printing','preparing'].includes(p.state)?'Nicht verfügbar':!fresh?'Etsy-Daten nicht aktuell':!masterOK?'Masterdaten fehlen':'Noch kein passender Druckvorschlag')+'</div>')+'</article>';
  }).join('');
  const unplanned=data.groups.filter(g=>(plan.left.get(g.key)||0)>0).map(g=>'<li>'+plan.left.get(g.key)+' × '+esc(g.title+' '+g.color)+(g.warning?' · prüfen':' · keine weitere passende Platte zugeordnet')+'</li>').join('');
  const qty=data.groups.reduce((n,g)=>n+g.qty,0);
  const jobs=plan.rows.filter(x=>x.job),secs=jobs.reduce((n,x)=>n+x.job.seconds,0);
  const dueSoon=data.orders.filter(x=>Number(x.order.ship_by)>0&&calendarDaysUntil(Number(x.order.ship_by))<=2).length;
  const stat=(icon,n,label,tone)=>'<div class="tm-stat '+tone+'"><span class="tm-stat-icon" aria-hidden="true">'+icon+'</span><div><strong>'+esc(n)+'</strong><small>'+esc(label)+'</small></div></div>';
- const html='<div class="tm-stats">'+stat('▤',String(data.orders.length),'Offene Bestellungen','violet')+stat('◈',String(qty),'Zu druckende Teile','blue')+stat('◷',jobs.length?fmtTime(secs):'–','Druckzeit geplanter Platten','mint')+stat('▦',String(dueSoon),'Bis übermorgen fällig','sand')+'</div>'+
- '<section class="tm-panel tm-orders-panel"><div class="tm-section-head"><h3>Offene Bestellungen <small>'+filtered.length+' / '+data.orders.length+'</small></h3><div class="tm-filters">'+[['all','Alle'],['pending','Noch offen'],['ready','Test fertig']].map(([v,n])=>'<button type="button" data-tm-filter="'+v+'" aria-pressed="'+String(orderFilter===v)+'">'+n+'</button>').join('')+'<select id="tm-sort" aria-label="Bestellungen sortieren"><option value="ship"'+(orderSort==='ship'?' selected':'')+'>Versand zuerst</option><option value="new"'+(orderSort==='new'?' selected':'')+'>Neueste</option></select></div></div><div class="tm-order-strip" id="tm-order-strip">'+(orders||'<p class="hint">Keine passenden Bestellungen.</p>')+'</div><div class="tm-strip-nav"><button type="button" data-tm-scroll="-1" aria-label="Vorherige Bestellungen">‹</button><small>Weitere Bestellungen seitlich ansehen</small><button type="button" data-tm-scroll="1" aria-label="Weitere Bestellungen">›</button></div></section>'+
- '<section class="tm-panel tm-plan-panel"><div class="tm-section-head"><h3>Druckplan <small>'+jobs.length+' Vorschläge</small></h3><span class="tm-live-pill">Automatische Planung</span></div><p class="hint">Aktueller Druck und nächste Platte je Drucker. Keine automatische Druckersteuerung.</p><div class="tm-printer-grid">'+cards+'</div></section>'+
- '<div class="tm-bottom"><section class="tm-panel tm-sources"><h3>Live-Status</h3>'+sources+'</section><section class="tm-panel"><h3>Produktionsbedarf <small>'+qty+' Teile</small></h3><div class="tm-need-grid">'+(needs||'<p class="hint">Kein bestätigter Bedarf.</p>')+'</div></section><section class="tm-panel"><h3>Drucker &amp; Regeln</h3><p class="hint">Welcher Drucker soll welches Teil bevorzugt drucken?</p><button class="tm-open" type="button" id="tm-rules-open">Planungsregeln öffnen ›</button><div id="tm-rules-content" hidden><label class="tm-check"><input type="checkbox" id="tm-surplus"'+(settings.surplus?' checked':'')+'> Volle Druckplatte mit Überschuss erlauben</label>'+rules+'<p class="hint">Regeln und Testbuchungen bleiben lokal in diesem Browser.</p><button class="secondary small" id="tm-reset" type="button">Testdaten zurücksetzen</button></div>'+(unplanned?'<h3 class="tm-unplanned-title">Noch nicht eingeplant</h3><ul class="tm-unplanned">'+data.groups.filter(g=>(plan.left.get(g.key)||0)>0).map(g=>'<li>'+plan.left.get(g.key)+' × '+esc(shortTitle(g.title)+' '+displayColor(g.color))+' '+reviewButton(g.key)+'</li>').join('')+'</ul>':'')+'</section></div>'+
- (data.reviews.length?'<section class="tm-panel tm-review"><h3>Bitte prüfen <small>'+data.reviews.length+'</small></h3>'+data.reviews.map(r=>'<div class="tm-review-line"><span>#'+esc(r.orderId)+' · '+esc(shortTitle(r.title))+': '+esc(r.message)+'</span><button type="button" class="tm-review-button" data-tm-order="'+esc(r.orderId)+'">Prüfen</button></div>').join('')+'</section>':'');
+ const html='<div class="tm-simple-status">'+sources+'</div>'+
+ '<section class="tm-panel tm-plan-panel"><div class="tm-section-head"><h3>Deine nächsten Drucke <small>'+jobs.length+' Vorschläge</small></h3><span class="tm-live-pill">Automatisch</span></div><div class="tm-printer-grid">'+cards+'</div></section>'+
+ '<div id="tm-rules-content" hidden><label class="tm-check"><input type="checkbox" id="tm-surplus"'+(settings.surplus?' checked':'')+'> Volle Druckplatte mit Überschuss erlauben</label>'+rules+'<p class="hint">Nur lokal in diesem Browser.</p><button class="secondary small" id="tm-reset" type="button">Testdaten zurücksetzen</button></div>'+
+ ((unplanned||data.reviews.length)?'<details class="tm-panel tm-simple-more"><summary>Offene Zuordnungen ('+data.groups.filter(g=>(plan.left.get(g.key)||0)>0).length+' Teilegruppen)</summary><div class="tm-need-grid">'+needs+'</div>'+data.reviews.map(r=>'<div class="tm-review-line"><span>'+esc(shortTitle(r.title))+': '+esc(r.message)+'</span><button type="button" class="tm-review-button" data-tm-order="'+esc(r.orderId)+'">Prüfen</button></div>').join('')+'</details>':'');
+
  const scroll=$t('tm-order-strip')?.scrollLeft||0;
  updateHTML($t('tm-content'),html);
  if($t('tm-order-strip'))$t('tm-order-strip').scrollLeft=scroll;
@@ -218,7 +297,7 @@ function render(){
 }
 async function refresh(full=true){
  if(refreshing||document.hidden||workspace!=='test-management')return;refreshing=true;
- const endpoints=full||!tools||errors['print-tools']?['status','printers','print-tools','power-monitor']:['status','printers','power-monitor'];
+ const endpoints=full||!tools||errors['print-tools']?['status','printers','print-tools']:['status','printers'];
  const btn=$t('tm-refresh');btn.disabled=true;
  try{
   for(const key of endpoints){
@@ -267,6 +346,7 @@ $t('tm-dialog').addEventListener('change',handleChange);
 function handleClick(e){
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.tmExpand!==undefined){const id=b.dataset.tmExpand;if(expandedOrders.has(id))expandedOrders.delete(id);else expandedOrders.add(id);render();const next=[...$t('tm-content').querySelectorAll('[data-tm-expand]')].find(x=>x.dataset.tmExpand===id);next?.focus({preventScroll:true});return;}
+ if(b.dataset.tmSkipSale!==undefined){ignoredSales[b.dataset.tmSkipSale]=salesDay();save();render();return;}
  if(b.dataset.tmFilter){orderFilter=b.dataset.tmFilter;render();return;}
  if(b.dataset.tmScroll){$t('tm-order-strip')?.scrollBy({left:Number(b.dataset.tmScroll)*360,behavior:'smooth'});return;}
  if(b.dataset.tmReview!==undefined){inspectGroup(b.dataset.tmReview);return;}
@@ -280,8 +360,8 @@ function handleClick(e){
   for(const r of g.rows)done[r.id]={qty:N(done[r.id]?.qty)+r.qty};
   save();$t('tm-dialog').close();render();return;
  }
- if(b.id==='tm-reset'){if(!confirm('Nur die lokalen Testregeln und Testbuchungen zurücksetzen?'))return;settings={preferred:{},parts:{},disabled:{},surplus:false,slicer:{}};done={};active={};save();if($t('tm-dialog').open)$t('tm-dialog').close();render();return;}
- const start=b.dataset.tmStart;if(start){const row=lastPlan?.rows.find(x=>x.printer.id===start);if(!row?.job||active[start]||!['idle','finished'].includes(row.printer.state))return;const j=row.job;assign(start,j.key,j.cover,j.allocations,j.title+' '+j.color);return;}
+ if(b.id==='tm-reset'){if(!confirm('Nur die lokalen Testregeln und Testbuchungen zurücksetzen?'))return;settings={preferred:{},parts:{},disabled:{},surplus:false,slicer:{}};done={};active={};ignoredSales={};save();if($t('tm-dialog').open)$t('tm-dialog').close();render();return;}
+ const start=b.dataset.tmStart;if(start){const row=lastPlan?.rows.find(x=>x.printer.id===start);if(!row?.job||row.job.forecast||active[start]||!['idle','finished'].includes(row.printer.state))return;const j=row.job;assign(start,j.key,j.cover,j.allocations,j.title+' '+j.color);return;}
  const finish=b.dataset.tmFinish;if(finish&&active[finish]){const p=live?.printers?.find(x=>x.id===finish);if(errors.printers||!p||!['idle','finished'].includes(p.state)){flash('Drucker muss bereit oder fertig sein.',true);return;}if(!confirm('Sind die zugeordneten Teile vollständig und fehlerfrei? Nur Teststatus wird geändert.'))return;for(const x of active[finish].allocations||[])done[x.id]={qty:N(done[x.id]?.qty)+N(x.qty)};delete active[finish];save();render();return;}
  const cancel=b.dataset.tmCancel;if(cancel){delete active[cancel];save();render();}
 }

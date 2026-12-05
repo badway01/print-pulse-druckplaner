@@ -31,3 +31,13 @@ assert.deepEqual(orderPositions(positions.slice(0,1)),{first:[positions[0]],extr
 assert.equal(positions.length,4);
 const multi={products:[p],orders:[{id:'multi',items:positions.map(x=>({...line,transaction_id:x.id}))}]};
 assert.equal(demand(multi).groups[0].qty,24);
+
+const {salesCandidates,addSalesJobs}=require('../print_pulse_druckplaner/web/test-management.js');
+const history={products:[{id:'1',title:'Katze',state:'active',items:[{id:'v',enabled:1,label:'Farbe: Grün',sold24h:2,sold3:5,sold7:7,sold30:20}]}]};
+const historyTools={files:tools.files};
+const hist=salesCandidates(history,historyTools,[],{},{});assert.equal(hist.length,1);assert.equal(hist[0].sale.h,2);
+const hp=makePlan([],[{id:'P1S New',state:'idle'},{id:'H2D',state:'offline'}],historyTools,{});
+addSalesJobs(hp,history,historyTools,[],{}, {},{});assert.equal(hp.rows[0].job.forecast,true);assert.equal(hp.rows[0].job.qty,3);assert.equal(hp.rows[1].job,null);
+assert.equal(salesCandidates(history,historyTools,[{listingId:'1',qty:1}],{},{}).length,0);
+assert.equal(salesCandidates(history,historyTools,[],{},{[hist[0].key]:true}).length,0);
+assert.equal(salesCandidates({products:[{...history.products[0],made_to_order:true}]},historyTools,[],{},{}).length,0);

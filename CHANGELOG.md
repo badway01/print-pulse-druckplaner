@@ -1,3 +1,8 @@
+## 0.14.33 – Druckertool auf das Wesentliche reduziert
+
+- Fünf Hauptreiter: Drucker (Startseite), Produktion, Filament, Strom, Statistik. Bisherige Daten und Ansichten bleiben intern erhalten; Modelle/3MF sind über Einstellungen erreichbar. Strom erhält einen eigenen Reiter.
+- Produktion zeigt nur aktuelle und nächste Druckaufträge je aktivem Drucker (ohne A1/A1 mini). Bestellkarten entfallen; offene Zuordnungen sind eingeklappt erreichbar. Verkaufsbasierte Plattenvorschläge nutzen echte variantengenaue Etsy-Verkaufsmengen der letzten 24 Stunden, 3, 7 und 30 Tage sowie eindeutig passende Masterdateien. Auftragsbedarf hat Vorrang. Vorschläge sind keine gemessenen Bestandslücken, keine automatische Druckersteuerung. Heute nicht benötigte Vorschläge lassen sich lokal ausblenden.
+
 ## 0.14.32 – Kompakte Bestellkarten im Test Management
 
 - Pro Bestellung wird zunächst nur die erste offene Position angezeigt. Weitere Positionen lassen sich pro Karte ein- und ausklappen; der Zustand bleibt beim Datenabgleich erhalten.

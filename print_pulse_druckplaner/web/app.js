@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let model=null,filter='all',busy=false,polling=false,sortTimer=null,quantityContext=null;
 let order=[];
-let workspace='production',filamentView='colors',filamentData=null,filamentBusy=false,filamentLoading=false;
+let workspace='printers',filamentView='colors',filamentData=null,filamentBusy=false,filamentLoading=false;
 let filamentSort='default';
 try{const saved=localStorage.getItem('pp-filament-sort');if(['default','stock-desc','stock-asc','internal-code','manufacturer-code','hex-code'].includes(saved))filamentSort=saved;}catch{}
 let printTools={profiles:[],files:[],component_links:[],order_master_defaults:[],filaments_library:[]}, masterContext=null,masterSources=[],masterColorEditFileId=null,masterBusy=false,masterUploadPending=null;
@@ -1375,6 +1375,7 @@ async function filamentAction(data,trigger=null){
 function showWorkspace(value){
  workspace=value;
  document.body.classList.toggle('tm-workspace-active',value==='test-management');
+ document.body.classList.toggle('pp-simple-workspace',!['production','stock','orders','queue','catalog','calculator'].includes(value));
  for(const b of document.querySelectorAll('[data-workspace]')){const chosen=b.dataset.workspace===value;b.classList.toggle('selected',chosen);b.setAttribute('aria-pressed',String(chosen));}
  // Keep the selected tab in view without scrolling the entire page vertically.
  if(window.matchMedia('(max-width:759px)').matches){
@@ -1388,7 +1389,8 @@ function showWorkspace(value){
  const production=value==='production';
  for(const id of ['dashboard-title','dashboard-orders-summary'])$(id).hidden=!production;
  const powerPanel=document.getElementById('pp-power-shell');
- if(powerPanel)powerPanel.hidden=!production;
+ if(powerPanel)powerPanel.hidden=!(production||value==='power');
+ $('dashboard-heading').hidden=!production;
  $('summary').hidden=true;
  $('priority-shell').hidden=value!=='queue';
  $('pp-test-shell').hidden=value!=='test-management';
@@ -3110,7 +3112,8 @@ $('printer-config-form').addEventListener('submit',async event=>{
 $('pp-power-shell').after($('etsy-stock-banner'));
 $('stats-filament-mount').append($('filament-statistics'));
 $('optional-stock-open').addEventListener('click',()=>{$('settings').close();showWorkspace('stock');});
-showWorkspace('production');
+$('optional-models-open').addEventListener('click',()=>{$('settings').close();showWorkspace('catalog');});
+showWorkspace('printers');
 load(true);loadPrintTools();loadPrinters();setInterval(()=>{if(workspace!=='test-management')load(false);},15000);
 setInterval(()=>{if(workspace!=='test-management')loadPrinters();},20000);
 setInterval(refreshShippingDay,30000);

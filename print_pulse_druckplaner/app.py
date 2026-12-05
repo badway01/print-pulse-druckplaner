@@ -1138,6 +1138,8 @@ def overview():
         listing['etsy_reference_qty']=etsy_refs.get((listing['id'],''),listing['etsy_qty'])
         sales=sales_by_listing[listing['id']]
         listing['sold30']=sum(t['qty'] for t in sales if t['created']>=now-30*86400)
+        listing['sold24h']=sum(t['qty'] for t in sales if t['created']>=now-86400)
+        listing['sold3']=sum(t['qty'] for t in sales if t['created']>=now-3*86400)
         listing['sold7']=sum(t['qty'] for t in sales if t['created']>=now-7*86400)
         listing['unmatched']=sum(t['qty'] for t in sales if t['status']=='open' and not t['item_id'])
         listing['review']=review_by_listing[listing['id']]
@@ -1145,6 +1147,8 @@ def overview():
         for item in items_by_listing[listing['id']]:
             item['etsy_reference_qty']=etsy_refs.get((listing['id'],item['id']),item['etsy_qty'])
             lines=sales_by_item[item['id']]
+            item['sold24h']=sum(t['qty'] for t in lines if t['created']>=now-86400)
+            item['sold3']=sum(t['qty'] for t in lines if t['created']>=now-3*86400)
             item['sold7']=sum(t['qty'] for t in lines if t['created']>=now-7*86400)
             item['sold30']=sum(t['qty'] for t in lines if t['created']>=now-30*86400)
             # Pieces already transferred out of stock are no longer reservations.
