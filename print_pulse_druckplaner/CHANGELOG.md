@@ -1,3 +1,9 @@
+## 0.14.38 – Druckplanung auch offline und automatische Filamentprognose
+
+- Reiter Produktion heißt Druckplanung. Empfehlungen sind auch für ausgeschaltete oder nicht erreichbare Drucker sichtbar; Status und Datenalter bleiben gekennzeichnet. Bei gleicher Eignung werden verfügbare Drucker bevorzugt. Keine automatische Druckersteuerung.
+- Filament: automatische Prognose beim Öffnen des Reiters direkt unter der Druckhistorie, wählbare Reichweite und geschätzte Lieferzeit, 7/14/30-Tage-Verbrauch, offene Bestellungen, Einkaufsliste und Lieferungen; 15 % Reserve. Explizites Hinzufügen zur Einkaufsliste.
+- Mehrere Cloud-Farbcodes je Lagerfarbe sichtbar. Wechselnde Farbcodes lassen sich von der pauschalen Zuordnung ausnehmen; Einzelkorrekturen je Druck und Farb-/Materialcode bleiben nach Cloud-Synchronisation erhalten und wirken in Statistik und Prognose. Kein automatischer Bestandsabzug.
+
 ## 0.14.37 – Gemeinsame Filament-Statistik und Farbzuordnung
 
 - Druckhistorie, Cloud-Anmeldung, manueller Abgleich und Farbzuordnungen ganz oben im Filament-Reiter. Die Statistik verwendet direkt die gespeicherten Bambu-Drucke, kombiniert mit tatsächlichen Wareneingängen und Leerbuchungen. Einheitlicher Zeitraum Heute, 7 Tage, 30 Tage, Jahr und Gesamt. Manuelle Druckzähler bleiben erhalten, werden aber bei Cloud-Nutzung nicht doppelt addiert.

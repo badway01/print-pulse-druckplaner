@@ -1218,9 +1218,11 @@ function filamentStockValue(rows){
 const filamentSpoolCart='<svg class="spool-cart" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h3l3 16h18l3-11H8"/><circle cx="13" cy="27" r="2"/><circle cx="25" cy="27" r="2"/><circle cx="18" cy="13" r="5"/><circle cx="18" cy="13" r="2"/></svg>';
 function filamentLine(f,inCart){
  const name=esc(f.brand)+' · '+esc(f.color);
- const swatch=`<span class="filament-swatch" style="background:${esc(f.color_hex)}" aria-hidden="true"></span>`;
+ const swatch=/^#[0-9A-Fa-f]{6}$/.test(f.color_hex||"")?`<svg class="filament-swatch" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="${esc(f.color_hex)}"/></svg>`:`<span class="filament-swatch" aria-hidden="true"></span>`;
  const code=filamentManufacturerCode(f);
- const intro=`<div class="filament-identity">${swatch}<div><strong>${esc(f.color)}${f.internal_code?` <em class="filament-internal-code">Intern ${esc(f.internal_code)}</em>`:""}</strong><small>${esc(f.brand)} · ${esc(f.material)}</small><small class="filament-identity-codes">HEX ${esc((f.color_hex||'').toUpperCase())}${code?` · Hersteller ${esc(code)}`:''} </small>${f.notes?`<small title="${esc(f.notes)}">Notiz: ${esc(f.notes)}</small>`:""}</div></div>`;
+ const aliases=(f.bambu_aliases||[]).map(x=>esc(x.color_hex)).join(", ");
+ const aliasHtml=aliases?`<small class="filament-identity-codes">Bambu-Farbcodes: ${aliases}</small>`:"";
+ const intro=`<div class="filament-identity">${swatch}<div><strong>${esc(f.color)}${f.internal_code?` <em class="filament-internal-code">Intern ${esc(f.internal_code)}</em>`:""}</strong><small>${esc(f.brand)} · ${esc(f.material)}</small><small class="filament-identity-codes">HEX ${esc((f.color_hex||'').toUpperCase())}${code?` · Hersteller ${esc(code)}`:''} </small>${aliasHtml}${f.notes?`<small title="${esc(f.notes)}">Notiz: ${esc(f.notes)}</small>`:""}</div></div>`;
  const shop=f.purchase_url?`<a class="filament-shop" href="${esc(f.purchase_url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Shop ↗</a>`:
   (inCart?'':`<span class="filament-shop filament-shop-placeholder" aria-hidden="true"></span>`);
  const opened=Number(f.open_qty)||0;
@@ -1304,7 +1306,7 @@ function renderFilaments(){
 async function loadFilaments(){
  if(filamentLoading||filamentBusy||$('filament-editor').open)return;
  filamentLoading=true;
- try{filamentData=await api('filaments');renderFilaments();}
+ try{filamentData=await api('filaments');renderFilaments();window.ppFilamentForecast?.refresh?.();}
  catch(err){$('filament-message').textContent='Filamente konnten nicht geladen werden: '+err.message;}
  finally{filamentLoading=false;}
 }
@@ -1342,6 +1344,8 @@ async function filamentAction(data,trigger=null){
    }
   }
   renderFilaments();
+  window.ppFilamentForecast?.refresh?.(true);
+  if(['save','delete','color_hex'].includes(data.action))window.ppBambuHistory?.refresh?.();
   if(data.action==='empty')window.ppFilamentStats?.refresh?.(true);
   const after=filamentData?.filaments?.find(f=>f.id===data.id);
   const automaticallyListed=(data.action==='open'||data.action==='save')&&
@@ -1408,7 +1412,7 @@ function showWorkspace(value){
  $('calculator-shell').hidden=value!=='calculator';
  if(value==='calculator'){if(typeof economyLoaded!=='undefined'&&economyLoaded)econRefresh();else loadEconomics();}
  if(value==='catalog'){renderCatalog();loadPrintTools();}
- if(value==='filament'){loadFilaments();window.ppBambuHistory?.refresh?.();}
+ if(value==='filament'){loadFilaments();window.ppBambuHistory?.refresh?.();window.ppFilamentForecast?.refresh?.(true);}
  if(value!=='printers')closePrinterDetails();
  if(value==='printers'){showThemeMode();renderPrinterMonitor();loadPrinters();}
  if(value==='farm'&&typeof loadFarmStats==='function'){

@@ -35,7 +35,7 @@
   const rows=candidates.map(f=>'<div class="fp-line"><span class="fp-swatch" style="background:'+h(f.color_hex)+'"></span>'+
     '<div class="fp-name"><b>'+h(f.color)+'</b><small>'+h(f.brand)+' · '+h(f.material)+
     (f.internal_code?' · Code '+h(f.internal_code):'')+'</small>'+
-    '<small>Etsy-Bedarf 90 T.: '+f.historical_g+' g · Bambu 7 T.: '+(f.cloud_7_g||0)+' g · Prognose '+p.days+' T.: '+f.forecast_g+
+    '<small>Etsy-Bedarf 90 T.: '+f.historical_g+' g · Bambu 7 T.: '+(f.cloud_7_g||0)+' g · Offen bestellt: '+(f.pending_spools||0)+' · Prognose '+p.days+' T.: '+f.forecast_g+
     ' g · '+f.stock_spools+' volle, '+f.open_spools+' angebrochene Spulen</small></div>'+
     '<div class="fp-quantity"><b>+'+f.add_spools+'</b><small>'+euros(f.price_cents)+'/Sp.</small></div></div>').join('');
   const totalCost=candidates.reduce((sum,f)=>sum+(f.price_cents??0)*f.add_spools,0);

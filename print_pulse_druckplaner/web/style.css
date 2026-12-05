@@ -4001,3 +4001,15 @@ html[data-theme=dark] #pp-cloud-search,html[data-theme=dark] #pp-cloud-form sele
 .bh-map-head strong,.bh-stat-color-head strong{flex:none;white-space:nowrap;font-size:12px}.bh-map-actions{display:flex;gap:7px;margin:9px 0 0;align-items:center}.bh-map-actions select{min-width:0;flex:1;width:100%;font-size:12px}
 .bh-stat-color .filament-stats-track{margin:5px 0 0 38px}.bh-stat-color-head b{font-size:12px}
 @media(max-width:600px){.bh-stat-status{align-items:flex-start;flex-wrap:wrap}.bh-map-actions{align-items:stretch;flex-direction:column}.bh-map-actions button{align-self:flex-end}.bh-overview>div{padding:7px}.bh-overview b{font-size:16px}.bh-overview small{font-size:10px}}
+
+/* Filament: per-print corrections and automatic purchase priorities. */
+.bh-map-links,.bh-pages{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.bh-job-summary{display:inline-flex;align-items:center;justify-content:space-between;width:calc(100% - 20px);gap:8px;vertical-align:middle}
+.bh-job-summary>span{min-width:0;overflow-wrap:anywhere}.bh-job-summary small{display:block;color:var(--muted);font-size:11px;font-weight:400}.bh-job-summary strong{white-space:nowrap;font-size:12px}
+.ff-controls{display:flex;gap:10px;flex-wrap:wrap}.ff-controls label{font-size:12px;flex:1;min-width:115px}.ff-controls select{width:100%;margin-top:4px}
+.ff-row{border:1px solid var(--line);border-radius:10px;padding:12px;margin:6px 0}
+.ff-state{font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap}.ff-urgent{color:var(--red,#a73530)}
+.ff-detail{display:flex;flex-wrap:wrap;gap:5px 12px;margin:8px 0;color:var(--muted)}
+.ff-action{display:flex;align-items:center;justify-content:space-between;gap:8px}.ff-action b{font-size:12px}
+#ff-more{justify-self:start}
+@media(max-width:600px){.ff-action{align-items:flex-start;flex-wrap:wrap}.ff-detail small{font-size:11px}.bh-job-summary small{font-size:10px}}
