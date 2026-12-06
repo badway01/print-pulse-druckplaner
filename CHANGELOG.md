@@ -1,3 +1,7 @@
+## 0.14.42 – Drucker direkt einschalten
+
+- Offline-Druckerkarten erhalten bei eindeutig zugeordnetem, ausgeschaltetem Shelly einen grünen Einschaltbutton. Startanzeige bis zur Online-Rückmeldung (maximal 90 Sekunden); bei eingeschaltetem Shelly ohne Druckerverbindung erscheint „Keine Verbindung“. Nur manuelles Einschalten, keine Ausschalt- oder automatische Druckfunktion. Bestehende Kamera- und Leistungsansicht bleibt erhalten.
+
 ## 0.14.41 – Druckmanager, Modelle und vereinfachte Druckerfarm
 
 - Druckmanager ist die Startseite. Reihenfolge: Druckmanager, Drucker, Filament, Statistik, Modelle, Strom. Separate Kamerasicherheitsansicht, doppelte Themenwahl und zusätzliche Detailansicht in der Farm ausgeblendet. Einzelne Druckerkarten öffnen weiterhin Kamera und Details; Strombalken bleiben.

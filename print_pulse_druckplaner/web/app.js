@@ -2644,7 +2644,7 @@ $('master-upload-input').addEventListener('change',()=>{masterUploadPending=null
 
 
 
-// Read-only printer monitor: all six monitored production printers,
+// Printer monitor: all six monitored production printers, with explicit Shelly power-on only.
 // full status details and persistent HA entity selection in the Drucker tab.
 const monitorPrinters=['H2D No1','H2D No2','P1S Old','P1S New','Snapmaker U1','X2D'];
 const monitorFields=[
@@ -2697,8 +2697,15 @@ function renderConnectPower(reading){
  return '<span class="pp-connect-power">'+chip(reading?.watts,'W','ϟ')+
   chip(reading?.amps,'A','⌁',reading?.amps_source==='calculated')+'</span>';
 }
+const ppPrinterStarting=new Map();
 function renderConnectCard(p){
- const state=printerStateLabels[p.state]||'Status unklar';
+ const offline=p.state==='offline';
+ const connected=printerLive?.connected===true;
+ if(!offline||((ppPrinterStarting.get(p.id)||0)<=Date.now()))ppPrinterStarting.delete(p.id);
+ const starting=connected&&offline&&ppPrinterStarting.has(p.id);
+ const canStart=connected&&offline&&p.switch_state==='off';
+ const state=starting?'Startet …':connected&&offline&&p.switch_state==='on'?'Keine Verbindung':printerStateLabels[p.state]||'Status unklar';
+ const powerAction=starting||canStart;
  const active=['printing','paused','preparing'].includes(p.state);
  const online=!['offline','setup','unknown'].includes(p.state);
  const progress=active&&Number.isFinite(p.progress)?Math.max(0,Math.min(100,p.progress)):null;
@@ -2706,14 +2713,15 @@ function renderConnectCard(p){
  const layer=active&&layers.layer!=null&&layers.total_layers!=null?String(layers.layer)+'/'+String(layers.total_layers):'';
  const image=connectImages[p.id];
  const bed=online&&Number.isFinite(p.temps?.bed)?'Bett: '+printerTemp(p.temps.bed):'';
- return '<button type="button" class="pp-connect-card '+esc(p.state)+'" data-connect-printer="'+esc(p.id)+'" aria-label="'+esc(p.id+', '+state+', Details öffnen')+'">'+
+ return '<div class="pp-connect-tile'+(powerAction?' has-power-control':'')+'"><button type="button" class="pp-connect-card '+esc(p.state)+'" data-connect-printer="'+esc(p.id)+'" aria-label="'+esc(p.id+', '+state+', Details öffnen')+'">'+
  '<span class="pp-connect-picture"><svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="12" y="6" width="40" height="51" rx="3"/><rect x="17" y="12" width="30" height="35" rx="2"/><path d="M20 40h24M32 17v12m-5 0h10M20 51h9"/></svg>'+
  (image?'<img src="/local/print-pulse-farm/'+image+'" alt="" loading="lazy">':'')+'</span>'+
  '<span class="pp-connect-info"><strong>'+esc(p.id)+'</strong>'+
  (bed?'<small>'+esc(bed)+'</small>':'')+'<span class="pp-connect-state">'+esc(state)+'</span>'+
  (active?'<span class="pp-connect-meta"><span>'+esc(progress===null?'–':progress+'%')+'</span><span>'+esc(layer)+'</span><span>'+esc(printerRemaining(p.remaining_seconds))+'</span></span>'+
  (progress!==null?'<span class="pp-connect-track" role="progressbar" aria-label="Druckfortschritt" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+progress+'%"></span></span>':'')+
- (p.filename?'<span class="pp-connect-file" title="'+esc(p.filename)+'">'+esc(p.filename)+'</span>':''):'')+'</span>'+renderConnectPower(p.power)+'</button>';
+ (p.filename?'<span class="pp-connect-file" title="'+esc(p.filename)+'">'+esc(p.filename)+'</span>':''):'')+'</span>'+renderConnectPower(p.power)+'</button>'+
+ (powerAction?'<button type="button" class="pp-connect-start" data-printer-power-on="'+esc(p.id)+'" aria-label="'+esc(p.id+' einschalten')+'"'+(starting?' disabled aria-busy="true"':'')+'><span aria-hidden="true">'+(starting?'':'⏻')+'</span> '+(starting?'Startet …':'Einschalten')+'</button>':'')+'</div>';
 }
 
 function renderFarmLoad(){
@@ -3050,7 +3058,28 @@ $('printer-full-view').addEventListener('click',()=>ppFarmView==='all'?closePrin
 $('pp-farm-printers').addEventListener('click',closePrinterDetails);
 $('pp-farm-security').addEventListener('click',()=>ppSetFarmView('security'));
 $('pp-printer-back').addEventListener('click',closePrinterDetails);
-$('printer-connect-grid').addEventListener('click',event=>{const card=event.target.closest('[data-connect-printer]');if(card)openPrinterDetails(card.dataset.connectPrinter);});
+$('printer-connect-grid').addEventListener('click',async event=>{
+ const start=event.target.closest('[data-printer-power-on]');
+ if(start){
+  const id=start.dataset.printerPowerOn;
+  const row=printerRows().find(p=>p.id===id);
+  if(!printerLive?.connected||row?.state!=='offline'||row.switch_state!=='off'||ppPrinterStarting.has(id))return;
+  ppPrinterStarting.set(id,Date.now()+90000);
+  renderPrinterMonitor();
+  try{
+   await api('printer-power-on',{printer:id});
+   flash(id+' wird eingeschaltet.');
+  }catch(err){
+   ppPrinterStarting.delete(id);
+   flash(err.message,true);
+  }
+  renderPrinterMonitor();
+  setTimeout(()=>loadPrinters(true),1000);
+  return;
+ }
+ const card=event.target.closest('[data-connect-printer]');
+ if(card)openPrinterDetails(card.dataset.connectPrinter);
+});
 $('printers-shell').addEventListener('click',event=>{
  const theme=event.target.closest('[data-farm-theme]');if(theme){selectThemeMode(theme.dataset.farmTheme);return;}
  const choice=event.target.closest('[data-pp-camera-select]');if(choice){ppCameraChoice=choice.dataset.ppCameraSelect;ppRenderCameras();return;}

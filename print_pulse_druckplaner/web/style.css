@@ -4058,3 +4058,14 @@ html[data-theme=dark] .pp-model-link{color:#8bcdf5}
 #pp-cloud-printer[multiple]{min-height:110px}
 .pp-models-active #pp-models-shell{padding:0 0 18px}
 @media(min-width:1350px){body.tm-workspace-active main>.workspace-tabs button{font-size:13px}}
+
+/* Explicit power-on is a sibling button, not nested in the details button. */
+.pp-connect-tile{position:relative;min-width:0;display:grid}
+.pp-connect-tile>.pp-connect-card{width:100%;height:100%}
+.pp-connect-tile.has-power-control>.pp-connect-card{padding-bottom:43px}
+.pp-connect-start{position:absolute;inset:auto 10px 9px;min-height:29px;padding:4px 6px;border:1px solid #1c493b;border-radius:6px;background:#1c493b;color:#fff;font:650 11px/1.3 system-ui,sans-serif;cursor:pointer}
+.pp-connect-start:hover:not(:disabled){background:#28634e;color:#fff}
+.pp-connect-start:disabled{opacity:.8;cursor:wait}
+.pp-connect-start[aria-busy="true"] span{display:inline-block;width:10px;height:10px;border:2px solid #ffffff66;border-top-color:#fff;border-radius:50%;animation:pp-power-spin .8s linear infinite;vertical-align:-2px}
+@keyframes pp-power-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.pp-connect-start[aria-busy="true"] span{animation:none}}

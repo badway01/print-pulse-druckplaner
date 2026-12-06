@@ -117,6 +117,29 @@ class PrinterMonitorTests(unittest.TestCase):
             data=app.printer_dashboard()
         self.assertTrue(all(p["power"] is None for p in data["printers"]))
 
+    def test_power_on_only_exact_active_unique_switch(self):
+        switch = 'switch.example_printer'
+        snapshot = {'devices': [{'name': 'H2D No1', 'kind': 'printer', 'switch_entity': switch}]}
+        states = {switch: {'state': 'off'}}
+        self.assertEqual(app.printer_switch_targets(snapshot, states), {'H2D No1': (switch, 'off')})
+        duplicate = {'devices': snapshot['devices'] + [{'name': 'PC', 'kind': 'other', 'switch_entity': switch}]}
+        self.assertEqual(app.printer_switch_targets(duplicate, states), {})
+        self.assertEqual(app.printer_switch_targets(snapshot, {switch: {'state': 'unavailable'}}), {})
+        with patch.object(app, 'printer_dashboard', return_value={'connected': True, 'printers': [{'id': 'H2D No1', 'state': 'offline'}]}), \
+             patch.object(app, 'homeassistant_states', return_value=states), \
+             patch.object(app, 'printer_power_snapshot', return_value=snapshot), \
+             patch.dict(os.environ, {'SUPERVISOR_TOKEN': 'test'}), \
+             patch.object(app.urllib.request, 'urlopen') as request:
+            self.assertEqual(app.printer_power_on({'printer': 'H2D No1', 'entity_id': 'switch.other'}), {'ok': True})
+            req = request.call_args.args[0]
+            self.assertTrue(req.full_url.endswith('/services/switch/turn_on'))
+            self.assertEqual(req.data, b'{"entity_id": "switch.example_printer"}')
+        with patch.object(app, 'printer_dashboard', return_value={'connected': True, 'printers': [{'id': 'H2D No1', 'state': 'printing'}]}), \
+             patch.object(app.urllib.request, 'urlopen') as request:
+            with self.assertRaises(ValueError):
+                app.printer_power_on({'printer': 'H2D No1'})
+            request.assert_not_called()
+
     def test_printer_power_summary_uses_current_measurements(self):
         snap={'devices':[{'name':'P1S Old'},{'name':'X2D'},{'name':'PC'}],
               'watts':170,'amps':0.9,'measured':2,'amps_real_count':1,

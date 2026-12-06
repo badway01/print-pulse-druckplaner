@@ -3104,6 +3104,64 @@ def printer_power_snapshot(states):
     return tablet_monitor.enrich_currents(power_monitor.snapshot(states, settings), states)
 
 
+def printer_switch_targets(snapshot, states):
+    """Only unambiguous active device assignments, never infer from power draw."""
+    candidates = []
+    for device in snapshot.get('devices', []):
+        entity = device.get('switch_entity') or ''
+        if not entity:
+            match = tablet_monitor.SHELLY_ID.search(device.get('entity') or '')
+            if match:
+                entity = 'switch.shellyplugsg3_' + match.group(1)
+        if re.fullmatch(r'switch\.[a-z0-9_]+', entity):
+            candidates.append((device, entity))
+    result = {}
+    for device, entity in candidates:
+        name = device.get('name')
+        if (device.get('kind') != 'printer' or name not in MONITOR_PRINTERS
+                or sum(other == entity for _, other in candidates) != 1
+                or sum(d.get('name') == name for d in snapshot.get('devices', [])) != 1):
+            continue
+        state = (states.get(entity) or {}).get('state')
+        if state in ('on', 'off'):
+            result[name] = (entity, state)
+    return result
+
+
+def printer_power_on(data):
+    """Explicit one-way power control; client cannot choose an HA entity or service."""
+    printer = data.get('printer')
+    if not isinstance(printer, str) or printer not in MONITOR_PRINTERS:
+        raise ValueError('Unbekannter Drucker.')
+    dashboard = printer_dashboard(force=True)
+    if not dashboard['connected']:
+        raise ValueError('Home Assistant nicht erreichbar.')
+    row = next((r for r in dashboard['printers'] if r['id'] == printer), None)
+    if not row or row['state'] != 'offline':
+        raise ValueError('Drucker ist nicht offline.')
+    states = homeassistant_states()
+    target = printer_switch_targets(printer_power_snapshot(states), states).get(printer)
+    if not target:
+        raise ValueError('Kein eindeutiger erreichbarer Shelly zugeordnet.')
+    entity, state = target
+    if state == 'on':
+        return {'ok': True}
+    token = os.environ.get('SUPERVISOR_TOKEN') or os.environ.get('HASSIO_TOKEN', '')
+    if not token:
+        raise ValueError('Home-Assistant-Zugang fehlt.')
+    req = urllib.request.Request(
+        'http://supervisor/core/api/services/switch/turn_on',
+        data=json.dumps({'entity_id': entity}).encode('utf-8'),
+        headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+        method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            response.read()
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise ValueError('Einschalten nicht bestätigt. Bitte Shelly-Status prüfen.') from None
+    return {'ok': True}
+
+
 def printer_power_summary(snapshot, states):
     """Current aggregate only: no history queries or writes."""
     devices = snapshot.get('devices', [])
@@ -3144,12 +3202,13 @@ def printer_dashboard(force=False):
         bindings,confirmed=apply_confirmed_printer_bindings(bindings,states)
         bindings,detected=automatic_printer_bindings(bindings,candidates)
         assigned=confirmed+detected
-    readings={};power_summary=None
+    readings={};power_summary=None;switch_targets={}
     if connected:
         try:
             power_snapshot=printer_power_snapshot(states)
             readings=printer_power_readings(states,power_snapshot)
             power_summary=printer_power_summary(power_snapshot,states)
+            switch_targets=printer_switch_targets(power_snapshot,states)
         except (sqlite3.Error, ValueError, TypeError):
             log.warning('Strommesswerte für Druckerkarten derzeit nicht verfügbar.')
     rows=[]
@@ -3185,7 +3244,7 @@ def printer_dashboard(force=False):
                      'progress':progress,'remaining_seconds':remaining,'filename':file,'stage':sensor_text(sensor_value(states,selected,'stage')) if status not in ('offline','setup') else None,
                      'active_tray':sensor_text(sensor_value(states,selected,'active_tray')) if status not in ('offline','setup') else None,
                      'temps':extras,'layers':layers,'ams':slots,
-                     'power':readings.get(printer)})
+                     'power':readings.get(printer),'switch_state':switch_targets.get(printer,(None,None))[1]})
     return {'connected':connected,'error':error,'printers':rows,'bindings':bindings,'power_summary':power_summary,
             'candidates':candidates,'auto_assigned':assigned,
             'updated':int(time.time()) if connected else None}
@@ -4052,6 +4111,8 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute('BEGIN IMMEDIATE')
                     result=farm_stats.manual_action(db,data.get('printer'),data.get('action'))
                 return self.send(200,result)
+            if path=='/api/printer-power-on':
+                return self.send(200,printer_power_on(data))
             if path=='/api/printer-config':
                 return self.send(200,save_printer_bindings(data))
             if path=='/api/master-share-import':
