@@ -1,3 +1,8 @@
+## 0.14.40 – Strom- und Temperaturbalken in der Druckerfarm
+
+- Kompakte Live-Balken für Gesamtleistung, Stromsumme und wärmsten Shelly oberhalb der Druckerkarten. Bestehende Watt- und Ampere-Warnschwellen; Temperaturwarnung ab 55 °C, hoher Bereich ab 75 °C. Messabdeckung und berechnete Ersatzwerte sind gekennzeichnet. Die bestehende Drucker-API liefert die Daten ohne zusätzliche historische Datenbankabfrage.
+- A1/A1 mini nicht mehr in der aktiven Karten- und Kameraübersicht. Historie, gespeicherte Zuordnungen und Strommonitor-Konfiguration bleiben erhalten.
+
 ## 0.14.39 – Datenbanksperren entschärft
 
 - Etsy und Bambu: begrenzte Wiederholungen ausschließlich für isolierte, zurückgerollte Datenbanktransaktionen; verständliche Hinweise statt roher SQLite-Meldung. Manuelle Bestandsbuchungen werden nicht automatisch wiederholt.

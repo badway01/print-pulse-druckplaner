@@ -239,7 +239,7 @@ assert((await page.locator('#sync-state').textContent()).includes('Bestellungen:
 assert((await page.locator('#sync-state').textContent()).includes('alle 15 Minuten'));
 assert((await page.locator('#sync-state').textContent()).includes('Produktkatalog:'));
 assert.equal(await page.locator('html').getAttribute('lang'),'de');
-assert.equal(await page.locator('.printer-mini').count(),5);
+assert.equal(await page.locator('.printer-mini').count(),6);
 assert.equal(await page.locator('#priority-shell').isVisible(),false,'priority board is separate from dashboard');
 await page.evaluate(()=>showWorkspace('queue'));
 assert.equal(await page.locator('#priority-shell').isVisible(),true);
@@ -370,6 +370,9 @@ assert.equal(await page.locator('#printer-strip').isVisible(),false);
 assert.equal(await page.locator('#etsy-stock-banner').isVisible(),false);
 assert.equal(await page.locator('[data-workspace="printers"]').getAttribute('aria-pressed'),'true');
 assert.equal(await page.locator('.pp-connect-card').count(),await page.locator('#printer-detail-grid .printer-panel').count());
+assert.equal(await page.locator('.pp-connect-card').count(),6);
+assert.equal(await page.locator('[data-connect-printer="A1"]').count(),0);
+assert.equal(await page.locator('#pp-farm-load .pp-farm-meter').count(),3);
 assert.equal(await page.locator('#printer-details-area').isVisible(),false);
 await page.locator('[data-connect-printer="H2D"]').click();
 assert.equal(await page.locator('#printer-details-area').isVisible(),true);

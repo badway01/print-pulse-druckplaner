@@ -117,6 +117,19 @@ class PrinterMonitorTests(unittest.TestCase):
             data=app.printer_dashboard()
         self.assertTrue(all(p["power"] is None for p in data["printers"]))
 
+    def test_printer_power_summary_uses_current_measurements(self):
+        snap={'devices':[{'name':'P1S Old'},{'name':'X2D'},{'name':'PC'}],
+              'watts':170,'amps':0.9,'measured':2,'amps_real_count':1,
+              'amps_estimated_count':1,'warning_w':2500,'critical_w':3200}
+        with patch.object(app.tablet_monitor,'shelly_temperature',side_effect=[39,57,None]):
+            summary=app.printer_power_summary(snap,{})
+        self.assertEqual(summary['hottest'],'X2D')
+        self.assertEqual(summary['temperature'],57)
+        self.assertEqual(summary['temperature_count'],2)
+        self.assertEqual(summary['device_count'],3)
+        self.assertEqual(summary['watts'],170)
+        self.assertEqual(summary['amps_estimated_count'],1)
+
     def test_two_h2d_devices_discovered_separately(self):
         states={x['entity_id']:x for x in (
             entity('sensor.keller_h2d_druckstatus','running'),

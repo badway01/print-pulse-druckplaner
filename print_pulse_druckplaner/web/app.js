@@ -2642,7 +2642,7 @@ $('master-upload-input').addEventListener('change',()=>{masterUploadPending=null
 
 // Read-only printer monitor: all six monitored production printers,
 // full status details and persistent HA entity selection in the Drucker tab.
-const monitorPrinters=['H2D No1','H2D No2','P1S Old','P1S New','Snapmaker U1','X2D','A1'];
+const monitorPrinters=['H2D No1','H2D No2','P1S Old','P1S New','Snapmaker U1','X2D'];
 const monitorFields=[
  ['status','Druckstatus (erforderlich)'],['progress','Fortschritt (%)'],['remaining','Restzeit'],
  ['filename','Aktuelle Druckdatei'],['bed','Heizbett (°C)'],['nozzle','Düse (°C)'],
@@ -2661,7 +2661,7 @@ const printerFallback=()=>monitorPrinters.map(id=>({
  id,name:id==='Snapmaker U1'?id:'Bambu '+id,configured:false,state:'setup',
  progress:null,remaining_seconds:null,temps:{},layers:{},ams:[],filename:null
 }));
-function printerRows(){return printerLive?.printers?.length===monitorPrinters.length?printerLive.printers:printerFallback();}
+function printerRows(){const reported=new Map((printerLive?.printers||[]).map(p=>[p.id,p]));return printerFallback().map(p=>reported.get(p.id)||p);}
 function printerRemaining(seconds){
  if(seconds===null||seconds===undefined||!Number.isFinite(Number(seconds)))return 'Restzeit offen';
  const mins=Math.round(Number(seconds)/60);
@@ -2711,8 +2711,33 @@ function renderConnectCard(p){
  (progress!==null?'<span class="pp-connect-track" role="progressbar" aria-label="Druckfortschritt" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+progress+'%"></span></span>':'')+
  (p.filename?'<span class="pp-connect-file" title="'+esc(p.filename)+'">'+esc(p.filename)+'</span>':''):'')+'</span>'+renderConnectPower(p.power)+'</button>';
 }
+
+function renderFarmLoad(){
+ const d=printerLive?.connected?printerLive.power_summary:null;
+ const number=v=>typeof v==='number'&&Number.isFinite(v);
+ const count=number(d?.device_count)?d.device_count:0;
+ const fmt=(v,n)=>number(v)?v.toLocaleString('de-DE',{maximumFractionDigits:n}):'–';
+ const bar=(label,value,unit,max,warn,red,detail,complete,forceRed=false)=>{
+  const available=number(value),tone=forceRed?'critical':!available?'unknown':value>=red?'critical':value>=warn?'warning':complete?'normal':'unknown';
+  const position=available?Math.max(0,Math.min(100,value/max*100)):0;
+  const w=Math.min(100,warn/max*100),r=Math.min(100,red/max*100);
+  return '<article class="pp-farm-meter '+tone+'"><div class="pp-farm-meter-head"><span>'+esc(label)+'</span><strong>'+esc(fmt(value,unit==='A'?2:1)+' '+unit)+'</strong></div>'+
+   '<div class="pp-farm-meter-track" role="meter" aria-label="'+esc(label)+'" aria-valuemin="0" aria-valuemax="'+max+'"'+(available?' aria-valuenow="'+Math.max(0,Math.min(max,value))+'"':' aria-valuetext="Keine Messdaten"')+' style="--warn:'+w+'%;--red:'+r+'%">'+(available?'<i style="left:'+position+'%"></i>':'')+'</div>'+
+   '<div class="pp-farm-meter-ticks"><span>0</span><span style="left:'+w+'%">'+esc(fmt(warn,0))+'</span><span style="left:'+r+'%">'+esc(fmt(red,0))+'</span><span>'+esc(max+' '+unit)+'</span></div><small>'+esc(detail)+'</small></article>';
+ };
+ const wattsWarn=number(d?.warning_w)?d.warning_w:2500,wattsRed=number(d?.critical_w)?d.critical_w:3200;
+ const wattsMax=Math.max(3680,Math.ceil(wattsRed*1.18/100)*100);
+ const ampCount=(d?.amps_real_count||0)+(d?.amps_estimated_count||0);
+ const coverage=(n)=>count?n+'/'+count+' Messwerte':'Keine Messwerte';
+ const detailW=coverage(d?.watts_measured||0);
+ const detailA=coverage(ampCount)+(d?.amps_estimated_count?' · teilweise berechnet':'')+' · Summe der Geräte';
+ const detailT=(d?.overheat?'Überhitzungsmeldung · ':'')+(d?.hottest?'Wärmster: '+d.hottest+' · ':'')+coverage(d?.temperature_count||0);
+ updateHTML($('pp-farm-load'),bar('Gesamtleistung',d?.watts,'W',wattsMax,wattsWarn,wattsRed,detailW,count>0&&d.watts_measured===count)+bar('Stromstärke',d?.amps,'A',18,12,14,detailA,count>0&&ampCount===count&&!d?.amps_estimated_count)+bar('Shelly-Temperatur',d?.temperature,'°C',100,55,75,detailT,count>0&&d.temperature_count===count,!!d?.overheat)+'<p class="pp-farm-load-note">Alle aktiv zugeordneten Shellys · Stromsumme ist keine direkte Messung am Stromkreis. Fehlende Messwerte werden nicht als 0 gewertet.</p>');
+}
+
 function renderPrinterMonitor(){
  const rows=printerRows();
+ renderFarmLoad();
  updateHTML($('printer-connect-grid'),rows.map(renderConnectCard).join(''));
  updateHTML($('printer-strip-row'),rows.map(p=>{
   const status=printerStateLabels[p.state]||'Unbekannt';
@@ -2927,7 +2952,7 @@ function ppCameraRows(root){
   const tapo=/tapo|c110|c200|c210|c220|c310|c320|c520/i.test(id+' '+label+' '+(r.platform||''));
   const printerIntegration=/bambu|snapmaker|moonraker/i.test(r.platform||'');
   return {id,label,group,tapo,related:assigned.has(id)||Boolean(group)||tapo||printerIntegration,state:s.state,picture:s.attributes?.entity_picture};
- }).filter(x=>x.related).sort((a,b)=>(a.group||'zz').localeCompare(b.group||'zz','de')||a.label.localeCompare(b.label,'de'));
+ }).filter(x=>x.related&&x.group!=='A1'&&x.group!=='A1 mini').sort((a,b)=>(a.group||'zz').localeCompare(b.group||'zz','de')||a.label.localeCompare(b.label,'de'));
 }
 function ppCameraPicture(camera){
  if(!camera.picture||['unavailable','unknown','off'].includes(camera.state))return '';
@@ -2996,6 +3021,7 @@ function ppSetFarmView(view,id=null){
  ppFarmRequest++;ppFarmView=view;ppSelectedPrinter=id;ppCameraChoice=null;ppPowerDevices=[];
  resetPrinterFarm();
  $('printer-connect-grid').hidden=view!=='overview';
+ $('pp-farm-load').hidden=view!=='overview';
  $('printer-connection').hidden=view==='security';
  $('pp-farm-cameras').hidden=view!=='security';
  $('printer-details-area').hidden=!['single','all'].includes(view);

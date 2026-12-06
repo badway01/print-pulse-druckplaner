@@ -4013,3 +4013,22 @@ html[data-theme=dark] #pp-cloud-search,html[data-theme=dark] #pp-cloud-form sele
 .ff-action{display:flex;align-items:center;justify-content:space-between;gap:8px}.ff-action b{font-size:12px}
 #ff-more{justify-self:start}
 @media(max-width:600px){.ff-action{align-items:flex-start;flex-wrap:wrap}.ff-detail small{font-size:11px}.bh-job-summary small{font-size:10px}}
+
+/* Compact farm load overview, using existing electrical monitor thresholds. */
+.pp-farm-load{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.pp-farm-meter{min-width:0;padding:13px 15px 10px;border:1px solid var(--line);border-radius:11px;background:var(--surface,#fff);color:var(--ink)}
+.pp-farm-meter-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:11px;font-size:12px;font-weight:650}
+.pp-farm-meter-head strong{font-size:clamp(16px,1.55vw,24px);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.2}
+.pp-farm-meter.normal strong{color:#227043}.pp-farm-meter.warning strong{color:#986411}.pp-farm-meter.critical strong{color:#bc3a32}.pp-farm-meter.unknown strong{color:var(--muted)}
+.pp-farm-meter-track{position:relative;height:9px;border-radius:20px;background:linear-gradient(to right,#52a870 0%,#52a870 var(--warn),#efc255 var(--warn),#efc255 var(--red),#e06a60 var(--red),#e06a60 100%)}
+.pp-farm-meter-track i{position:absolute;top:50%;width:13px;height:17px;border-radius:4px;background:#25322d;border:2px solid white;box-shadow:0 1px 5px #0005;transform:translate(-50%,-50%);z-index:1}
+.pp-farm-meter-ticks{position:relative;height:18px;margin-top:5px;font:10px/1.3 system-ui,sans-serif;color:var(--muted)}
+.pp-farm-meter-ticks span:nth-child(2),.pp-farm-meter-ticks span:nth-child(3){position:absolute;transform:translateX(-50%)}
+.pp-farm-meter-ticks span:last-child{float:right}
+.pp-farm-meter small{display:block;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+.pp-farm-load-note{grid-column:1/-1;margin:0;font-size:10px;color:var(--muted)}
+html[data-theme=dark] .pp-farm-meter{background:var(--surface-soft);border-color:var(--border-strong)}
+html[data-theme=dark] .pp-farm-meter.normal strong{color:#a8e7ba}
+html[data-theme=dark] .pp-farm-meter.warning strong{color:#f0d496}
+html[data-theme=dark] .pp-farm-meter.critical strong{color:#ff9386}
+@media(max-width:700px){.pp-farm-load{grid-template-columns:1fr;gap:7px}.pp-farm-meter{padding:10px 12px}.pp-farm-meter-head{margin-bottom:8px}}

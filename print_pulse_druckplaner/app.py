@@ -3061,11 +3061,34 @@ H2D_NO2_DIAGNOSTICS={
 }
 
 
-def printer_power_readings(states):
+def printer_power_snapshot(states):
     """Reuse the active tablet registry and exact Shelly mapping, read only."""
     with connect() as db:
         settings = power_monitor.config(db, cfg)
-    snapshot = tablet_monitor.enrich_currents(power_monitor.snapshot(states, settings), states)
+    return tablet_monitor.enrich_currents(power_monitor.snapshot(states, settings), states)
+
+
+def printer_power_summary(snapshot, states):
+    """Current aggregate only: no history queries or writes."""
+    devices = snapshot.get('devices', [])
+    temperatures = [(d['name'], tablet_monitor.shelly_temperature(d, states)) for d in devices]
+    measured = [(name, value) for name, value in temperatures if value is not None]
+    hottest = max(measured, key=lambda x:x[1]) if measured else (None, None)
+    return {
+        'watts': snapshot.get('watts'), 'amps': snapshot.get('amps'),
+        'warning_w': snapshot.get('warning_w'), 'critical_w': snapshot.get('critical_w'),
+        'watts_measured': snapshot.get('measured', 0),
+        'amps_real_count': snapshot.get('amps_real_count', 0),
+        'amps_estimated_count': snapshot.get('amps_estimated_count', 0),
+        'device_count': len(devices), 'temperature_count': len(measured),
+        'temperature': hottest[1], 'hottest': hottest[0],
+        'overheat': any(f.get('type')=='Überhitzung' and f.get('state')=='on' for f in snapshot.get('faults', []))
+    }
+
+
+def printer_power_readings(states, snapshot=None):
+    if snapshot is None:
+        snapshot = printer_power_snapshot(states)
     return {d["name"]: {"watts": d.get("watts"), "amps": d.get("amps"),
                         "amps_source": d.get("amps_source")}
             for d in snapshot["devices"] if d.get("kind") == "printer"}
@@ -3085,10 +3108,12 @@ def printer_dashboard(force=False):
         bindings,confirmed=apply_confirmed_printer_bindings(bindings,states)
         bindings,detected=automatic_printer_bindings(bindings,candidates)
         assigned=confirmed+detected
-    readings={}
+    readings={};power_summary=None
     if connected:
         try:
-            readings=printer_power_readings(states)
+            power_snapshot=printer_power_snapshot(states)
+            readings=printer_power_readings(states,power_snapshot)
+            power_summary=printer_power_summary(power_snapshot,states)
         except (sqlite3.Error, ValueError, TypeError):
             log.warning('Strommesswerte für Druckerkarten derzeit nicht verfügbar.')
     rows=[]
@@ -3125,7 +3150,7 @@ def printer_dashboard(force=False):
                      'active_tray':sensor_text(sensor_value(states,selected,'active_tray')) if status not in ('offline','setup') else None,
                      'temps':extras,'layers':layers,'ams':slots,
                      'power':readings.get(printer)})
-    return {'connected':connected,'error':error,'printers':rows,'bindings':bindings,
+    return {'connected':connected,'error':error,'printers':rows,'bindings':bindings,'power_summary':power_summary,
             'candidates':candidates,'auto_assigned':assigned,
             'updated':int(time.time()) if connected else None}
 
