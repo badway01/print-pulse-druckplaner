@@ -51,10 +51,19 @@ class StaticAssetsTests(unittest.TestCase):
                 saved = app.save_production_cloud_link({'key':key,'url':url})
                 self.assertEqual(saved['links'],{key:url})
                 code,body,_ = app.Handler.do_GET(FakeRequest('/api/production-cloud-links'))
-                self.assertEqual((code,body),(200,{'links':{key:url}}))
+                self.assertEqual((code,body),(200,{'links':{key:url},'profiles':{}}))
                 with self.assertRaises(ValueError):
                     app.save_production_cloud_link({'key':key,'url':'https://evil.example/iclouddrive/abc'})
-                self.assertEqual(app.save_production_cloud_link({'key':key,'url':''})['links'],{})
+                second=json.dumps([json.dumps(['1','b','*']),'X2D'])
+                profile={'slicer':'orca','units':6,'minutes':180}
+                saved=app.save_production_cloud_link({'key':key,'keys':[key,second],'url':url,'profile':profile})
+                self.assertEqual(saved['links'],{key:url,second:url})
+                self.assertEqual(saved['profiles'],{key:profile,second:profile})
+                with self.assertRaises(ValueError):
+                    app.save_production_cloud_link({'key':key,'url':url,'profile':{'units':0}})
+                saved=app.save_production_cloud_link({'key':key,'keys':[key,second],'url':''})
+                self.assertEqual(saved['links'],{})
+                self.assertEqual(saved['profiles'],{})
         finally:
             db.close()
 

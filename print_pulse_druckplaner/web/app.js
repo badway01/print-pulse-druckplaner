@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let model=null,filter='all',busy=false,polling=false,sortTimer=null,quantityContext=null;
 let order=[];
-let workspace='printers',filamentView='colors',filamentData=null,filamentBusy=false,filamentLoading=false;
+let workspace='test-management',filamentView='colors',filamentData=null,filamentBusy=false,filamentLoading=false;
 let filamentSort='default';
 try{const saved=localStorage.getItem('pp-filament-sort');if(['default','stock-desc','stock-asc','internal-code','manufacturer-code','hex-code'].includes(saved))filamentSort=saved;}catch{}
 let printTools={profiles:[],files:[],component_links:[],order_master_defaults:[],filaments_library:[]}, masterContext=null,masterSources=[],masterColorEditFileId=null,masterBusy=false,masterUploadPending=null;
@@ -222,6 +222,7 @@ function setModel(data,resort=false){
  lastModelSignature=signature;
  modelEpoch++;
  model=data;
+ window.ppTestManagement?.renderModels();
  if(typeof economyLoaded!=='undefined'&&economyLoaded&&!$('econ-product').value)econRefresh();
  if(resort||!order.length)order=data.products.map(p=>p.id);
  else{
@@ -1379,6 +1380,7 @@ async function filamentAction(data,trigger=null){
 function showWorkspace(value){
  workspace=value;
  document.body.classList.toggle('tm-workspace-active',value==='test-management');
+ document.body.classList.toggle('pp-models-active',value==='models');
  document.body.classList.toggle('pp-simple-workspace',!['production','stock','orders','queue','catalog','calculator'].includes(value));
  for(const b of document.querySelectorAll('[data-workspace]')){const chosen=b.dataset.workspace===value;b.classList.toggle('selected',chosen);b.setAttribute('aria-pressed',String(chosen));}
  // Keep the selected tab in view without scrolling the entire page vertically.
@@ -1406,6 +1408,8 @@ function showWorkspace(value){
  $('printer-strip').hidden=!production;
  $('filament-shell').hidden=value!=='filament';
  $('catalog-shell').hidden=value!=='catalog';
+ $('pp-models-shell').hidden=value!=='models';
+ if(value==='models'){window.ppTestManagement?.enterModels();loadPrintTools();}
  $('printers-shell').hidden=value!=='printers';
  $('farm-shell').hidden=value!=='farm';
  $('filament-statistics').hidden=value!=='farm';
@@ -1754,7 +1758,7 @@ async function loadPrintTools(){
  printTools=next;
  masterToolsLoading=false;
  if(model){
-  try{renderCatalog();render();}
+  try{renderCatalog();render();window.ppTestManagement?.renderModels();}
   catch(err){
    console.error('Druckprofile Darstellung:',err);
    flash('Druckprofile geladen, aber Darstellung fehlgeschlagen: '+err.message,true);
@@ -3018,6 +3022,7 @@ function applySinglePrinterFilter(){
  for(const el of $('printer-detail-grid').querySelectorAll('[data-printer-panel]'))el.hidden=ppFarmView==='single'&&el.dataset.printerPanel!==ppSelectedPrinter;
 }
 function ppSetFarmView(view,id=null){
+ if(view==='security')view='overview';
  ppFarmRequest++;ppFarmView=view;ppSelectedPrinter=id;ppCameraChoice=null;ppPowerDevices=[];
  resetPrinterFarm();
  $('printer-connect-grid').hidden=view!=='overview';
@@ -3031,7 +3036,7 @@ function ppSetFarmView(view,id=null){
  $('pp-farm-security').setAttribute('aria-pressed',String(view==='security'));
  $('printer-full-view').setAttribute('aria-expanded',String(view==='all'));
  $('printer-full-view').textContent=view==='all'?'Zur Übersicht':'Bisherige Detailansicht';
- $('printer-full-view').hidden=view==='security';
+ $('printer-full-view').hidden=true;
  $('pp-camera-grid').innerHTML='';
  $('pp-single-camera').innerHTML='';
  $('pp-single-extras').innerHTML='';
@@ -3143,7 +3148,7 @@ $('pp-power-shell').after($('etsy-stock-banner'));
 $('stats-filament-mount').append($('filament-statistics'));
 $('optional-stock-open').addEventListener('click',()=>{$('settings').close();showWorkspace('stock');});
 $('optional-models-open').addEventListener('click',()=>{$('settings').close();showWorkspace('catalog');});
-showWorkspace('printers');
+showWorkspace('test-management');
 load(true);loadPrintTools();loadPrinters();setInterval(()=>{if(workspace!=='test-management')load(false);},15000);
 setInterval(()=>{if(workspace!=='test-management')loadPrinters();},20000);
 setInterval(refreshShippingDay,30000);

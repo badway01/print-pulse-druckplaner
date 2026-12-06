@@ -39,7 +39,7 @@ await page.route('**/api/printers*',async route=>{
  }}];
  await route.fulfill({response,json:data});
 });
-await page.goto('http://127.0.0.1:8099');await page.waitForFunction(()=>model?.products?.length);assert.equal(await page.locator('[data-workspace="printers"]').getAttribute('aria-pressed'),'true');await page.locator('[data-workspace="power"]').click();assert.equal(await page.locator('#pp-power-shell').isVisible(),true);await page.evaluate(()=>showWorkspace('stock'));await page.locator('.product').first().waitFor();assert.equal(await page.locator('.brand-logo').count(),1);await page.waitForFunction(()=>{const image=document.querySelector('.brand-logo');return image&&image.complete&&image.naturalWidth>0;},{timeout:10000});assert.equal(await page.locator('.product').count(),4);
+await page.goto('http://127.0.0.1:8099');await page.waitForFunction(()=>model?.products?.length);assert.equal(await page.locator('[data-workspace="test-management"]').getAttribute('aria-pressed'),'true');await page.locator('[data-workspace="models"]').click();await page.locator('.pp-model-card').first().waitFor();await page.locator('[data-workspace="power"]').click();assert.equal(await page.locator('#pp-power-shell').isVisible(),true);await page.evaluate(()=>showWorkspace('stock'));await page.locator('.product').first().waitFor();assert.equal(await page.locator('.brand-logo').count(),1);await page.waitForFunction(()=>{const image=document.querySelector('.brand-logo');return image&&image.complete&&image.naturalWidth>0;},{timeout:10000});assert.equal(await page.locator('.product').count(),4);
 const logoPixels=await page.locator('.brand-logo').evaluate(img=>{
  const canvas=document.createElement('canvas');canvas.width=440;canvas.height=228;
  const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(img,0,0,440,228);
@@ -200,7 +200,7 @@ const navCheck=await page.locator('.workspace-tabs').evaluate(nav=>{
   scrollWidth:nav.scrollWidth,clientWidth:nav.clientWidth};
 });
 assert.deepEqual(navCheck.labels,
- ['Drucker','Produktion','Filament','Strom','Statistik'],
+ ['Druckmanager','Drucker','Filament','Statistik','Modelle','Strom'],
  'short labels stay readable');
 assert.equal(navCheck.wrap,'nowrap','navigation never wraps to a second row');
 assert.equal(new Set(navCheck.tops).size,1,'all tabs are in one horizontal row');
@@ -374,19 +374,18 @@ assert.equal(await page.locator('.pp-connect-card').count(),6);
 assert.equal(await page.locator('[data-connect-printer="A1"]').count(),0);
 assert.equal(await page.locator('#pp-farm-load .pp-farm-meter').count(),3);
 assert.equal(await page.locator('#printer-details-area').isVisible(),false);
-await page.locator('[data-connect-printer="H2D"]').click();
+await page.locator('[data-connect-printer="H2D No1"]').click();
 assert.equal(await page.locator('#printer-details-area').isVisible(),true);
 assert.equal(await page.locator('#printer-detail-grid .printer-panel:visible').count(),1);
-await page.locator('[data-farm-theme="dark"]').click();
+await page.locator('[data-theme-mode="dark"]').click();
 assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
-await page.locator('[data-farm-theme="light"]').click();
+await page.locator('[data-theme-mode="light"]').click();
 assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
-await page.locator('#pp-farm-security').click();
-assert.equal(await page.locator('#pp-farm-cameras').isVisible(),true);
-assert.equal(await page.locator('#printer-connect-grid').isVisible(),false);
-await page.locator('#pp-farm-printers').click();
-await page.locator('[data-connect-printer="H2D"]').click();
-await page.locator('[data-printer-config="H2D"]').click();
+assert.equal(await page.locator('#pp-farm-security').isVisible(),false);
+assert.equal(await page.locator('#pp-printer-single').isVisible(),true);
+await page.locator('#pp-printer-back').click();
+await page.locator('[data-connect-printer="H2D No1"]').click();
+await page.locator('[data-printer-config="H2D No1"]').click();
 assert.equal(await page.locator('#printer-config-dialog').isVisible(),true);
 assert.equal(await page.locator('[data-printer-field="status"]').count(),1);
 assert.equal(await page.locator('#printer-device-choice').isVisible(),true);

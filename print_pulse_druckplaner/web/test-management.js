@@ -240,7 +240,7 @@ function cloudVariants(product,partId){
  return [...values.values()];
 }
 
-function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternatives={},cloudLinks={}){
+function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternatives={},cloudLinks={},cloudProfiles={}){
  const byKey=new Map();
  for(const h of salesCandidates(snapshot,tools,[],{}, {},true)){
   byKey.set(recommendationKey(h),{...h,key:recommendationKey(h),qty:0,due:Infinity,forecast:true});
@@ -273,8 +273,10 @@ function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternati
    const amount=g.forecast?Math.max(1,Math.min(50,Math.ceil(salesRank(g.sale)*2))):g.qty;
    const exact=opts.find(o=>o.batch===amount);
    const opt=exact||opts.slice().sort((a,b)=>Math.abs(a.batch-amount)-Math.abs(b.batch-amount)||a.seconds-b.seconds)[0];
-   const qty=g.forecast&&opt?opt.batch:amount;
-   choices.push({row,g,cloud,ck,sourceKey:resolved.key,verified,qty,opt:opt&&opt.batch===qty?opt:null,
+   const profile=cloud?cloudProfiles[resolved.key]||{}:{};
+   const plate=Number.isSafeInteger(profile.units)&&profile.units>0?profile.units:null;
+   const qty=g.forecast?(plate||opt?.batch||amount):amount;
+   choices.push({row,g,cloud,ck,sourceKey:resolved.key,profile,plate,verified,qty,opt:opt&&opt.batch===qty?opt:null,
     pref:fixed===p.id?0:knownFamily===true?1:verified?2:3,
     rank:g.sale?salesRank(g.sale):0,availability:availability(p),finish:Number.isFinite(p.remaining_seconds)?p.remaining_seconds:0});
   }
@@ -284,7 +286,7 @@ function simplePlan(snapshot,groups,printers,tools,rules={},ignored={},alternati
  for(const x of choices){
   if(x.row.job||used.has(x.g.key))continue;
   used.add(x.g.key);
-  x.row.job={...x.g,qty:x.qty,cloud:x.cloud,cloudKey:x.ck,cloudSourceKey:x.sourceKey,verified:x.verified,seconds:x.opt?.seconds??null,cost:x.opt?.cost??null,estimated:x.g.forecast&&!x.opt};
+  x.row.job={...x.g,qty:x.qty,cloud:x.cloud,cloudKey:x.ck,cloudSourceKey:x.sourceKey,verified:x.verified,seconds:x.plate===x.qty&&Number.isSafeInteger(x.profile.minutes)&&x.profile.minutes>0?x.profile.minutes*60:x.opt?.seconds??null,cost:x.opt?.cost??null,estimated:x.g.forecast&&!x.opt&&!x.plate,plate:x.plate,slicer:x.profile.slicer||'',localFile:x.opt?.f||null};
  }
  return {rows:out,candidates};
 }
@@ -295,7 +297,7 @@ const $t=id=>document.getElementById(id);
 let search='',orderFilter='all',orderSort='ship';
 let ignoredSales={};
 let alternatives={};
-let cloudStore=null,cloudProducts=[],cloudEditing=null,cloudBusy=false,cloudEpoch=0;
+let cloudStore=null,cloudProfiles=null,cloudProducts=[],cloudEditing=null,cloudBusy=false,cloudEpoch=0;
 const salesDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const expandedOrders=new Set();
 let settings={preferred:{},parts:{},disabled:{},surplus:false,slicer:{}},done={},active={},snapshot=null,live=null,tools=null,power=null,errors={},refreshing=false,lastPlan=null,lastDemand=null;
@@ -342,7 +344,7 @@ function render(){
  const masterOK=Boolean(tools&&!errors['print-tools']);
  const links=cloudStore||snapshot.production_cloud_links||{};
  const ignored=Object.fromEntries(Object.entries(ignoredSales).filter(([,day])=>day===salesDay()));
- const plan=simplePlan(snapshot,data.groups,printers,tools||{},settings,ignored,alternatives,links);
+ const plan=simplePlan(snapshot,data.groups,printers,tools||{},settings,ignored,alternatives,links,cloudProfiles||snapshot.production_cloud_profiles||{});
  lastPlan=plan;
  const cards=plan.rows.map(({printer:p,job:j})=>{
   const running=['printing','preparing','paused'].includes(p.state),unavailable=!['idle','finished','printing','preparing','paused'].includes(p.state),progress=Number.isFinite(p.progress)?Math.max(0,Math.min(100,p.progress)):null;
@@ -352,8 +354,8 @@ function render(){
   const title=displayTitle+(color&&!colorName(displayTitle).endsWith(colorName(color))?' '+color:'');
   const current=running?'<div class="tm-simple-current"><small>Aktueller Druck</small><div class="tm-current-line"><b>'+(progress===null?'–':progress+' %')+'</b><span>'+esc(fmtTime(p.remaining_seconds))+' Restzeit</span></div><div class="tm-progress"><span style="width:'+(progress??0)+'%"></span></div></div>':'';
   const stats=j?.sale?'<div class="tm-sale-numbers">'+[['h','24 Std.'],['d','3 Tage'],['w','7 Tage'],['m','30 Tage']].map(([k,label])=>'<span><b>'+j.sale[k]+'</b>'+label+'</span>').join('')+'</div>':'<small>Keine variantengenaue Verkaufshistorie verfügbar.</small>';
-  const main=j?(j.cloud?'<a class="tm-open tm-main-action" href="'+esc(j.cloud)+'" target="_blank" rel="noopener noreferrer">3MF in iCloud öffnen ↗</a>':'<button type="button" class="tm-open tm-main-action" data-tm-cloud="'+esc(p.id)+'">iCloud-Datei hinterlegen</button>'):'';
-  const job=j?'<div class="tm-simple-job"><small>'+(unavailable?'Für später empfohlen':running?'Danach empfohlen':'Jetzt empfohlen')+'</small><strong>'+j.qty+' × '+esc(title)+'</strong><p>'+esc(j.forecast?'Verkaufstrend der letzten Tage · '+(j.estimated?'geschätzte Stückzahl':'Plattengröße aus Masterdatei'):'Für offene Bestellungen')+'</p>'+(unavailable?'<p class="tm-caution">Drucker derzeit nicht bereit. Empfehlung bleibt sichtbar.</p>':'')+(!fresh?'<p class="tm-caution">Letzter gespeicherter Etsy-Stand · vor dem Druck prüfen.</p>':'')+(!j.verified?'<p class="tm-caution">Druckereignung noch nicht bestätigt.</p>':'')+stats+((j.seconds!==null&&j.seconds!==undefined)?'<small>'+esc(fmtTime(j.seconds))+(Number.isFinite(j.cost)?' · '+esc(fmtMoney(j.cost)):'')+' je Platte</small>':'')+main+'<div class="tm-simple-actions"><button type="button" data-tm-enough="'+esc(p.id)+'">Haben wir genug</button><button type="button" data-tm-other="'+esc(p.id)+'">Andere Empfehlung</button></div>'+(j.cloud?'<button type="button" class="tm-link-edit" data-tm-cloud="'+esc(p.id)+'">Dateilink ändern</button>':'')+'</div>':'<div class="tm-simple-empty">'+esc(settings.disabled?.[p.id]?'Für Druckplanung deaktiviert':'Keine passende weitere Empfehlung')+(alternatives[p.id]?.length?'<button type="button" data-tm-again="'+esc(p.id)+'">Alternativen zurücksetzen</button>':'')+'</div>';
+  const main=j?(j.cloud?'<a class="tm-open tm-main-action" href="'+esc(j.cloud)+'" target="_blank" rel="noopener noreferrer">3MF in iCloud öffnen ↗</a>':j.localFile?openLink({f:j.localFile},p.id):'<button type="button" class="tm-open tm-main-action" data-tm-cloud="'+esc(p.id)+'">iCloud-Datei hinterlegen</button>'):'';
+  const job=j?'<div class="tm-simple-job"><small>'+(unavailable?'Für später empfohlen':running?'Danach empfohlen':'Jetzt empfohlen')+'</small><strong>'+j.qty+' × '+esc(title)+'</strong><p>'+esc(j.forecast?'Verkaufstrend der letzten Tage · '+(j.estimated?'geschätzte Stückzahl':'Plattengröße aus Masterdatei'):'Für offene Bestellungen')+'</p>'+(unavailable?'<p class="tm-caution">Drucker derzeit nicht bereit. Empfehlung bleibt sichtbar.</p>':'')+(!fresh?'<p class="tm-caution">Letzter gespeicherter Etsy-Stand · vor dem Druck prüfen.</p>':'')+(!j.verified?'<p class="tm-caution">Druckereignung noch nicht bestätigt.</p>':'')+stats+((j.seconds!==null&&j.seconds!==undefined)?'<small>'+esc(fmtTime(j.seconds))+(Number.isFinite(j.cost)?' · '+esc(fmtMoney(j.cost)):'')+' je Platte</small>':'')+(j.plate&&j.plate!==j.qty?'<p class="tm-caution">Datei enthält '+j.plate+' Stück je Platte. Bedarf: '+j.qty+' Stück.</p>':'')+(j.cloud?'<small>'+esc(slicerLabel(j.slicer,p.id))+' · Datei nach dem Öffnen im Slicer laden</small>':'')+main+'<div class="tm-simple-actions"><button type="button" data-tm-enough="'+esc(p.id)+'">Haben wir genug</button><button type="button" data-tm-other="'+esc(p.id)+'">Andere Empfehlung</button></div>'+(j.cloud?'<button type="button" class="tm-link-edit" data-tm-cloud="'+esc(p.id)+'">Dateilink ändern</button>':'')+'</div>':'<div class="tm-simple-empty">'+esc(settings.disabled?.[p.id]?'Für Druckplanung deaktiviert':'Keine passende weitere Empfehlung')+(alternatives[p.id]?.length?'<button type="button" data-tm-again="'+esc(p.id)+'">Alternativen zurücksetzen</button>':'')+'</div>';
   return '<article class="tm-printer tm-simple-card" data-tm-printer="'+esc(p.id)+'"><div class="tm-simple-head"><b>'+esc(p.id)+'</b><span class="tm-state '+esc(p.state)+'">● '+esc(state)+'</span></div>'+current+job+'</article>';
  }).join('');
  const jobs=plan.rows.filter(x=>x.job).length;
@@ -371,7 +373,7 @@ async function refresh(full=true){
    const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
    const startedCloudEpoch=cloudEpoch;
    let x;try{x=await api(key,undefined,controller.signal);}finally{clearTimeout(timeout);}
-   if(key==='status'){if(!Array.isArray(x.orders)||!Array.isArray(x.products))throw Error('Bestelldaten unvollständig');snapshot=x;if(startedCloudEpoch===cloudEpoch&&!cloudBusy&&!$t('pp-cloud-dialog').open)cloudStore=x.production_cloud_links||{};}
+   if(key==='status'){if(!Array.isArray(x.orders)||!Array.isArray(x.products))throw Error('Bestelldaten unvollständig');snapshot=x;if(startedCloudEpoch===cloudEpoch&&!cloudBusy&&!$t('pp-cloud-dialog').open){cloudStore=x.production_cloud_links||{};cloudProfiles=x.production_cloud_profiles||{};}}
    if(key==='printers'){if(!Array.isArray(x.printers))throw Error('Druckerdaten unvollständig');live=x;}
    if(key==='print-tools'){if(!Array.isArray(x.files))throw Error('Masterdaten unvollständig');tools=x;}
    if(key==='power-monitor')power=x;
@@ -442,8 +444,11 @@ function applyCloudResult(result){
  cloudEpoch++;
  cloudStore={...(result.links||cloudStore||snapshot?.production_cloud_links||model?.production_cloud_links||{})};
  if(result.url)cloudStore[result.key]=result.url;else delete cloudStore[result.key];
+ cloudProfiles={...(result.profiles||cloudProfiles||{})};
  if(snapshot)snapshot.production_cloud_links={...cloudStore};
- if(model)model.production_cloud_links={...cloudStore};
+ if(model){model.production_cloud_links={...cloudStore};model.production_cloud_profiles={...cloudProfiles};}
+ if(snapshot)snapshot.production_cloud_profiles={...cloudProfiles};
+ renderModels();
 }
 function showCloudList(){
  const q=norm($t('pp-cloud-search').value),entries=Object.entries(cloudStore||{}).filter(([k,v])=>validCloudLink(v)&&parseCloudKey(k)).map(([key,url])=>({key,url,...cloudLabel(key)})).sort((a,b)=>a.title.localeCompare(b.title,'de')||a.part.localeCompare(b.part,'de')||a.printer.localeCompare(b.printer,'de'));
@@ -475,6 +480,10 @@ function setCloudForm(key=null){
  const printers=cloudPrinters.slice();
  if(q&&!printers.some(x=>x[0]===q.printer))printers.push([q.printer,q.printer+' (ältere Zuordnung)']);
  cloudSelect('pp-cloud-printer',printers,q?.printer||'P1S');
+ const profile=key?cloudProfiles?.[key]||{}:{};
+ $t('pp-cloud-slicer').value=profile.slicer||'';
+ $t('pp-cloud-units').value=profile.units??'';
+ $t('pp-cloud-minutes').value=profile.minutes??'';
  $t('pp-cloud-url').value=key?cloudStore?.[key]||'':'';
  $t('pp-cloud-form-title').textContent=key?'Dateilink bearbeiten':'Neue Datei hinterlegen';
  // Existing scope stays fixed while editing: no accidental copy or orphan.
@@ -483,7 +492,7 @@ function setCloudForm(key=null){
  $t('pp-cloud-new').hidden=!key;
 }
 function cloudMessage(msg,error=false){const el=$t('pp-cloud-message');el.textContent=msg;el.classList.toggle('warning',error);}
-async function openCloudManager(){
+async function openCloudManager(preselected=null){
  if($t('settings').open)$t('settings').close();
  const dialog=$t('pp-cloud-dialog');
  if(!dialog.open)dialog.showModal();
@@ -491,19 +500,21 @@ async function openCloudManager(){
  cloudMessage('Dateilinks werden geladen …');
  try{
   const fresh=await api('production-cloud-links');
-  cloudStore=fresh.links||{};cloudEpoch++;
+  cloudStore=fresh.links||{};cloudProfiles=fresh.profiles||{};cloudEpoch++;
   // Reuse the already loaded product catalogue; no dependence on current recommendations.
   cloudProducts=(model?.products||snapshot?.products||[]);
   if(!cloudProducts.length){const x=await api('status');cloudProducts=x.products||[];}
   if(!dialog.open)return;
-  showCloudList();setCloudForm();cloudMessage('');
+  showCloudList();setCloudForm(typeof preselected==='object'&&preselected?.key?preselected.key:null);
+  if(typeof preselected==='object'&&preselected?.listing&&!preselected.key){$t('pp-cloud-product').value=preselected.listing;fillCloudParts();}
+  cloudMessage('');renderModels();
  }catch(e){cloudMessage(String(e.message||e),true);}
 }
-async function cloudWrite(key,url){
+async function cloudWrite(key,url,profile=null,keys=null){
  if(cloudBusy)return false;
  cloudBusy=true;$t('pp-cloud-save').disabled=true;
  try{
-  const result=await api('production-cloud-link',{key,url});applyCloudResult(result);
+  const result=await api('production-cloud-link',{key,url,...(keys?{keys}:{}),...(profile?{profile}:{})});applyCloudResult(result);
   showCloudList();setCloudForm();cloudMessage(url?'Dateilink gespeichert.':'Dateilink gelöscht.');render();return true;
  }catch(e){cloudMessage(String(e.message||e),true);return false;}finally{cloudBusy=false;$t('pp-cloud-save').disabled=false;}
 }
@@ -517,10 +528,14 @@ $t('pp-cloud-form').addEventListener('submit',async e=>{
  e.preventDefault();if(cloudBusy)return;
  const url=$t('pp-cloud-url').value.trim(),listing=$t('pp-cloud-product').value,part=$t('pp-cloud-part').value,variant=$t('pp-cloud-variant').value,printer=$t('pp-cloud-printer').value;
  if(!listing||!printer||!$t('pp-cloud-part').options.length||!validCloudLink(url)){cloudMessage('Bitte Modell, Drucker und gültigen iCloud-Drive-Link auswählen.',true);return;}
- const key=cloudEditing||cloudScopeKey(listing,part,variant,printer);
- if(!cloudEditing&&cloudStore?.[key]&&cloudStore[key]!==url&&!confirm('Vorhandenen Link für diese Zuordnung ersetzen?'))return;
- if(!cloudEditing&&(variant==='*'||printer==='P1S')&&!confirm('Ist diese Datei für alle ausgewählten Varianten und Drucker geeignet? Die Farben und Plattengröße vor dem Druck im Slicer kontrollieren.'))return;
- await cloudWrite(key,url);
+ const printers=[...$t('pp-cloud-printer').selectedOptions].map(x=>x.value);
+ const keys=cloudEditing?[cloudEditing]:printers.map(p=>cloudScopeKey(listing,part,variant,p));
+ const key=keys[0];
+ const number=id=>$t(id).value===''?null:Number($t(id).value);
+ const profile={slicer:$t('pp-cloud-slicer').value,units:number('pp-cloud-units'),minutes:number('pp-cloud-minutes')};
+ if(!cloudEditing&&keys.some(k=>cloudStore?.[k]&&cloudStore[k]!==url)&&!confirm('Vorhandene Links für diese Zuordnung ersetzen?'))return;
+ if(!cloudEditing&&(variant==='*'||printers.includes('P1S')||printers.length>1)&&!confirm('Ist diese Datei für alle ausgewählten Varianten und Drucker geeignet? Die Farben und Plattengröße vor dem Druck im Slicer kontrollieren.'))return;
+ await cloudWrite(key,url,profile,keys);
 });
 $t('pp-cloud-list').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||cloudBusy)return;
@@ -529,6 +544,53 @@ $t('pp-cloud-list').addEventListener('click',e=>{
 });
 $t('pp-cloud-dialog').addEventListener('close',render);
 
-window.ppTestManagement={enter,render,openCloudManager};
+
+const slicerLabel=(s,p)=>({bambu:'Bambu Studio',orca:'OrcaSlicer',snapmaker:'Snapmaker Orca'})[s]||(p==='Snapmaker U1'?'Snapmaker Orca':'Bambu Studio');
+function renderModels(){
+ if(workspace!=='models')return;
+ const products=model?.products||cloudProducts||[];
+ if(!products.length){updateHTML($t('pp-model-grid'),'<p class="hint">Noch keine Produkte geladen.</p>');return;}
+ const links=cloudStore||model?.production_cloud_links||{};
+ const profiles=cloudProfiles||model?.production_cloud_profiles||{};
+ const q=norm($t('pp-model-search').value);
+ const files=(printTools?.files||[]).filter(f=>!f.is_history&&/^[a-f0-9]{24}$/.test(f.id));
+ const entries=Object.entries(links).filter(([k,v])=>validCloudLink(v)&&parseCloudKey(k));
+ cloudProducts=products;
+ const rows=products.filter(p=>p.state==='active'||entries.some(([k])=>parseCloudKey(k).listing===String(p.id))).filter(p=>!q||norm(p.title).includes(q)).sort((a,b)=>shortTitle(a.title).localeCompare(shortTitle(b.title),'de'));
+ $t('pp-model-count').textContent=rows.length+' Modelle';
+ updateHTML($t('pp-model-grid'),rows.map(p=>{
+  const id=String(p.id),image=thumbnail(p.image);
+  const own=entries.filter(([k])=>parseCloudKey(k).listing===id);
+  const local=files.filter(f=>String(f.listing_id)===id);
+  const cloudRows=own.map(([key,url])=>{
+   const info=cloudLabel(key),profile=profiles[key]||{},scope=parseCloudKey(key);
+   const desc=[info.printer,info.variant,slicerLabel(profile.slicer,scope.printer),profile.units?profile.units+' Stück/Platte':'',profile.minutes?fmtTime(profile.minutes*60):''].filter(Boolean).join(' · ');
+   return '<div class="pp-model-file"><div><b>'+esc(info.part)+'</b><small>'+esc(desc)+'</small></div><div class="pp-model-actions"><a class="pp-model-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">iCloud öffnen ↗</a><button type="button" class="secondary small" data-model-edit="'+esc(key)+'">Bearbeiten</button></div></div>';
+  }).join('');
+  const localRows=local.map(f=>'<div class="pp-model-file"><div><b>'+esc(f.filename)+'</b><small>'+esc(f.printer||'')+'</small></div><div class="pp-model-actions">'+(masterSlicerMac()?['bambu','orca','snapmaker'].map(s=>'<a class="pp-model-link" href="'+esc(masterSlicerUrl(f,s))+'">'+esc(slicerLabel(s,f.printer))+' ↗</a>').join(''):'<a class="pp-model-link" href="api/master-download?id='+esc(f.id)+'" download>3MF herunterladen</a>')+'</div></div>').join('');
+  return '<article class="pp-model-card">'+(image?'<img class="pp-model-image" src="'+esc(image)+'" alt="" loading="lazy">':'<div class="pp-model-image pp-model-placeholder">3MF</div>')+'<div class="pp-model-body"><h3 title="'+esc(p.title)+'">'+esc(shortTitle(p.title))+'</h3><p class="hint">'+own.length+' iCloud-Verknüpfungen · '+local.length+' gespeicherte 3MF</p>'+(cloudRows||'<p class="hint">Noch kein iCloud-Link.</p>')+(local.length?'<details><summary>Gespeicherte 3MF-Dateien ('+local.length+')</summary>'+localRows+'</details>':'')+'<button type="button" class="secondary pp-model-add-file" data-model-add="'+esc(id)+'">+ Dateilink hinzufügen</button></div></article>';
+ }).join('')||'<p class="hint">Keine passenden Modelle.</p>');
+}
+async function enterModels(){
+ renderModels();
+ const epoch=cloudEpoch;
+ try{
+  const fresh=await api('production-cloud-links');
+  if(epoch!==cloudEpoch||cloudBusy)return;
+  cloudStore=fresh.links||{};cloudProfiles=fresh.profiles||{};cloudEpoch++;
+  renderModels();
+ }catch(e){if(workspace==='models')flash('iCloud-Dateilinks: '+String(e.message||e),true);}
+}
+$t('pp-model-search').addEventListener('input',renderModels);
+$t('pp-model-add').addEventListener('click',()=>openCloudManager());
+$t('pp-model-advanced').addEventListener('click',()=>showWorkspace('catalog'));
+$t('pp-model-grid').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.modelAdd!==undefined)openCloudManager({listing:b.dataset.modelAdd});
+ if(b.dataset.modelEdit!==undefined)openCloudManager({key:b.dataset.modelEdit});
+});
+
+window.ppTestManagement={enter,render,openCloudManager,enterModels,renderModels};
+if(workspace==='test-management')enter();
 setInterval(()=>{if(workspace==='test-management'&&!document.hidden)refresh(false);},20000);
 })();

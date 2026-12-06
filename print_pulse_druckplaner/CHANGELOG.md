@@ -1,3 +1,9 @@
+## 0.14.41 – Druckmanager, Modelle und vereinfachte Druckerfarm
+
+- Druckmanager ist die Startseite. Reihenfolge: Druckmanager, Drucker, Filament, Statistik, Modelle, Strom. Separate Kamerasicherheitsansicht, doppelte Themenwahl und zusätzliche Detailansicht in der Farm ausgeblendet. Einzelne Druckerkarten öffnen weiterhin Kamera und Details; Strombalken bleiben.
+- Neue Modellbibliothek mit Etsy-Produktbildern, iCloud-Verknüpfungen und vorhandenen 3MF-Dateien. Dateilinks pro Modell/Bauteil/Variante und mehrere Drucker in einer atomaren Speicherung hinterlegen; Slicer, Stückzahl je Platte und Dauer optional zentral speichern. Bestehende Links und Dateien bleiben erhalten. iCloud öffnet die Freigabe, nicht automatisch den Slicer; gespeicherte 3MFs können weiterhin mit dem installierten Mac-Helfer geöffnet werden.
+- Hinterlegte Plattengrößen werden für Verkaufsempfehlungen verwendet; offene Bedarfe bleiben unverändert und abweichende Plattengrößen werden angezeigt. Keine automatische Druckersteuerung.
+
 ## 0.14.40 – Strom- und Temperaturbalken in der Druckerfarm
 
 - Kompakte Live-Balken für Gesamtleistung, Stromsumme und wärmsten Shelly oberhalb der Druckerkarten. Bestehende Watt- und Ampere-Warnschwellen; Temperaturwarnung ab 55 °C, hoher Bereich ab 75 °C. Messabdeckung und berechnete Ersatzwerte sind gekennzeichnet. Die bestehende Drucker-API liefert die Daten ohne zusätzliche historische Datenbankabfrage.

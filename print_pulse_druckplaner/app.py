@@ -208,31 +208,66 @@ def production_cloud_links(db):
     except (ValueError,TypeError):
         return {}
 
+def production_cloud_profiles(db):
+    try:
+        profiles=json.loads(cfg(db,'production_cloud_profiles','{}'))
+        return profiles if isinstance(profiles,dict) else {}
+    except (ValueError,TypeError):
+        return {}
+
 def save_production_cloud_link(data):
     """Persist only an explicitly chosen iCloud Drive link, never fetch it."""
     key=data.get('key')
+    keys=data.get('keys',[key])
     url=data.get('url')
-    if not isinstance(key,str) or not 1<=len(key)<=500 or not isinstance(url,str) or len(url)>2048:
+    if not isinstance(keys,list) or not 1<=len(keys)<=7 or not isinstance(url,str) or len(url)>2048:
         raise ValueError('Ungültiger Dateilink.')
-    try:
-        group,printer=json.loads(key)
-        listing,part,variant=json.loads(group)
-        if not all(isinstance(v,str) for v in (listing,part,variant,printer)) or not listing or not printer:
-            raise ValueError()
-    except (ValueError,TypeError):
-        raise ValueError('Ungültige Modellzuordnung.')
+    for candidate in keys:
+        if not isinstance(candidate,str) or not 1<=len(candidate)<=500:
+            raise ValueError('Ungültige Modellzuordnung.')
+        try:
+            group,printer=json.loads(candidate)
+            listing,part,variant=json.loads(group)
+            if not all(isinstance(v,str) for v in (listing,part,variant,printer)) or not listing or not printer:
+                raise ValueError()
+        except (ValueError,TypeError):
+            raise ValueError('Ungültige Modellzuordnung.')
+    keys=list(dict.fromkeys(keys))
+    key=keys[0]
+    profile=data.get('profile')
+    if profile is not None:
+        if not isinstance(profile,dict):
+            raise ValueError('Ungültiges Druckprofil.')
+        slicer=profile.get('slicer','')
+        units=profile.get('units')
+        minutes=profile.get('minutes')
+        if slicer not in ('','bambu','orca','snapmaker'):
+            raise ValueError('Unbekannter Slicer.')
+        for value,limit in ((units,1000),(minutes,10080)):
+            if value is not None and (type(value) is not int or not 1<=value<=limit):
+                raise ValueError('Ungültige Plattengröße oder Druckzeit.')
+        profile={'slicer':slicer,'units':units,'minutes':minutes}
     url=url.strip()
     if url and not re.fullmatch(r'https://(?:www\.)?icloud\.com/iclouddrive/[A-Za-z0-9_-]+(?:[?#][^\s<>"\\]*)?',url,re.IGNORECASE):
         raise ValueError('Bitte einen iCloud-Drive-Freigabelink verwenden.')
     with connect() as db:
         db.execute('BEGIN IMMEDIATE')
         links=production_cloud_links(db)
-        if url:
-            if key not in links and len(links)>=2000: raise ValueError('Zu viele Dateilinks.')
-            links[key]=url
-        else: links.pop(key,None)
+        profiles=production_cloud_profiles(db)
+        if url and len(set(links)|set(keys))>2000:
+            raise ValueError('Zu viele Dateilinks.')
+        for candidate in keys:
+            if url:
+                if profile is None and candidate in profiles and links.get(candidate)!=url:
+                    profiles.pop(candidate,None)
+                links[candidate]=url
+                if profile is not None: profiles[candidate]=profile
+            else:
+                links.pop(candidate,None)
+                profiles.pop(candidate,None)
         put_cfg(db,'production_cloud_links',json.dumps(links,ensure_ascii=False))
-    return {'key':key,'url':url,'links':links}
+        put_cfg(db,'production_cloud_profiles',json.dumps(profiles,ensure_ascii=False))
+    return {'key':key,'url':url,'links':links,'profiles':profiles}
 
 def safe_etsy_image_url(value):
     """Accept only HTTPS images from the official Etsy image CDN."""
@@ -1170,6 +1205,7 @@ def overview():
             production_cloud_links=json.loads(cfg(db,'production_cloud_links','{}'))
             if not isinstance(production_cloud_links,dict): production_cloud_links={}
         except (ValueError,TypeError): production_cloud_links={}
+        cloud_profiles=production_cloud_profiles(db)
         sync_at=int(cfg(db,'stock_last_sync','0'))
         configured=bool(cfg(db,'keystring') and cfg(db,'callback'))
         authorized=bool(cfg(db,'access_token'))
@@ -1297,7 +1333,7 @@ def overview():
         components.snapshot(db,listings,orders)
         local_orders.enrich(db,orders)
     with STATUS_LOCK: status=dict(STATUS)
-    return {'production_cloud_links':production_cloud_links,'orders':orders,'order_counts':order_counts,'etsy_sales_total':int(sales_total) if sales_total.isdigit() else None,'products':listings,'days':days,'last_sync':sync_at,'last_catalog_sync':catalog_at,'last_availability_sync':availability_at,'etsy_alert_percent':etsy_percent,'etsy_stock_alerts':low_etsy,'cooldown_until':cooldown,'sync':status,'configured':configured,'authorized':authorized,'warning':warning,'undo':undo,'priority_dismissed':priority_dismissed,'version':'0.1'}
+    return {'production_cloud_links':production_cloud_links,'production_cloud_profiles':cloud_profiles,'orders':orders,'order_counts':order_counts,'etsy_sales_total':int(sales_total) if sales_total.isdigit() else None,'products':listings,'days':days,'last_sync':sync_at,'last_catalog_sync':catalog_at,'last_availability_sync':availability_at,'etsy_alert_percent':etsy_percent,'etsy_stock_alerts':low_etsy,'cooldown_until':cooldown,'sync':status,'configured':configured,'authorized':authorized,'warning':warning,'undo':undo,'priority_dismissed':priority_dismissed,'version':'0.1'}
 
 
 def mutate_stock(data):
@@ -3378,7 +3414,7 @@ class Handler(BaseHTTPRequestHandler):
         path=urllib.parse.urlsplit(self.path).path
         if path=='/api/production-cloud-links':
             with connect() as db:
-                return self.send(200,{'links':production_cloud_links(db)})
+                return self.send(200,{'links':production_cloud_links(db),'profiles':production_cloud_profiles(db)})
         if path=='/api/status':
             try:
                 return self.send(200,overview())

@@ -79,3 +79,9 @@ assert.equal(resolveCloudLink(cg,'X2D',{[shared]:url}).url,'');
 assert.equal(resolveCloudLink({...cg,partId:'c'},'P1S Old',{[shared]:url}).url,'');
 assert.equal(parseCloudKey(shared).variant,'*');
 assert.deepEqual(cloudVariants({components:[{id:'b',property_name:'Buchfarbe'}],items:[{id:'v',label:'Buchfarbe: 5. Schwarz'},{id:'v2',label:'Buchfarbe: 1. Weiß'}]},'b'),[{id:'schwarz',label:'5. Schwarz'},{id:'weiss',label:'1. Weiß'}]);
+
+const profilePlan=simplePlan(history,[],free,{}, {}, {}, {}, {[k]:url},{[k]:{slicer:'orca',units:6,minutes:180}});
+assert.equal(profilePlan.rows[0].job.qty,6);
+assert.equal(profilePlan.rows[0].job.seconds,10800);
+assert.equal(profilePlan.rows[0].job.slicer,'orca');
+assert.equal(profilePlan.rows[0].job.estimated,false);
