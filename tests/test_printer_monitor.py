@@ -140,6 +140,29 @@ class PrinterMonitorTests(unittest.TestCase):
                 app.printer_power_on({'printer': 'H2D No1'})
             request.assert_not_called()
 
+    def test_power_on_resolves_known_and_renamed_switches(self):
+        names = ('H2D No2', 'P1S Old', 'P1S New', 'Snapmaker U1', 'X2D')
+        devices = [{'name': name, 'kind': 'printer',
+                    'entity': 'sensor.meter_' + str(i)} for i, name in enumerate(names)]
+        states = {'switch.shellyplugsg3_' + app.power_monitor.KNOWN_SHELLYS[name]: {'state': 'off'}
+                  for name in names}
+        snapshot = {'devices': devices}
+        targets = app.printer_switch_targets(snapshot, states)
+        self.assertEqual(set(targets), set(names))
+        for name in names:
+            self.assertEqual(targets[name], ('switch.shellyplugsg3_' + app.power_monitor.KNOWN_SHELLYS[name], 'off'))
+        old = 'switch.shellyplugsg3_' + app.power_monitor.KNOWN_SHELLYS['P1S Old']
+        del states[old]
+        devices[1]['entity'] = 'sensor.keller_p1s_old_leistung'
+        states['switch.keller_p1s_old'] = {'state': 'off'}
+        self.assertEqual(app.printer_switch_targets(snapshot, states)['P1S Old'],
+                         ('switch.keller_p1s_old', 'off'))
+        states[old] = {'state': 'off'}
+        self.assertNotIn('P1S Old', app.printer_switch_targets(snapshot, states))
+        devices[1]['switch_entity'] = 'switch.keller_p1s_old'
+        self.assertEqual(app.printer_switch_targets(snapshot, states)['P1S Old'],
+                         ('switch.keller_p1s_old', 'off'))
+
     def test_printer_power_summary_uses_current_measurements(self):
         snap={'devices':[{'name':'P1S Old'},{'name':'X2D'},{'name':'PC'}],
               'watts':170,'amps':0.9,'measured':2,'amps_real_count':1,

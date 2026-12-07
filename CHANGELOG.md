@@ -1,3 +1,7 @@
+## 0.14.43 – Shelly-Zuordnung für alle Druckerkarten
+
+- Einschaltbutton berücksichtigt zusätzlich die bereits bekannten Shelly-IDs sowie exakt aus den zugeordneten Sensoren ermittelte umbenannte Schalter. Explizite Zuordnungen bleiben vorrangig; widersprüchliche, doppelte oder nicht erreichbare Zuordnungen werden nicht geschaltet. Offline-Karten ohne erreichbaren Shelly zeigen einen deaktivierten Hinweis statt eines fehlenden Buttons.
+
 ## 0.14.42 – Drucker direkt einschalten
 
 - Offline-Druckerkarten erhalten bei eindeutig zugeordnetem, ausgeschaltetem Shelly einen grünen Einschaltbutton. Startanzeige bis zur Online-Rückmeldung (maximal 90 Sekunden); bei eingeschaltetem Shelly ohne Druckerverbindung erscheint „Keine Verbindung“. Nur manuelles Einschalten, keine Ausschalt- oder automatische Druckfunktion. Bestehende Kamera- und Leistungsansicht bleibt erhalten.

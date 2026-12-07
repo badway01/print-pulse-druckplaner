@@ -3105,24 +3105,88 @@ def printer_power_snapshot(states):
 
 
 def printer_switch_targets(snapshot, states):
-    """Only unambiguous active device assignments, never infer from power draw."""
+    """Resolve existing Shelly assignments without guessing or using watts."""
+    devices = snapshot.get('devices', [])
     candidates = []
-    for device in snapshot.get('devices', []):
-        entity = device.get('switch_entity') or ''
-        if not entity:
-            match = tablet_monitor.SHELLY_ID.search(device.get('entity') or '')
-            if match:
-                entity = 'switch.shellyplugsg3_' + match.group(1)
-        if re.fullmatch(r'switch\.[a-z0-9_]+', entity):
-            candidates.append((device, entity))
+    switch_ids = [key for key in states if re.fullmatch(r'switch\.[a-z0-9_]+', key)]
+
+    def physical_ids(device):
+        return {match.group(1) for field in
+                ('switch_entity', 'entity', 'configured_current_entity', 'current_entity', 'energy_entity')
+                if (match := tablet_monitor.SHELLY_ID.search(device.get(field) or ''))}
+
+    def switch_state(entity):
+        item = states.get(entity)
+        return item.get('state') if isinstance(item, dict) else None
+
+    def normalized_label(value):
+        return re.sub(r'\s+', ' ', str(value or '').strip()).casefold()
+
+    def from_sensor(sensor):
+        """Exact device-name stem from an already assigned Shelly sensor."""
+        match = re.fullmatch(
+            r'sensor\.(.+)_(?:leistung|power|active_power|stromstarke|stromstaerke|current|energieverbrauch|energie|energy|total_energy)',
+            sensor or '')
+        if not match:
+            return set()
+        stem = match.group(1)
+        return {key for key in ('switch.' + stem, 'switch.' + stem + '_switch_0')
+                if key in states}
+
+    for device in devices:
+        explicit = device.get('switch_entity') or ''
+        if re.fullmatch(r'switch\.[a-z0-9_]+', explicit) and explicit in states:
+            # Even an unavailable explicit assignment remains reserved.
+            candidates.append((device, {explicit}))
+            continue
+        ids = physical_ids(device)
+        if len(ids) > 1:
+            continue
+        name = device.get('name')
+        sensors = [device.get(field) for field in
+                   ('entity', 'configured_current_entity', 'current_entity', 'energy_entity')]
+        derived = set().union(*(from_sensor(sensor) for sensor in sensors))
+        # The configured physical ID overrides the historical factory mapping.
+        suffix = next(iter(ids), None) or power_monitor.KNOWN_SHELLYS.get(name)
+        physical = set()
+        if suffix and not any(suffix in physical_ids(other) for other in devices if other is not device):
+            prefix = 'switch.shellyplugsg3_' + suffix
+            physical = {key for key in switch_ids
+                        if key in (prefix, prefix + '_switch_0', prefix + '_0')}
+        # Renamed switches can be linked by the exact configured sensor stem.
+        # If both routes disagree, do not choose either automatically.
+        matches = derived | physical
+        if not matches and any(sensor in states for sensor in sensors if sensor):
+            # HA friendly names of renamed Shelly sensors/switches often retain
+            # the same exact device name. Only accept that precise label.
+            labels = set()
+            for sensor in sensors:
+                item = states.get(sensor, {})
+                attrs = item.get('attributes') or {}
+                label = normalized_label(attrs.get('friendly_name'))
+                base = re.sub(r' (?:leistung|power|stromstärke|stromstaerke|current|energieverbrauch|energie|energy)$', '', label)
+                if base != label and base:
+                    labels.add(base)
+            if len(labels) == 1:
+                label = next(iter(labels))
+                if label in {normalized_label(name), 'keller ' + normalized_label(name)}:
+                    matches = {key for key in switch_ids
+                               if normalized_label((states[key].get('attributes') or {}).get('friendly_name'))
+                               in {label, label + ' schalter', label + ' switch'}}
+        if matches:
+            candidates.append((device, matches))
+
     result = {}
-    for device, entity in candidates:
+    for device, matches in candidates:
         name = device.get('name')
         if (device.get('kind') != 'printer' or name not in MONITOR_PRINTERS
-                or sum(other == entity for _, other in candidates) != 1
-                or sum(d.get('name') == name for d in snapshot.get('devices', [])) != 1):
+                or len(matches) != 1
+                or sum(d.get('name') == name for d in devices) != 1):
             continue
-        state = (states.get(entity) or {}).get('state')
+        entity = next(iter(matches))
+        if sum(entity in other_matches for _, other_matches in candidates) != 1:
+            continue
+        state = switch_state(entity)
         if state in ('on', 'off'):
             result[name] = (entity, state)
     return result

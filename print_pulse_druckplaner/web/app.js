@@ -2705,7 +2705,8 @@ function renderConnectCard(p){
  const starting=connected&&offline&&ppPrinterStarting.has(p.id);
  const canStart=connected&&offline&&p.switch_state==='off';
  const state=starting?'Startet …':connected&&offline&&p.switch_state==='on'?'Keine Verbindung':printerStateLabels[p.state]||'Status unklar';
- const powerAction=starting||canStart;
+ const powerUnavailable=connected&&offline&&p.switch_state!=='on'&&p.switch_state!=='off';
+ const powerAction=starting||canStart||powerUnavailable;
  const active=['printing','paused','preparing'].includes(p.state);
  const online=!['offline','setup','unknown'].includes(p.state);
  const progress=active&&Number.isFinite(p.progress)?Math.max(0,Math.min(100,p.progress)):null;
@@ -2721,7 +2722,7 @@ function renderConnectCard(p){
  (active?'<span class="pp-connect-meta"><span>'+esc(progress===null?'–':progress+'%')+'</span><span>'+esc(layer)+'</span><span>'+esc(printerRemaining(p.remaining_seconds))+'</span></span>'+
  (progress!==null?'<span class="pp-connect-track" role="progressbar" aria-label="Druckfortschritt" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+progress+'%"></span></span>':'')+
  (p.filename?'<span class="pp-connect-file" title="'+esc(p.filename)+'">'+esc(p.filename)+'</span>':''):'')+'</span>'+renderConnectPower(p.power)+'</button>'+
- (powerAction?'<button type="button" class="pp-connect-start" data-printer-power-on="'+esc(p.id)+'" aria-label="'+esc(p.id+' einschalten')+'"'+(starting?' disabled aria-busy="true"':'')+'><span aria-hidden="true">'+(starting?'':'⏻')+'</span> '+(starting?'Startet …':'Einschalten')+'</button>':'')+'</div>';
+ (powerAction?'<button type="button" class="pp-connect-start" data-printer-power-on="'+esc(p.id)+'" aria-label="'+esc(p.id+' einschalten')+'"'+(starting?' disabled aria-busy="true"':powerUnavailable?' disabled title="Shelly-Zuordnung oder Verbindung prüfen"':'')+'><span aria-hidden="true">'+(starting?'':'⏻')+'</span> '+(starting?'Startet …':powerUnavailable?'Shelly nicht verfügbar':'Einschalten')+'</button>':'')+'</div>';
 }
 
 function renderFarmLoad(){
