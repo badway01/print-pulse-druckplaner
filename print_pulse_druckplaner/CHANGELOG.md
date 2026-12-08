@@ -1,3 +1,8 @@
+## 0.14.47 – Raumklima neben Strom
+
+- Neuer Reiter Raumklima mit acht Panda Sense Pro Messwerten, automatischer Aktualisierung und HA-Verlauf für 24 Stunden, 7 oder 30 Tage. Keine Änderungen an der Stromüberwachung, keine neue Datenbank und keine automatischen Warnungen oder Schaltaktionen.
+- Eindeutige MQTT-Sensoren werden automatisch erkannt; fehlende oder mehrdeutige Sensoren werden nicht geraten.
+
 ## 0.14.46 – Produktionsbestätigung, Modelllinks und Strom direkt
 
 - Repariert die SQLite-Abfrage für Produktions- und Modellhistorie. Bestandsbestätigung bleibt bei optionalen Historienfehlern verfügbar.

@@ -1397,6 +1397,7 @@ function showWorkspace(value){
  const powerPanel=document.getElementById('pp-power-shell');
  if(powerPanel)powerPanel.hidden=!(production||value==='power');
  window.ppPowerView?.(value==='power');
+ window.ppClimateView?.(value==='climate');
  $('dashboard-heading').hidden=!production;
  $('summary').hidden=true;
  $('priority-shell').hidden=value!=='queue';

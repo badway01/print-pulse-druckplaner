@@ -85,7 +85,7 @@ _bambu_spec.loader.exec_module(bambu_history)
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.46'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.47'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -2709,6 +2709,117 @@ def homeassistant_states(force=False):
 
 
 
+# Read-only Panda Sense Pro room climate; only unambiguous sensor matches.
+CLIMATE_FIELDS = {
+    'aqi': ('aqi',),
+    'ch2o': ('ch2o',),
+    'co2': ('co2',),
+    'etvoc': ('etvoc',),
+    'humidity': ('humidity',),
+    'pm2_5': ('pm2_5', 'pm25'),
+    'pm10': ('pm10',),
+    'temper': ('temper', 'temperature'),
+}
+
+
+def climate_snapshot(states):
+    readings = {}
+    for key, suffixes in CLIMATE_FIELDS.items():
+        matches = []
+        for entity, item in states.items():
+            if not entity.startswith('sensor.') or not isinstance(item, dict):
+                continue
+            attrs = item.get('attributes') or {}
+            name = str(attrs.get('friendly_name') or '').lower()
+            slug = entity.lower().removeprefix('sensor.')
+            # The discovery-generated ID can contain the device identifier.
+            if any((value.startswith('panda_sense_pro_') and
+                    any(value.endswith('_' + suffix) for suffix in suffixes))
+                   for value in (slug, name)):
+                matches.append((entity, item, attrs))
+        result = {'value': None, 'unit': None, 'entity': None, 'updated': None,
+                  'status': 'ambiguous' if len(matches) > 1 else 'missing'}
+        if len(matches) == 1:
+            entity, item, attrs = matches[0]
+            result.update(entity=entity, unit=attrs.get('unit_of_measurement'),
+                          updated=item.get('last_reported') or item.get('last_updated'),
+                          status='unavailable')
+            try:
+                value = float(item.get('state'))
+                if math.isfinite(value):
+                    result.update(value=value, status='available')
+            except (TypeError, ValueError, OverflowError):
+                pass
+        readings[key] = result
+    return {'sensors': readings, 'fetched_at': dt.datetime.now(dt.timezone.utc).isoformat()}
+
+
+def climate_history(key, days, states):
+    if key not in CLIMATE_FIELDS or days not in (1, 7, 30):
+        raise ValueError('Ungültiger Sensor oder Zeitraum.')
+    entity = climate_snapshot(states)['sensors'][key]['entity']
+    if not entity:
+        raise LookupError('Panda-Sensor fehlt oder ist nicht eindeutig.')
+    token = os.environ.get('SUPERVISOR_TOKEN') or os.environ.get('HASSIO_TOKEN', '')
+    if not token:
+        raise RuntimeError('Home-Assistant-Zugang fehlt.')
+    end = dt.datetime.now(dt.timezone.utc)
+    start = end - dt.timedelta(days=days)
+    params = urllib.parse.urlencode({'filter_entity_id': entity, 'end_time': end.isoformat(),
+                                    'minimal_response': 'true', 'no_attributes': 'true'})
+    url = 'http://supervisor/core/api/history/period/' + urllib.parse.quote(start.isoformat(), safe='') + '?' + params
+    req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            raw = response.read(12 * 1024 * 1024 + 1)
+        if len(raw) > 12 * 1024 * 1024:
+            raise RuntimeError('Zu viele Verlaufsdaten. Bitte einen kürzeren Zeitraum auswählen.')
+        data = json.loads(raw)
+    except (OSError, ValueError, TimeoutError) as exc:
+        raise RuntimeError('Home-Assistant-Verlauf derzeit nicht verfügbar.') from exc
+    if not isinstance(data, list):
+        raise RuntimeError('Ungültige Verlaufsantwort.')
+    points = []
+    for group in data:
+        if not isinstance(group, list):
+            continue
+        for item in group:
+            if not isinstance(item, dict) or item.get('entity_id', entity) != entity:
+                continue
+            try:
+                stamp = dt.datetime.fromisoformat(str(item.get('last_changed') or item.get('last_updated')).replace('Z', '+00:00')).timestamp()
+                if not math.isfinite(stamp):
+                    continue
+            except (ValueError, TypeError, OverflowError, OSError):
+                continue
+            if stamp < start.timestamp() - 1 or stamp > end.timestamp() + 1:
+                continue
+            try:
+                value = float(item.get('state'))
+                if not math.isfinite(value):
+                    value = None
+            except (ValueError, TypeError, OverflowError):
+                value = None
+            points.append([stamp, value])
+    points.sort(key=lambda point: point[0])
+    valid = [point[1] for point in points if point[1] is not None]
+    # Preserve recorded extrema and gaps while limiting the plot size.
+    stride = max(1, math.ceil(len(points) / 160))
+    plotted = []
+    for i in range(0, len(points), stride):
+        group = points[i:i + stride]
+        numeric = [point for point in group if point[1] is not None]
+        if len(numeric) != len(group):
+            plotted.append([group[0][0], None])
+            if numeric:
+                plotted.append(numeric[-1])
+        elif numeric:
+            plotted.extend(sorted({tuple(numeric[0]), tuple(min(numeric, key=lambda x: x[1])),
+                                   tuple(max(numeric, key=lambda x: x[1])), tuple(numeric[-1])}))
+    return {'points': plotted, 'min': min(valid) if valid else None, 'max': max(valid) if valid else None,
+            'samples': len(valid), 'start': start.timestamp(), 'end': end.timestamp()}
+
+
 PRINTER_ENTITY_SUFFIXES = {
  'status': ('print_status','print_state','printer_status','print_stats_state','druckstatus'),
  'progress': ('print_progress','print_percent','progress','druckfortschritt'),
@@ -3752,6 +3863,21 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,sqlite3.Error):
                 return self.send(400,{'error':'Druckfarm-Auswertung konnte nicht geladen werden.'})
         if path=='/api/farm-energy-settings': return self.send(200,energy_settings())
+        if path=='/api/room-climate':
+            try:
+                return self.send(200,climate_snapshot(homeassistant_states()))
+            except RuntimeError as exc:
+                return self.send(503,{'error':str(exc)[:160]})
+        if path=='/api/room-climate-history':
+            params=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            try:
+                key=(params.get('sensor') or ['aqi'])[0]
+                days=int((params.get('days') or ['1'])[0])
+                return self.send(200,climate_history(key,days,homeassistant_states()))
+            except (ValueError,LookupError) as exc:
+                return self.send(400,{'error':str(exc)[:160]})
+            except RuntimeError as exc:
+                return self.send(503,{'error':str(exc)[:160]})
         if path=='/api/power-monitor':
             try:
                 with connect() as db:
@@ -3973,7 +4099,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             except (ValueError,FileNotFoundError):
                 return self.send(404,{'error':'Datei nicht verfügbar.'})
-        assets={'/monitor':('tablet-monitor.html','text/html'),'/monitor/':('tablet-monitor.html','text/html'),'/tablet-monitor.html':('tablet-monitor.html','text/html'),'/tablet-monitor.js':('tablet-monitor.js','application/javascript'),'/homescreen-link.js':('homescreen-link.js','application/javascript'),'/tablet-monitor.css':('tablet-monitor.css','text/css'),'/tablet-devices-ui.js':('tablet-devices-ui.js','application/javascript'),'/printer-farm-frame.html':('printer-farm-frame.html','text/html'),'/printer-farm-frame.js':('printer-farm-frame.js','application/javascript'),'/':('index.html','text/html'),'/index.html':('index.html','text/html'),'/app.js':('app.js','application/javascript'),'/filament-quick-ui.js':('filament-quick-ui.js','application/javascript'),'/filament-stats-ui.js':('filament-stats-ui.js','application/javascript'),'/bambu-history-ui.js':('bambu-history-ui.js','application/javascript'),'/farm-ui.js':('farm-ui.js','application/javascript'),'/farm-ui.css':('farm-ui.css','text/css'),'/power-safety-ui.js':('power-safety-ui.js','application/javascript'),'/power-safety-ui.css':('power-safety-ui.css','text/css'),'/dashboard-order-cards.css':('dashboard-order-cards.css','text/css'),'/master-insights-ui.js':('master-insights-ui.js','application/javascript'),'/components-ui.js':('components-ui.js','application/javascript'),'/catalog-3mf-info.js':('catalog-3mf-info.js','application/javascript'),'/priority-ui.js':('priority-ui.js','application/javascript'),'/test-management.js':('test-management.js','application/javascript'),'/production-pool-ui.js':('production-pool-ui.js','application/javascript'),'/production-pool.css':('production-pool.css','text/css'),'/economics-ui.js':('economics-ui.js','application/javascript'),'/import-ui.js':('import-ui.js','application/javascript'),'/local-orders-ui.js':('local-orders-ui.js','application/javascript'),'/dialog-behavior.js':('dialog-behavior.js','application/javascript'),'/order-zoom-ui.js':('order-zoom-ui.js','application/javascript'),'/stock-orders-ui.js':('stock-orders-ui.js','application/javascript'),'/filament-planner-ui.js':('filament-planner-ui.js','application/javascript'),'/filament-purchases-ui.js':('filament-purchases-ui.js','application/javascript'),'/filament-purchases.css':('filament-purchases.css','text/css'),'/filament-planner.css':('filament-planner.css','text/css'),'/style.css':('style.css','text/css'),'/brand.svg':('brand.svg','image/svg+xml'),'/install-slicer-helper-mac.command':('install-slicer-helper-mac.command','application/octet-stream')}
+        assets={'/room-climate-ui.js':('room-climate-ui.js','application/javascript'),'/monitor':('tablet-monitor.html','text/html'),'/monitor/':('tablet-monitor.html','text/html'),'/tablet-monitor.html':('tablet-monitor.html','text/html'),'/tablet-monitor.js':('tablet-monitor.js','application/javascript'),'/homescreen-link.js':('homescreen-link.js','application/javascript'),'/tablet-monitor.css':('tablet-monitor.css','text/css'),'/tablet-devices-ui.js':('tablet-devices-ui.js','application/javascript'),'/printer-farm-frame.html':('printer-farm-frame.html','text/html'),'/printer-farm-frame.js':('printer-farm-frame.js','application/javascript'),'/':('index.html','text/html'),'/index.html':('index.html','text/html'),'/app.js':('app.js','application/javascript'),'/filament-quick-ui.js':('filament-quick-ui.js','application/javascript'),'/filament-stats-ui.js':('filament-stats-ui.js','application/javascript'),'/bambu-history-ui.js':('bambu-history-ui.js','application/javascript'),'/farm-ui.js':('farm-ui.js','application/javascript'),'/farm-ui.css':('farm-ui.css','text/css'),'/power-safety-ui.js':('power-safety-ui.js','application/javascript'),'/power-safety-ui.css':('power-safety-ui.css','text/css'),'/dashboard-order-cards.css':('dashboard-order-cards.css','text/css'),'/master-insights-ui.js':('master-insights-ui.js','application/javascript'),'/components-ui.js':('components-ui.js','application/javascript'),'/catalog-3mf-info.js':('catalog-3mf-info.js','application/javascript'),'/priority-ui.js':('priority-ui.js','application/javascript'),'/test-management.js':('test-management.js','application/javascript'),'/production-pool-ui.js':('production-pool-ui.js','application/javascript'),'/production-pool.css':('production-pool.css','text/css'),'/economics-ui.js':('economics-ui.js','application/javascript'),'/import-ui.js':('import-ui.js','application/javascript'),'/local-orders-ui.js':('local-orders-ui.js','application/javascript'),'/dialog-behavior.js':('dialog-behavior.js','application/javascript'),'/order-zoom-ui.js':('order-zoom-ui.js','application/javascript'),'/stock-orders-ui.js':('stock-orders-ui.js','application/javascript'),'/filament-planner-ui.js':('filament-planner-ui.js','application/javascript'),'/filament-purchases-ui.js':('filament-purchases-ui.js','application/javascript'),'/filament-purchases.css':('filament-purchases.css','text/css'),'/filament-planner.css':('filament-planner.css','text/css'),'/style.css':('style.css','text/css'),'/brand.svg':('brand.svg','image/svg+xml'),'/install-slicer-helper-mac.command':('install-slicer-helper-mac.command','application/octet-stream')}
         if path in assets:
             name,mime=assets[path]
             return self.send(200,(ROOT/'web'/name).read_bytes(),mime+'; charset=utf-8')

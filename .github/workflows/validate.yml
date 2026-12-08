@@ -43,6 +43,7 @@ jobs:
           node --check print_pulse_druckplaner/web/filament-quick-ui.js
           node --check print_pulse_druckplaner/web/filament-stats-ui.js
           node --check print_pulse_druckplaner/web/bambu-history-ui.js
+          node --check print_pulse_druckplaner/web/room-climate-ui.js
           node --check print_pulse_druckplaner/web/app.js
           node --check print_pulse_druckplaner/web/tablet-monitor.js
           node tests/tablet_device_sort.cjs
