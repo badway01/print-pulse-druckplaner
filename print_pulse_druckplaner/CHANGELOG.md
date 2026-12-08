@@ -1,5 +1,13 @@
 ## 0.14.43 – Shelly-Zuordnung für alle Druckerkarten
 
+## 0.14.44
+
+- Druckmanager: zentraler Bestellbedarf vor freier Druckerauswahl; A1/A1 Mini separat als Zusatzdrucker.
+- Gemeinsamer Produktionsstand mit Teilmengen, vorhandenen Teilen, manueller Fertigmeldung und Rücknahme; keine automatische Lagerbuchung.
+- Bestehende Bambu-Cloud-Historie als Lernbasis: bestätigte Datei-/Farb-/Druckerzuordnungen, Stückzahlen und erfolgreiche Drucke; eindeutige Treffer können bestätigte Produktionsaufträge abschließen.
+- Cloud-Abgleich alle 15 Minuten, bestehende Abrufbegrenzung und Fehlerbehandlung bleiben erhalten.
+
+
 - Einschaltbutton berücksichtigt zusätzlich die bereits bekannten Shelly-IDs sowie exakt aus den zugeordneten Sensoren ermittelte umbenannte Schalter. Explizite Zuordnungen bleiben vorrangig; widersprüchliche, doppelte oder nicht erreichbare Zuordnungen werden nicht geschaltet. Offline-Karten ohne erreichbaren Shelly zeigen einen deaktivierten Hinweis statt eines fehlenden Buttons.
 
 ## 0.14.42 – Drucker direkt einschalten

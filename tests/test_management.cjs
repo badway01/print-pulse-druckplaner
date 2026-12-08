@@ -85,3 +85,17 @@ assert.equal(profilePlan.rows[0].job.qty,6);
 assert.equal(profilePlan.rows[0].job.seconds,10800);
 assert.equal(profilePlan.rows[0].job.slicer,'orca');
 assert.equal(profilePlan.rows[0].job.estimated,false);
+
+
+const {centralPlan,plannerCoverage,plannerAllocations}=require('../print_pulse_druckplaner/web/test-management.js');
+assert.equal(plannerCoverage([{qty:3,baseline:5}],5),3);
+assert.equal(plannerCoverage([{qty:3,baseline:5}],3),1);
+const central=centralPlan(history,d,historyTools,[]);
+assert.equal(central.urgent[0].qty,6);
+assert.equal(central.urgent[0].rows[0].baseline,6);
+const allocation=plannerAllocations(central.urgent[0],3);
+assert.equal(allocation[0].qty,3);
+const half=centralPlan(history,d,historyTools,[{allocations:allocation}]);
+assert.equal(half.urgent[0].qty,3);
+assert.equal(half.covered,3);
+assert.equal(centralPlan(history,d,historyTools,[{allocations:plannerAllocations(central.urgent[0],6)}]).urgent.length,0);

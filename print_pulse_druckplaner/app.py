@@ -3535,6 +3535,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed(): return self.send(403,{'error':'Zugriff nur über Home Assistant.'})
         path=urllib.parse.urlsplit(self.path).path
+        if path=='/api/production-manager':
+            with connect() as db:
+                return self.send(200,bambu_history.production_overview(db,bool(cfg(db,'bambu_history_token'))))
         if path=='/api/production-cloud-links':
             with connect() as db:
                 return self.send(200,{'links':production_cloud_links(db),'profiles':production_cloud_profiles(db)})
@@ -4199,6 +4202,14 @@ class Handler(BaseHTTPRequestHandler):
                 with connect() as db:
                     return self.send(200,master_insights.change(db,MASTER_ROOT,data.get('id'),data,
                         on_count=lambda connection,file,estimate:filament_stats.record_print(connection,file,estimate)))
+            if path=='/api/production-manager':
+                if self.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
+                    return self.send(403,{'error':'Ungültiger Ursprung.'})
+                with connect() as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    bambu_history.production_mutate(db,data)
+                    result=bambu_history.production_overview(db,bool(cfg(db,'bambu_history_token')))
+                return self.send(200,result)
             if path=='/api/production-cloud-link':
                 if self.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
                     return self.send(403,{'error':'Ungültiger Ursprung.'})
@@ -4712,7 +4723,9 @@ def sync_bambu_history():
                 with connect() as db:
                     db.execute('BEGIN IMMEDIATE')
                     if cfg(db,'bambu_history_token')!=credential:return None
-                    return bambu_history.ingest(db,hits)
+                    count=bambu_history.ingest(db,hits)
+                    bambu_history.production_reconcile(db)
+                    return count
             count=retry_db(persist_history)
             if count is None:return {'ok':False,'message':'Verbindung geändert.'}
         except (ValueError,OSError) as exc:
@@ -4735,7 +4748,7 @@ def periodic_bambu_history():
             with connect() as db:
                 connected=bool(cfg(db,'bambu_history_token'))
                 last=db.execute('SELECT checked FROM pp_bambu_state WHERE id=1').fetchone()
-            if connected and (not last or time.time()-last['checked']>=86400):
+            if connected and (not last or time.time()-last['checked']>=900):
                 sync_bambu_history()
         except Exception:
             log.warning('Bambu-Druckhistorie derzeit nicht synchronisierbar.')

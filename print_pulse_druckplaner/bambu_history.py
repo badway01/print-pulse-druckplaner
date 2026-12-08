@@ -40,6 +40,15 @@ def schema(db):
         color TEXT NOT NULL, material_key TEXT NOT NULL,
         filament_id INTEGER NOT NULL REFERENCES filament_spools(id) ON DELETE CASCADE,
         updated INTEGER NOT NULL, PRIMARY KEY(job_id,color,material_key));
+      CREATE TABLE IF NOT EXISTS pp_production_learning(
+        title TEXT NOT NULL, cloud_printer TEXT NOT NULL, signature TEXT NOT NULL,
+        group_key TEXT NOT NULL, printer TEXT NOT NULL, units INTEGER NOT NULL,
+        kind TEXT NOT NULL, PRIMARY KEY(title,cloud_printer,signature));
+      CREATE TABLE IF NOT EXISTS pp_production_queue(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, group_key TEXT NOT NULL,
+        printer TEXT NOT NULL, label TEXT NOT NULL, qty INTEGER NOT NULL,
+        allocations TEXT NOT NULL, state TEXT NOT NULL, started INTEGER NOT NULL,
+        ended INTEGER, cloud_job TEXT UNIQUE);
       CREATE TABLE IF NOT EXISTS pp_bambu_state(
         id INTEGER PRIMARY KEY CHECK(id=1), checked INTEGER NOT NULL,
         error TEXT NOT NULL, limited INTEGER NOT NULL);
@@ -498,3 +507,165 @@ def fetch(token,limit_pages=3):
             break
         time.sleep(1)
     return hits,limited
+
+
+# Production manager: independent order demand, shared reservations and explicit
+# learning from real cloud jobs. This ledger never edits Etsy or stock quantities.
+PRODUCTION_PRINTERS = ('H2D No1','H2D No2','P1S New','P1S Old','X2D','Snapmaker U1','A1','A1 mini')
+
+def production_key(value):
+    if not isinstance(value,str) or len(value)>500:
+        raise ValueError('Ungültige Produktzuordnung.')
+    try:
+        parts=json.loads(value)
+        if not isinstance(parts,list) or len(parts)!=3 or not all(isinstance(x,str) for x in parts) or not parts[0]:
+            raise ValueError()
+    except (ValueError,TypeError):
+        raise ValueError('Ungültige Produktzuordnung.') from None
+    return value
+
+def production_int(value,limit=100000):
+    if type(value) is not int or not 1<=value<=limit:
+        raise ValueError('Ungültige Stückzahl.')
+    return value
+
+def production_signature(db,job_id):
+    return json.dumps([[r['color'],r['material']] for r in db.execute(
+        'SELECT color,material FROM pp_bambu_usage WHERE job_id=? ORDER BY color,material',(job_id,))
+        if r['color'] and r['material']],ensure_ascii=False,separators=(',',':'))
+
+def production_coverage(queue,raw):
+    # A decrease in actual outstanding quantity absorbs prior planner coverage
+    # instead of subtracting the same pieces again.
+    total=sum(a['qty'] for a in queue)
+    baseline=max((a['baseline'] for a in queue),default=raw)
+    return max(0,total-max(0,baseline-raw))
+
+def production_queue(db):
+    result=[]
+    for row in db.execute("SELECT * FROM pp_production_queue WHERE state IN ('active','finished','have') ORDER BY id"):
+        item=dict(row)
+        item['allocations']=json.loads(item['allocations'])
+        result.append(item)
+    return result
+
+def production_overview(db,connected=False):
+    mappings={(r['title'],r['cloud_printer'],r['signature']):dict(r)
+              for r in db.execute('SELECT * FROM pp_production_learning')}
+    groups={}
+    # Read local history only. Group by exact title, source printer and color/material
+    # set. A changed color or ambiguous filename never silently inherits a mapping.
+    for r in db.execute("""SELECT j.*,
+        (SELECT json_group_array(json_array(c.color,c.material))
+         FROM (SELECT color,material FROM pp_bambu_usage WHERE job_id=j.id
+               AND color<>'' AND material<>'' ORDER BY color,material) c) AS signature
+        FROM pp_bambu_jobs ORDER BY ended DESC,id DESC LIMIT 5000"""):
+        j=dict(r)
+        sig=json.dumps(json.loads(j.pop('signature') or '[]'),ensure_ascii=False,separators=(',',':'))
+        k=(j['title'],j['printer'],sig)
+        if k not in groups:
+            groups[k]={'id':j['id'],'title':j['title'],'cloud_printer':j['printer'],'signature':sig,
+                       'ended':j['ended'],'success':0,'failed':0,'seconds':0,'grams':0.,'mapping':mappings.get(k)}
+        g=groups[k]
+        if j['status']==2:
+            g['success']+=1
+            g['seconds']+=j['duration']
+            g['grams']+=j['grams'] or 0
+            # Prefer a successful representative when assigning a model.
+            if g['success']==1:g['id']=j['id']
+        else:g['failed']+=1
+    stats={}
+    for g in groups.values():
+        m=g['mapping']
+        if not m or m['kind']!='business' or not g['success']:continue
+        row=stats.setdefault(m['group_key'],{}).setdefault(m['printer'],{'success':0,'units':0,'seconds':0,'grams':0.})
+        row['success']+=g['success'];row['units']+=g['success']*m['units']
+        row['seconds']+=g['seconds'];row['grams']+=g['grams']
+    state=db.execute('SELECT checked,error,limited FROM pp_bambu_state WHERE id=1').fetchone()
+    return {'connected':connected,'sync':dict(state) if state else {},
+            'queue':production_queue(db),'learned':stats,
+            'history':list(groups.values())[:300],
+            'unmapped':sum(1 for g in groups.values() if not g['mapping'] and g['success']),
+            'history_limited':len(groups)>300}
+
+def production_mutate(db,data):
+    action=data.get('action')
+    if action=='map':
+        job=db.execute('SELECT * FROM pp_bambu_jobs WHERE id=?',(str(data.get('job_id','')),)).fetchone()
+        if not job or job['status']!=2:raise ValueError('Erfolgreichen Cloud-Druck auswählen.')
+        kind=data.get('kind')
+        if kind not in ('business','private','test'):raise ValueError('Druckart auswählen.')
+        key=production_key(data.get('key')) if kind=='business' else ''
+        printer=data.get('printer','')
+        if kind=='business' and printer not in PRODUCTION_PRINTERS:raise ValueError('Drucker auswählen.')
+        units=production_int(data.get('units'),1000) if kind=='business' else 0
+        signature=production_signature(db,job['id'])
+        db.execute("""INSERT INTO pp_production_learning VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(title,cloud_printer,signature) DO UPDATE SET
+            group_key=excluded.group_key,printer=excluded.printer,units=excluded.units,kind=excluded.kind""",
+            (job['title'],job['printer'],signature,key,printer if kind=='business' else '',units,kind))
+        return
+    if action in ('finish','cancel'):
+        ident=production_int(data.get('id'),2147483647)
+        state='finished' if action=='finish' else 'cancelled'
+        allowed=('active',) if action=='finish' else ('active','finished','have')
+        row=db.execute('SELECT state FROM pp_production_queue WHERE id=?',(ident,)).fetchone()
+        if not row or row['state'] not in allowed:raise ValueError('Eintrag wurde bereits geändert.')
+        db.execute('UPDATE pp_production_queue SET state=?,ended=? WHERE id=?',(state,int(time.time()),ident))
+        return
+    if action not in ('reserve','have'):raise ValueError('Unbekannte Produktionsaktion.')
+    key=production_key(data.get('key'))
+    qty=production_int(data.get('qty'),1000)
+    printer=data.get('printer','') if action=='reserve' else ''
+    if action=='reserve' and printer not in PRODUCTION_PRINTERS:raise ValueError('Drucker auswählen.')
+    label=str(data.get('label',''))[:240]
+    if not label:raise ValueError('Modell fehlt.')
+    allocations=data.get('allocations')
+    if not isinstance(allocations,list) or len(allocations)>200:raise ValueError('Ungültiger Bestellbedarf.')
+    queue=production_queue(db)
+    if action=='reserve' and any(r['state']=='active' and r['printer']==printer for r in queue):
+        raise ValueError('Für diesen Drucker läuft bereits ein bestätigter Produktionsauftrag.')
+    if not allocations and (action=='have' or data.get('forecast') is not True):
+        raise ValueError('Bestellpositionen fehlen.')
+    if not allocations and any(r['group_key']==key and r['state']=='active' for r in queue):
+        raise ValueError('Diese Nachproduktion ist bereits eingeplant.')
+    checked=[]
+    for a in allocations:
+        if not isinstance(a,dict):raise ValueError('Ungültige Bestellposition.')
+        rid=a.get('id')
+        if not isinstance(rid,str) or not rid or len(rid)>500 or any(x['id']==rid for x in checked):
+            raise ValueError('Ungültige Bestellposition.')
+        n=production_int(a.get('qty'));raw=production_int(a.get('baseline'))
+        prior=[x for q in queue for x in q['allocations'] if x['id']==rid]
+        if n>raw-production_coverage(prior,raw):
+            raise ValueError('Bedarf wurde inzwischen geändert. Bitte aktualisieren.')
+        checked.append({'id':rid,'qty':n,'baseline':raw})
+    if checked and sum(a['qty'] for a in checked)!=qty:raise ValueError('Stückzahlen stimmen nicht überein.')
+    now=int(time.time())
+    db.execute("""INSERT INTO pp_production_queue(group_key,printer,label,qty,allocations,state,started,ended)
+        VALUES(?,?,?,?,?,?,?,?)""",(key,printer,label,qty,json.dumps(checked,ensure_ascii=False),
+        'active' if action=='reserve' else 'have',now,None if action=='reserve' else now))
+
+def production_reconcile(db):
+    # A cloud job must have an explicit learned mapping, exact confirmed plate
+    # count, source printer and unique time window. Unknown jobs stay manual.
+    active=[r for r in production_queue(db) if r['state']=='active']
+    candidates={}
+    for row in active:
+        matches=[]
+        for j in db.execute("""SELECT j.* FROM pp_bambu_jobs j
+            WHERE j.status=2 AND j.ended>=? AND j.ended-j.duration>=?
+            AND NOT EXISTS(SELECT 1 FROM pp_production_queue q WHERE q.cloud_job=j.id)""",
+            (row['started'],row['started']-900)):
+            signature=production_signature(db,j['id'])
+            # Cloud metadata without color is not sufficient for auto-completion.
+            if signature=='[]':continue
+            m=db.execute("""SELECT * FROM pp_production_learning WHERE title=? AND cloud_printer=?
+                AND signature=? AND kind='business'""",(j['title'],j['printer'],signature)).fetchone()
+            if m and m['group_key']==row['group_key'] and m['printer']==row['printer'] and m['units']==row['qty']:
+                matches.append(j)
+        if len(matches)==1:candidates[row['id']]=matches[0]
+    for ident,j in candidates.items():
+        if sum(x['id']==j['id'] for x in candidates.values())!=1:continue
+        db.execute("UPDATE pp_production_queue SET state='finished',ended=?,cloud_job=? WHERE id=? AND state='active'",
+                   (j['ended'],j['id'],ident))

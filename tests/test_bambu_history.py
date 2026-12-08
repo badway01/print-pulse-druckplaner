@@ -95,4 +95,59 @@ class CloudHistory(unittest.TestCase):
         self.assertEqual(s["finished"],1)
         self.assertEqual(s["unassigned_grams"],100)
 
+
+
+    def test_production_learning_and_partial_reservation(self):
+        import json
+        from unittest.mock import patch
+        key=json.dumps(['1','book','brown'],separators=(',',':'))
+        task=self.task()
+        task.update(title='Book_brown',deviceName='Farm printer')
+        cloud.ingest(self.db,[task],self.now)
+        cloud.production_mutate(self.db,dict(action='map',job_id='1',kind='business',
+            key=key,printer='P1S New',units=3))
+        result=cloud.production_overview(self.db,True)
+        self.assertEqual(result['learned'][key]['P1S New']['success'],1)
+        self.assertEqual(result['learned'][key]['P1S New']['units'],3)
+        row=dict(id='order-part',qty=3,baseline=5)
+        with patch.object(cloud.time,'time',return_value=self.now):
+            cloud.production_mutate(self.db,dict(action='reserve',key=key,
+                label='Book brown',printer='P1S New',qty=3,allocations=[row]))
+            with self.assertRaises(ValueError):
+                cloud.production_mutate(self.db,dict(action='reserve',key=key,
+                    label='Book brown',printer='H2D No1',qty=3,allocations=[row]))
+            cloud.production_mutate(self.db,dict(action='have',key=key,
+                label='Book brown',qty=2,allocations=[dict(id='order-part',qty=2,baseline=5)]))
+        queue=cloud.production_queue(self.db)
+        self.assertEqual(sum(r['qty'] for r in queue),5)
+        self.assertEqual(cloud.production_coverage([a for r in queue for a in r['allocations']],3),3)
+        cloud.production_reconcile(self.db)
+        self.assertEqual(cloud.production_queue(self.db)[0]['state'],'active')
+        # Only a new, exactly mapped cloud job can finish this reservation.
+        task.update(id=2,startTime='2026-12-05T00:01:00Z',endTime='2026-12-05T02:01:00Z')
+        cloud.ingest(self.db,[task],self.now+3*3600)
+        cloud.production_reconcile(self.db)
+        first=cloud.production_queue(self.db)[0]
+        self.assertEqual((first['state'],first['cloud_job']),('finished','2'))
+        cloud.production_mutate(self.db,dict(action='cancel',id=first['id']))
+        self.assertEqual(len(cloud.production_queue(self.db)),1)
+
+    def test_production_private_or_changed_color_not_learned(self):
+        import json
+        key=json.dumps(['1','','v'],separators=(',',':'))
+        task=self.task()
+        task.update(title='Model',deviceName='A1 Mini')
+        cloud.ingest(self.db,[task],self.now)
+        cloud.production_mutate(self.db,dict(action='map',job_id='1',kind='private'))
+        self.assertEqual(cloud.production_overview(self.db,True)['learned'],{})
+        cloud.production_mutate(self.db,dict(action='map',job_id='1',kind='business',
+            key=key,printer='A1 mini',units=2))
+        changed=self.task(2)
+        changed.update(title='Model',deviceName='A1 Mini',
+            amsDetailMapping=[dict(targetColor='000000FF',filamentType='PLA',weight=80)])
+        cloud.ingest(self.db,[changed],self.now)
+        data=cloud.production_overview(self.db,True)
+        self.assertEqual(data['unmapped'],1)
+        self.assertEqual(data['learned'][key]['A1 mini']['success'],1)
+
 if __name__=="__main__":unittest.main()
