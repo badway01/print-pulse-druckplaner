@@ -40,6 +40,11 @@ def schema(db):
         color TEXT NOT NULL, material_key TEXT NOT NULL,
         filament_id INTEGER NOT NULL REFERENCES filament_spools(id) ON DELETE CASCADE,
         updated INTEGER NOT NULL, PRIMARY KEY(job_id,color,material_key));
+      CREATE TABLE IF NOT EXISTS pp_model_notes(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, listing_id TEXT NOT NULL,
+        category TEXT NOT NULL, printer TEXT NOT NULL, text TEXT NOT NULL,
+        created INTEGER NOT NULL, updated INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS pp_model_notes_listing ON pp_model_notes(listing_id);
       CREATE TABLE IF NOT EXISTS pp_production_learning(
         title TEXT NOT NULL, cloud_printer TEXT NOT NULL, signature TEXT NOT NULL,
         group_key TEXT NOT NULL, printer TEXT NOT NULL, units INTEGER NOT NULL,
@@ -606,7 +611,7 @@ def production_mutate(db,data):
             (job['title'],job['printer'],signature,key,printer if kind=='business' else '',units,kind))
         return
     if action in ('finish','cancel'):
-        ident=production_int(data.get('id'),2147483647)
+        ident=production_int(data.get('id'),2**31-1)
         state='finished' if action=='finish' else 'cancelled'
         allowed=('active',) if action=='finish' else ('active','finished','have')
         row=db.execute('SELECT state FROM pp_production_queue WHERE id=?',(ident,)).fetchone()
@@ -669,3 +674,86 @@ def production_reconcile(db):
         if sum(x['id']==j['id'] for x in candidates.values())!=1:continue
         db.execute("UPDATE pp_production_queue SET state='finished',ended=?,cloud_job=? WHERE id=? AND state='active'",
                    (j['ended'],j['id'],ident))
+
+
+# Library uses confirmed mappings from durable history, not order demand,
+# current availability, or an assumed printer assignment.
+NOTE_CATEGORIES = ('proven','problem','improvement','general')
+
+def model_library(db,now=None):
+    now=int(time.time()) if now is None else now
+    mappings={(r['title'],r['cloud_printer'],r['signature']):dict(r)
+              for r in db.execute('SELECT * FROM pp_production_learning')}
+    stats={}
+    unmapped=0
+    failed_unknown=0
+    # Failed cloud tasks often lack material data. Never invent a match from a
+    # filename alone; report these separately from confirmed model statistics.
+    for r in db.execute("""SELECT j.*,
+        (SELECT json_group_array(json_array(c.color,c.material))
+         FROM (SELECT color,material FROM pp_bambu_usage WHERE job_id=j.id
+               AND color<>'' AND material<>'' ORDER BY color,material) c) AS signature
+        FROM pp_bambu_jobs WHERE ended<=? ORDER BY ended DESC""",(now,)):
+        j=dict(r)
+        sig=json.dumps(json.loads(j.pop('signature') or '[]'),ensure_ascii=False,separators=(',',':'))
+        m=mappings.get((j['title'],j['printer'],sig))
+        if not m:
+            if j['status']==2:unmapped+=1
+            else:failed_unknown+=1
+            continue
+        if m['kind']!='business':continue
+        lid=json.loads(m['group_key'])[0]
+        record=stats.setdefault(lid,{'periods':{},'last':0})
+        record['last']=max(record['last'],j['ended'])
+        for period in ('all','30','7'):
+            if period!='all' and j['ended']<calendar_since(int(period),now):continue
+            summary=record['periods'].setdefault(period,{'success':0,'failed':0,'units':0,
+                'seconds':0,'grams':0.,'weighed':0,'printers':{}})
+            printer=summary['printers'].setdefault(m['printer'],{'success':0,'failed':0})
+            if j['status']==2:
+                summary['success']+=1
+                printer['success']+=1
+                summary['units']+=m['units']
+                summary['seconds']+=j['duration']
+                if j['grams'] is not None:
+                    summary['grams']+=j['grams']
+                    summary['weighed']+=1
+            else:
+                summary['failed']+=1
+                printer['failed']+=1
+    notes={}
+    for r in db.execute('SELECT * FROM pp_model_notes ORDER BY updated DESC,id DESC'):
+        notes.setdefault(r['listing_id'],[]).append(dict(r))
+    state=db.execute('SELECT checked,error,limited FROM pp_bambu_state WHERE id=1').fetchone()
+    return {'models':stats,'notes':notes,'unmapped':unmapped,'failed_unknown':failed_unknown,
+            'sync':dict(state) if state else {}}
+
+def model_note_mutate(db,data):
+    action=data.get('action')
+    listing=data.get('listing_id')
+    if not isinstance(listing,str) or not listing.strip() or len(listing)>200:
+        raise ValueError('Ungültiges Modell.')
+    if action not in ('add','edit','delete'):raise ValueError('Unbekannte Notizaktion.')
+    ident=None
+    if action!='add':
+        ident=production_int(data.get('id'),2**31-1)
+        if not db.execute('SELECT 1 FROM pp_model_notes WHERE id=? AND listing_id=?',(ident,listing)).fetchone():
+            raise ValueError('Notiz nicht gefunden oder bereits geändert.')
+    if action=='delete':
+        db.execute('DELETE FROM pp_model_notes WHERE id=? AND listing_id=?',(ident,listing))
+        return
+    category=data.get('category')
+    printer=data.get('printer','')
+    body=data.get('text')
+    if category not in NOTE_CATEGORIES:raise ValueError('Kategorie auswählen.')
+    if not isinstance(printer,str) or printer not in ('',*PRODUCTION_PRINTERS):
+        raise ValueError('Ungültiger Drucker.')
+    if not isinstance(body,str) or not body.strip() or len(body)>4000:
+        raise ValueError('Bitte eine Notiz mit maximal 4000 Zeichen eingeben.')
+    now=int(time.time())
+    if action=='add':
+        db.execute('INSERT INTO pp_model_notes(listing_id,category,printer,text,created,updated) VALUES(?,?,?,?,?,?)',
+                   (listing,category,printer,body.strip(),now,now))
+    else:
+        db.execute('UPDATE pp_model_notes SET category=?,printer=?,text=?,updated=? WHERE id=? AND listing_id=?',
+                   (category,printer,body.strip(),now,ident,listing))

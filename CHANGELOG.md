@@ -1,5 +1,13 @@
 ## 0.14.43 – Shelly-Zuordnung für alle Druckerkarten
 
+## 0.14.45
+
+- Modelle an zweiter Stelle; standardmäßig nach bestätigten erfolgreichen Cloud-Druckaufträgen sortiert, mit Zeitraum- und Sortierwahl.
+- Modellstatistik mit bestätigten Stückzahlen, durchschnittlicher Druckzeit, Filament und Druckerhistorie; keine Druckerbindung.
+- Gemeinsame, editierbare Erfahrungsnotizen je Modell (Bewährt, Problem, Verbesserung, Allgemein), optional mit Druckerbezug. Bestehende iCloud- und 3MF-Verknüpfungen bleiben erhalten.
+- Korrektur des öffentlichen Sicherheitsscans für eine technische Integer-Grenze aus 0.14.44.
+
+
 ## 0.14.44
 
 - Druckmanager: zentraler Bestellbedarf vor freier Druckerauswahl; A1/A1 Mini separat als Zusatzdrucker.

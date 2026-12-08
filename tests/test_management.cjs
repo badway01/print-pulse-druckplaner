@@ -99,3 +99,12 @@ const half=centralPlan(history,d,historyTools,[{allocations:allocation}]);
 assert.equal(half.urgent[0].qty,3);
 assert.equal(half.covered,3);
 assert.equal(centralPlan(history,d,historyTools,[{allocations:plannerAllocations(central.urgent[0],6)}]).urgent.length,0);
+
+
+const {modelPeriod,sortModels}=require('../print_pulse_druckplaner/web/test-management.js');
+const library={models:{a:{last:20,periods:{all:{success:8},'7':{success:1}}},b:{last:30,periods:{all:{success:5},'7':{success:3}}}}};
+const models=[{id:'a',title:'Zebra'},{id:'b',title:'Affe'},{id:'c',title:'Bär'}];
+assert.deepEqual(sortModels(models,library,'all','popular').map(p=>p.id),['a','b','c']);
+assert.deepEqual(sortModels(models,library,'7','popular').map(p=>p.id),['b','a','c']);
+assert.deepEqual(sortModels(models,library,'all','abc').map(p=>p.id),['b','c','a']);
+assert.equal(modelPeriod(library,'c','all').success,0);

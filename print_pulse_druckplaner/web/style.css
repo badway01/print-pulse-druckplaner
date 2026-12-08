@@ -4071,3 +4071,28 @@ html[data-theme=dark] .pp-model-link{color:#8bcdf5}
 @media(prefers-reduced-motion:reduce){.pp-connect-start[aria-busy="true"] span{animation:none}}
 
 .pp-connect-start:disabled:not([aria-busy="true"]){background:var(--surface-soft,#eff1ef);color:var(--muted);border-color:var(--line);cursor:not-allowed;opacity:1}
+
+
+/* Model library: compact cards, local history and shared practical notes. */
+.pp-model-filters,.pp-model-history-status{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pp-model-filters label{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+.pp-model-history-status{margin:0 0 14px}
+.pp-model-history-status>span{flex:1;min-width:160px}
+.pp-model-popularity{display:grid;gap:5px;font-size:13px}
+.pp-model-bar{height:5px;background:var(--surface-soft,#e9e9e9);border-radius:8px;overflow:hidden}
+.pp-model-bar>span{display:block;height:100%;background:#39996a;border-radius:8px}
+.pp-model-detail>summary{padding:9px 0;border-top:1px solid var(--line);font-weight:650}
+.pp-model-detail h4{margin:14px 0 7px;font-size:14px}
+.pp-model-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0}
+.pp-model-metrics>div{border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;gap:4px;overflow-wrap:anywhere}
+.pp-model-metrics b{font-size:17px}
+.pp-model-metrics small,.pp-model-note small{font-size:11px;color:var(--muted);display:block}
+.pp-model-printer{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:12px}
+.pp-model-note{border:1px solid var(--line);border-left:3px solid #999;border-radius:8px;padding:9px;margin:7px 0;display:grid;gap:6px;font-size:13px}
+.pp-model-note[data-category=proven]{border-left-color:#39996a}
+.pp-model-note[data-category=problem]{border-left-color:#c78d36}
+.pp-model-note[data-category=improvement]{border-left-color:#5887c5}
+.pp-model-note p{white-space:pre-wrap;overflow-wrap:anywhere}
+.pp-model-note-form{display:grid;gap:12px}
+.pp-model-note-form label{display:grid;gap:5px}
+.pp-model-note-form textarea{width:100%;resize:vertical;min-height:100px}

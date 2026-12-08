@@ -150,4 +150,45 @@ class CloudHistory(unittest.TestCase):
         self.assertEqual(data['unmapped'],1)
         self.assertEqual(data['learned'][key]['A1 mini']['success'],1)
 
+
+
+    def test_model_library_stats_and_shared_notes(self):
+        import json
+        key=json.dumps(['1','book','brown'],separators=(',',':'))
+        first=self.task()
+        first.update(title='Book',deviceName='Farm printer')
+        recent=self.task(2)
+        recent.update(title='Book',deviceName='Farm printer')
+        older=self.task(3)
+        older.update(title='Book',deviceName='Farm printer',startTime='2026-10-01T10:00:00Z',endTime='2026-10-01T12:00:00Z')
+        private=self.task(4)
+        private.update(title='Private',deviceName='A1 Mini')
+        failed=self.task(5,3)
+        failed.update(title='Book',deviceName='Farm printer')
+        cloud.ingest(self.db,[first,recent,older,private,failed],self.now)
+        cloud.production_mutate(self.db,dict(action='map',job_id='1',kind='business',
+            key=key,printer='P1S New',units=3))
+        cloud.production_mutate(self.db,dict(action='map',job_id='4',kind='private'))
+        result=cloud.model_library(self.db,self.now)
+        model=result['models']['1']['periods']
+        self.assertEqual(model['all']['success'],3)
+        self.assertEqual(model['all']['units'],9)
+        self.assertEqual(model['7']['success'],2)
+        self.assertEqual(model['30']['success'],2)
+        self.assertEqual(model['all']['failed'],0)
+        self.assertEqual(result['failed_unknown'],1)
+        self.assertEqual(result['unmapped'],0)
+        cloud.model_note_mutate(self.db,dict(action='add',listing_id='1',category='proven',
+            printer='',text='0.12 mm'))
+        note=cloud.model_library(self.db,self.now)['notes']['1'][0]
+        cloud.model_note_mutate(self.db,dict(action='edit',listing_id='1',id=note['id'],
+            category='problem',printer='A1 mini',text='Check first layer'))
+        note=cloud.model_library(self.db,self.now)['notes']['1'][0]
+        self.assertEqual((note['category'],note['printer'],note['text']),('problem','A1 mini','Check first layer'))
+        with self.assertRaises(ValueError):
+            cloud.model_note_mutate(self.db,dict(action='delete',listing_id='2',id=note['id']))
+        cloud.model_note_mutate(self.db,dict(action='delete',listing_id='1',id=note['id']))
+        self.assertEqual(cloud.model_library(self.db,self.now)['notes'],{})
+
+
 if __name__=="__main__":unittest.main()

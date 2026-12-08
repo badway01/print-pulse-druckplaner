@@ -325,8 +325,21 @@ function plannerAllocations(g,qty){
  return out;
 }
 
+
+function modelPeriod(library,id,period){
+ return library?.models?.[String(id)]?.periods?.[period]||{success:0,failed:0,units:0,seconds:0,grams:0,weighed:0,printers:{}};
+}
+function sortModels(products,library,period,sort){
+ const abc=(a,b)=>String(a.title).localeCompare(String(b.title),'de');
+ return products.slice().sort((a,b)=>{
+  if(sort==='abc')return abc(a,b);
+  if(sort==='recent')return (library?.models?.[String(b.id)]?.last||0)-(library?.models?.[String(a.id)]?.last||0)||abc(a,b);
+  return modelPeriod(library,b.id,period).success-modelPeriod(library,a.id,period).success||abc(a,b);
+ });
+}
+
 function orderPositions(lines,expanded=false){return {first:lines.slice(0,1),extra:expanded?lines.slice(1):[],remaining:Math.max(0,lines.length-1)};}
-if(typeof module!=='undefined'&&module.exports){module.exports={centralPlan,plannerCoverage,plannerAllocations,setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink,cloudScopeKey,parseCloudKey,resolveCloudLink,cloudVariants};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={modelPeriod,sortModels,centralPlan,plannerCoverage,plannerAllocations,setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink,cloudScopeKey,parseCloudKey,resolveCloudLink,cloudVariants};return;}
 const $t=id=>document.getElementById(id);
 let search='',orderFilter='all',orderSort='ship';
 let ignoredSales={};
@@ -678,20 +691,28 @@ $t('pp-cloud-dialog').addEventListener('close',render);
 
 
 const slicerLabel=(s,p)=>({bambu:'Bambu Studio',orca:'OrcaSlicer',snapmaker:'Snapmaker Orca'})[s]||(p==='Snapmaker U1'?'Snapmaker Orca':'Bambu Studio');
+let modelLibrary=null,modelLibraryError='',modelLibraryBusy=false,modelLibraryEpoch=0,noteContext=null,noteBusy=false;
+const expandedModels=new Set();
+const noteCategories={proven:'Bewährt',problem:'Problem',improvement:'Verbesserung',general:'Allgemein'};
 function renderModels(){
  if(workspace!=='models')return;
  const products=model?.products||cloudProducts||[];
  if(!products.length){updateHTML($t('pp-model-grid'),'<p class="hint">Noch keine Produkte geladen.</p>');return;}
  const links=cloudStore||model?.production_cloud_links||{};
  const profiles=cloudProfiles||model?.production_cloud_profiles||{};
- const q=norm($t('pp-model-search').value);
+ const q=norm($t('pp-model-search').value),period=$t('pp-model-period').value,sort=$t('pp-model-sort').value;
  const files=(printTools?.files||[]).filter(f=>!f.is_history&&/^[a-f0-9]{24}$/.test(f.id));
  const entries=Object.entries(links).filter(([k,v])=>validCloudLink(v)&&parseCloudKey(k));
  cloudProducts=products;
- const rows=products.filter(p=>p.state==='active'||entries.some(([k])=>parseCloudKey(k).listing===String(p.id))).filter(p=>!q||norm(p.title).includes(q)).sort((a,b)=>shortTitle(a.title).localeCompare(shortTitle(b.title),'de'));
+ const rows=sortModels(products.filter(p=>p.state==='active'||entries.some(([k])=>parseCloudKey(k).listing===String(p.id))||modelLibrary?.models?.[String(p.id)]||modelLibrary?.notes?.[String(p.id)]).filter(p=>!q||norm(p.title).includes(q)),modelLibrary,period,sort);
+ const max=Math.max(1,...rows.map(p=>modelPeriod(modelLibrary,p.id,period).success));
+ $t('pp-model-history-status').textContent=modelLibraryError?'Historie: '+modelLibraryError:!modelLibrary?'Druckhistorie wird geladen …':modelLibrary.unmapped+' erfolgreiche Cloud-Drucke noch nicht zugeordnet · '+(modelLibrary.sync?.checked?'Abgleich '+new Date(modelLibrary.sync.checked*1000).toLocaleString('de-DE'):'Noch kein Cloud-Abgleich')+(modelLibrary.sync?.error?' · '+modelLibrary.sync.error:'')+(modelLibrary.sync?.limited?' · Import möglicherweise unvollständig':'');
  $t('pp-model-count').textContent=rows.length+' Modelle';
  updateHTML($t('pp-model-grid'),rows.map(p=>{
-  const id=String(p.id),image=thumbnail(p.image);
+  const id=String(p.id),image=thumbnail(p.image),s=modelPeriod(modelLibrary,id,period),notes=modelLibrary?.notes?.[id]||[];
+  const printerRows=Object.entries(s.printers).sort((a,b)=>b[1].success-a[1].success||a[0].localeCompare(b[0],'de')).map(([name,v])=>'<div class="pp-model-printer"><span>'+esc(name)+'</span><b>'+v.success+' Drucke</b></div>').join('');
+  const noteRows=notes.map(n=>'<article class="pp-model-note" data-category="'+esc(n.category)+'"><div><b>'+esc(noteCategories[n.category]||'Allgemein')+'</b><small>'+esc([n.printer,new Date(n.updated*1000).toLocaleDateString('de-DE')].filter(Boolean).join(' · '))+'</small></div><p>'+esc(n.text)+'</p><div class="pp-model-actions"><button type="button" class="secondary small" data-model-note-edit="'+n.id+'" data-listing="'+esc(id)+'">Bearbeiten</button><button type="button" class="secondary small" data-model-note-delete="'+n.id+'" data-listing="'+esc(id)+'">Löschen</button></div></article>').join('');
+  const metrics='<div class="pp-model-metrics"><div><b>'+s.success+'</b><small>Erfolgreiche Drucke</small></div><div><b>'+s.units+'</b><small>Stück laut Profil</small></div><div><b>'+esc(s.success?fmtTime(s.seconds/s.success):'–')+'</b><small>Ø Druckzeit</small></div><div><b>'+esc(s.weighed?(s.grams/s.weighed).toLocaleString('de-DE',{maximumFractionDigits:1})+' g':'–')+'</b><small>Ø Filament</small></div></div>';
   const own=entries.filter(([k])=>parseCloudKey(k).listing===id);
   const local=files.filter(f=>String(f.listing_id)===id);
   const cloudRows=own.map(([key,url])=>{
@@ -700,11 +721,18 @@ function renderModels(){
    return '<div class="pp-model-file"><div><b>'+esc(info.part)+'</b><small>'+esc(desc)+'</small></div><div class="pp-model-actions"><a class="pp-model-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">iCloud öffnen ↗</a><button type="button" class="secondary small" data-model-edit="'+esc(key)+'">Bearbeiten</button></div></div>';
   }).join('');
   const localRows=local.map(f=>'<div class="pp-model-file"><div><b>'+esc(f.filename)+'</b><small>'+esc(f.printer||'')+'</small></div><div class="pp-model-actions">'+(masterSlicerMac()?['bambu','orca','snapmaker'].map(s=>'<a class="pp-model-link" href="'+esc(masterSlicerUrl(f,s))+'">'+esc(slicerLabel(s,f.printer))+' ↗</a>').join(''):'<a class="pp-model-link" href="api/master-download?id='+esc(f.id)+'" download>3MF herunterladen</a>')+'</div></div>').join('');
-  return '<article class="pp-model-card">'+(image?'<img class="pp-model-image" src="'+esc(image)+'" alt="" loading="lazy">':'<div class="pp-model-image pp-model-placeholder">3MF</div>')+'<div class="pp-model-body"><h3 title="'+esc(p.title)+'">'+esc(shortTitle(p.title))+'</h3><p class="hint">'+own.length+' iCloud-Verknüpfungen · '+local.length+' gespeicherte 3MF</p>'+(cloudRows||'<p class="hint">Noch kein iCloud-Link.</p>')+(local.length?'<details><summary>Gespeicherte 3MF-Dateien ('+local.length+')</summary>'+localRows+'</details>':'')+'<button type="button" class="secondary pp-model-add-file" data-model-add="'+esc(id)+'">+ Dateilink hinzufügen</button></div></article>';
+  return '<article class="pp-model-card">'+(image?'<img class="pp-model-image" src="'+esc(image)+'" alt="" loading="lazy">':'<div class="pp-model-image pp-model-placeholder">3MF</div>')+'<div class="pp-model-body"><h3 title="'+esc(p.title)+'">'+esc(shortTitle(p.title))+'</h3><div class="pp-model-popularity"><b>'+ (modelLibrary?s.success+' erfolgreiche Druckaufträge':'Druckzahlen noch nicht verfügbar')+'</b><div class="pp-model-bar"><span style="width:'+Math.round(s.success/max*100)+'%"></span></div></div><p class="hint">'+own.length+' iCloud-Dateien · '+notes.length+' Erfahrungsnotizen</p><details class="pp-model-detail" data-model-detail="'+esc(id)+'"'+(expandedModels.has(id)?' open':'')+'><summary>Details, Druckdateien und Erfahrungen</summary>'+metrics+'<h4>Druckerfahrungen</h4>'+(printerRows||'<p class="hint">Noch keine bestätigte Cloud-Zuordnung.</p>')+'<p class="hint">'+s.failed+' eindeutig zugeordnete Abbrüche. Ohne passende Cloud-Daten ist keine belastbare Erfolgsquote möglich.</p><h4>Druckdateien</h4>'+(cloudRows||'<p class="hint">Noch kein iCloud-Link.</p>')+(local.length?'<details><summary>Gespeicherte 3MF-Dateien ('+local.length+')</summary>'+localRows+'</details>':'')+'<button type="button" class="secondary pp-model-add-file" data-model-add="'+esc(id)+'">+ Dateilink hinzufügen</button><h4>Erfahrungsnotizen</h4>'+(noteRows||'<p class="hint">Noch keine Notizen.</p>')+'<button type="button" class="secondary pp-model-add-file" data-model-note-add="'+esc(id)+'">+ Anmerkung hinzufügen</button></details></div></article>';
  }).join('')||'<p class="hint">Keine passenden Modelle.</p>');
 }
+async function refreshModelLibrary(){
+ if(modelLibraryBusy||noteBusy)return;
+ modelLibraryBusy=true;const epoch=modelLibraryEpoch;
+ try{const data=await api('model-library');if(epoch===modelLibraryEpoch){modelLibrary=data;modelLibraryError='';}}
+ catch(e){if(epoch===modelLibraryEpoch)modelLibraryError=String(e.message||e);}
+ finally{modelLibraryBusy=false;renderModels();}
+}
 async function enterModels(){
- renderModels();
+ renderModels();refreshModelLibrary();
  const epoch=cloudEpoch;
  try{
   const fresh=await api('production-cloud-links');
@@ -714,10 +742,51 @@ async function enterModels(){
  }catch(e){if(workspace==='models')flash('iCloud-Dateilinks: '+String(e.message||e),true);}
 }
 $t('pp-model-search').addEventListener('input',renderModels);
+$t('pp-model-period').addEventListener('change',renderModels);
+$t('pp-model-sort').addEventListener('change',renderModels);
+$t('pp-model-refresh').addEventListener('click',()=>{enterModels();});
+$t('pp-model-history-link').addEventListener('click',()=>{showHistory=true;showWorkspace('test-management');});
+$t('pp-model-grid').addEventListener('toggle',e=>{
+ const id=e.target.dataset?.modelDetail;if(id===undefined)return;
+ if(e.target.open)expandedModels.add(id);else expandedModels.delete(id);
+},true);
+function openModelNote(listing,id=null){
+ const p=cloudProducts.find(x=>String(x.id)===listing);
+ if(!p)return;
+ const existing=id==null?null:(modelLibrary?.notes?.[listing]||[]).find(x=>x.id===id);
+ if(id!=null&&!existing)return;
+ noteContext={listing,id};
+ $t('pp-model-note-title').textContent=(existing?'Notiz bearbeiten · ':'Druckerfahrung · ')+shortTitle(p.title);
+ $t('pp-model-note-category').value=existing?.category||'general';
+ cloudSelect('pp-model-note-printer',[['','Alle / ohne Drucker'],...managerPrinters().map(x=>[x.id,x.id])],existing?.printer||'');
+ $t('pp-model-note-text').value=existing?.text||'';
+ $t('pp-model-note-message').textContent='';
+ $t('pp-model-note-dialog').showModal();
+}
+async function writeModelNote(payload){
+ if(noteBusy)return;
+ noteBusy=true;modelLibraryEpoch++;$t('pp-model-note-save').disabled=true;
+ try{
+  modelLibrary=await api('model-library',payload);modelLibraryEpoch++;modelLibraryError='';
+  if($t('pp-model-note-dialog').open)$t('pp-model-note-dialog').close();
+  expandedModels.add(payload.listing_id);renderModels();flash('Erfahrungsnotiz gespeichert.');
+ }catch(e){if($t('pp-model-note-dialog').open)$t('pp-model-note-message').textContent=String(e.message||e);else flash(String(e.message||e),true);}
+ finally{noteBusy=false;$t('pp-model-note-save').disabled=false;}
+}
+$t('pp-model-note-close').addEventListener('click',()=>{if(!noteBusy)$t('pp-model-note-dialog').close();});
+$t('pp-model-note-form').addEventListener('submit',e=>{
+ e.preventDefault();if(!noteContext||noteBusy)return;
+ const body=$t('pp-model-note-text').value.trim();if(!body)return;
+ writeModelNote({action:noteContext.id==null?'add':'edit',listing_id:noteContext.listing,id:noteContext.id,
+ category:$t('pp-model-note-category').value,printer:$t('pp-model-note-printer').value,text:body});
+});
 $t('pp-model-add').addEventListener('click',()=>openCloudManager());
 $t('pp-model-advanced').addEventListener('click',()=>showWorkspace('catalog'));
 $t('pp-model-grid').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.modelNoteAdd!==undefined){openModelNote(b.dataset.modelNoteAdd);return;}
+ if(b.dataset.modelNoteEdit!==undefined){openModelNote(b.dataset.listing,Number(b.dataset.modelNoteEdit));return;}
+ if(b.dataset.modelNoteDelete!==undefined){if(confirm('Diese Erfahrungsnotiz löschen?'))writeModelNote({action:'delete',listing_id:b.dataset.listing,id:Number(b.dataset.modelNoteDelete)});return;}
  if(b.dataset.modelAdd!==undefined)openCloudManager({listing:b.dataset.modelAdd});
  if(b.dataset.modelEdit!==undefined)openCloudManager({key:b.dataset.modelEdit});
 });
@@ -725,4 +794,5 @@ $t('pp-model-grid').addEventListener('click',e=>{
 window.ppTestManagement={enter,render,openCloudManager,enterModels,renderModels};
 if(workspace==='test-management')enter();
 setInterval(()=>{if(workspace==='test-management'&&!document.hidden)refresh(false);},20000);
+setInterval(()=>{if(workspace==='models'&&!document.hidden&&!$t('pp-model-note-dialog').open)refreshModelLibrary();},60000);
 })();

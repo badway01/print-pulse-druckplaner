@@ -3535,6 +3535,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed(): return self.send(403,{'error':'Zugriff nur über Home Assistant.'})
         path=urllib.parse.urlsplit(self.path).path
+        if path=='/api/model-library':
+            with connect() as db:
+                return self.send(200,bambu_history.model_library(db))
         if path=='/api/production-manager':
             with connect() as db:
                 return self.send(200,bambu_history.production_overview(db,bool(cfg(db,'bambu_history_token'))))
@@ -4202,6 +4205,14 @@ class Handler(BaseHTTPRequestHandler):
                 with connect() as db:
                     return self.send(200,master_insights.change(db,MASTER_ROOT,data.get('id'),data,
                         on_count=lambda connection,file,estimate:filament_stats.record_print(connection,file,estimate)))
+            if path=='/api/model-library':
+                if self.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
+                    return self.send(403,{'error':'Ungültiger Ursprung.'})
+                with connect() as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    bambu_history.model_note_mutate(db,data)
+                    result=bambu_history.model_library(db)
+                return self.send(200,result)
             if path=='/api/production-manager':
                 if self.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
                     return self.send(403,{'error':'Ungültiger Ursprung.'})
