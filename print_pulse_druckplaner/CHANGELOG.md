@@ -1,3 +1,7 @@
+## 0.14.49 – Raumklima mit deutscher Ampelbewertung
+
+- Dezente grüne, gelbe und rote Karten mit Gut, Warnung oder Schlecht; fehlende oder nicht passend skalierte Werte bleiben grau. Temperatur und Luftfeuchte berücksichtigen beide Richtungen. Ausklappbare Bewertungsgrenzen und Hinweise; keine Sicherheitsfreigabe und keine automatischen Schaltaktionen.
+
 ## 0.14.48 – Raumklima direkt in der Druckerfarm
 
 - Panda-Sensoren als kompakte Übersicht unter den drei Strombalken und vor den Druckerkarten. Kein zusätzlicher Hauptreiter. Verlauf öffnet sich beim Antippen eines Sensors oder über die aufklappbare Verlaufsanzeige.

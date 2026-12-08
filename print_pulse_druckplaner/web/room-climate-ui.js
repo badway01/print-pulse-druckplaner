@@ -1,4 +1,26 @@
 'use strict';
+// Local display orientation, not a reconstruction of Panda firmware categories.
+// Instantaneous readings are not a health/safety assessment.
+function ppClimateRating(key,value,unit){
+ const unknown={level:'unknown',label:'Keine Bewertung'};
+ if(typeof value!=='number'||!Number.isFinite(value))return unknown;
+ const u=String(unit||'').trim().toLowerCase().replace(/μ/g,'µ').replace(/³/g,'3').replace(/\s/g,'');
+ const expected={aqi:['','aqi','index'],co2:['ppm'],temper:['°c','c'],humidity:['%'],pm2_5:['µg/m3','ug/m3'],pm10:['µg/m3','ug/m3'],etvoc:['mg/m3'],ch2o:['mg/m3']};
+ if(!expected[key]?.includes(u))return unknown;
+ if((key!=='temper'&&value<0)||(key==='humidity'&&value>100))return unknown;
+ const good={level:'good',label:'Gut'},warn={level:'warning',label:'Warnung'},bad={level:'bad',label:'Schlecht'};
+ if(key==='temper'||key==='humidity'){
+  const [low,high,outerLow,outerHigh]=key==='temper'?[18,25,15,30]:[40,60,30,70];
+  if(value>=low&&value<=high)return good;
+  const level=value<outerLow||value>outerHigh?'bad':'warning';
+  const reason=key==='temper'?(value<low?'Zu kühl':'Zu warm'):(value<low?'Zu trocken':'Zu feucht');
+  return {level,label:(level==='bad'?'Schlecht':'Warnung')+' · '+reason};
+ }
+ if(key==='ch2o')return value<0.05?good:value<0.1?warn:bad;
+ if(key==='etvoc')return value<0.3?good:value<0.95?warn:bad;
+ const limits={aqi:[50,100],co2:[1000,2000],pm2_5:[10,15],pm10:[15,45]}[key];
+ return limits?(value<=limits[0]?good:value<=limits[1]?warn:bad):unknown;
+}
 (function(){
  const host=document.getElementById('pp-climate-shell');
  if(!host)return;
@@ -22,8 +44,10 @@
   const unitNode=document.createElement('small');unitNode.textContent=unit;
   const valueRow=document.createElement('div');valueRow.className='pp-climate-value';valueRow.append(reading,unitNode);
   const note=document.createElement('span');note.className='pp-climate-note';note.textContent='Keine Messdaten';
-  button.append(name,valueRow,note);grid.append(button);
-  cards.set(key,{button,reading,unitNode,note,unit,digits});
+  const rating=document.createElement('span');rating.className='pp-climate-rating';rating.textContent='Keine Bewertung';
+  button.dataset.rating='unknown';
+  button.append(name,valueRow,rating,note);grid.append(button);
+  cards.set(key,{button,reading,unitNode,note,rating,unit,digits});
   button.addEventListener('click',()=>{selected=key;updateSelection();if(!details.open)details.open=true;else loadHistory();});
  }
  function updateSelection(){
@@ -41,6 +65,9 @@
    card.reading.textContent=ok?format(item.value,card.digits):'–';
    card.unitNode.textContent=item.unit||card.unit;
    card.button.dataset.available=String(ok);
+   const rating=ppClimateRating(key,ok?item.value:null,item.unit);
+   card.button.dataset.rating=rating.level;
+   card.rating.textContent=rating.label;
    card.note.textContent=ok?'HA-Meldung: '+(item.updated?localTime(item.updated):'unbekannt'):
      item.status==='ambiguous'?'Mehrere passende Sensoren':item.status==='unavailable'?'Nicht verfügbar':'Sensor nicht gefunden';
   }
