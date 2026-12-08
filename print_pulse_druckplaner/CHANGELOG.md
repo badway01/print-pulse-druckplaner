@@ -1,3 +1,8 @@
+## 0.14.48 – Raumklima direkt in der Druckerfarm
+
+- Panda-Sensoren als kompakte Übersicht unter den drei Strombalken und vor den Druckerkarten. Kein zusätzlicher Hauptreiter. Verlauf öffnet sich beim Antippen eines Sensors oder über die aufklappbare Verlaufsanzeige.
+- Sicherheitsprüfung: die zwei neuen Raumklima-Quelldateien in der expliziten Dateiliste ergänzt. Keine Änderungen an Stromüberwachung, Druckersteuerung oder Bestelldaten.
+
 ## 0.14.47 – Raumklima neben Strom
 
 - Neuer Reiter Raumklima mit acht Panda Sense Pro Messwerten, automatischer Aktualisierung und HA-Verlauf für 24 Stunden, 7 oder 30 Tage. Keine Änderungen an der Stromüberwachung, keine neue Datenbank und keine automatischen Warnungen oder Schaltaktionen.

@@ -1397,7 +1397,7 @@ function showWorkspace(value){
  const powerPanel=document.getElementById('pp-power-shell');
  if(powerPanel)powerPanel.hidden=!(production||value==='power');
  window.ppPowerView?.(value==='power');
- window.ppClimateView?.(value==='climate');
+ window.ppClimateView?.(value==='printers'&&ppFarmView==='overview');
  $('dashboard-heading').hidden=!production;
  $('summary').hidden=true;
  $('priority-shell').hidden=value!=='queue';
@@ -3039,6 +3039,7 @@ function ppSetFarmView(view,id=null){
  resetPrinterFarm();
  $('printer-connect-grid').hidden=view!=='overview';
  $('pp-farm-load').hidden=view!=='overview';
+ window.ppClimateView?.(workspace==='printers'&&view==='overview');
  $('printer-connection').hidden=view==='security';
  $('pp-farm-cameras').hidden=view!=='security';
  $('printer-details-area').hidden=!['single','all'].includes(view);
@@ -3160,7 +3161,7 @@ $('printer-strip-row').addEventListener('click',event=>{
 $('printers-shell').addEventListener('click',event=>{
  const b=event.target.closest('[data-printer-config]');if(b)openPrinterConfig(b.dataset.printerConfig);
 });
-$('printer-refresh').addEventListener('click',()=>{loadPrinters(true);ppRefreshFarmData();});
+$('printer-refresh').addEventListener('click',()=>{loadPrinters(true);ppRefreshFarmData();window.ppClimateRefresh?.();});
 $('printer-suggest').addEventListener('click',printerAutofill);
 $('printer-config-form').addEventListener('submit',async event=>{
  event.preventDefault();

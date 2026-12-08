@@ -12,7 +12,7 @@
  ];
  const format=(value,digits)=>typeof value==='number'&&Number.isFinite(value)?value.toLocaleString('de-DE',{maximumFractionDigits:digits}):'–';
  const localTime=value=>{const d=new Date(value);return Number.isFinite(d.getTime())?d.toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'unbekannt';};
- const cards=new Map();
+ const cards=new Map(),details=el('pp-climate-details');
  let active=false,selected='aqi',days=1,livePending=false,historySequence=0,timer=null,liveSequence=0,latest={};
  for(const [key,label,unit,digits] of fields){
   const button=document.createElement('button');
@@ -24,7 +24,7 @@
   const note=document.createElement('span');note.className='pp-climate-note';note.textContent='Keine Messdaten';
   button.append(name,valueRow,note);grid.append(button);
   cards.set(key,{button,reading,unitNode,note,unit,digits});
-  button.addEventListener('click',()=>{selected=key;updateSelection();loadHistory();});
+  button.addEventListener('click',()=>{selected=key;updateSelection();if(!details.open)details.open=true;else loadHistory();});
  }
  function updateSelection(){
   for(const [key,card] of cards)card.button.setAttribute('aria-pressed',String(key===selected));
@@ -69,13 +69,13 @@
    for(const [k,v] of Object.entries({x1:16,x2:584,y1:yy,y2:yy,stroke:'currentColor',opacity:'.15'}))line.setAttribute(k,String(v));
    svg.append(line);
   }
-  let d='',open=false,last=null;
+  let d='',open=false;
   for(const point of points){
-   if(typeof point[1]!=='number'||!Number.isFinite(point[1])||!Number.isFinite(point[0])){open=false;last=null;continue;}
+   if(typeof point[1]!=='number'||!Number.isFinite(point[1])||!Number.isFinite(point[0])){open=false;continue;}
    const xx=x(point[0]),yy=y(point[1]);
    d+=(open?' L ':' M ')+xx.toFixed(2)+' '+yy.toFixed(2);
    if(!open){const dot=document.createElementNS(ns,'circle');dot.setAttribute('cx',String(xx));dot.setAttribute('cy',String(yy));dot.setAttribute('r','2');dot.setAttribute('fill','currentColor');svg.append(dot);}
-   open=true;last=point;
+   open=true;
   }
   const path=document.createElementNS(ns,'path');path.setAttribute('d',d.trim());path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2');path.setAttribute('stroke-linejoin','round');svg.append(path);chart.append(svg);
   const meta=cards.get(selected),unit=latest[selected]?.unit||meta.unit;
@@ -83,7 +83,7 @@
   const axis=document.createElement('div');axis.className='pp-climate-axis';for(const stamp of [start,end]){const span=document.createElement('span');span.textContent=localTime(stamp*1000);axis.append(span);}chart.append(axis);
  }
  async function loadHistory(){
-  if(!active)return;
+  if(!active||!details.open)return;
   const seq=++historySequence,key=selected,period=days;
   chart.textContent='Verlauf wird geladen …';summary.textContent='';
   try{
@@ -92,7 +92,9 @@
   }catch{if(active&&seq===historySequence)chart.textContent='Verlauf nicht verfügbar. Bitte HA-Recorder prüfen oder kürzeren Zeitraum wählen.';}
  }
  for(const button of el('pp-climate-period').querySelectorAll('button'))button.addEventListener('click',()=>{days=Number(button.dataset.days);updateSelection();loadHistory();});
- el('pp-climate-refresh').addEventListener('click',()=>{refreshLive();loadHistory();});
+ window.ppClimateRefresh=()=>{refreshLive();loadHistory();};
+ el('pp-climate-refresh').addEventListener('click',window.ppClimateRefresh);
+ details.addEventListener('toggle',()=>{if(details.open)loadHistory();else historySequence++;});
  document.addEventListener('visibilitychange',()=>{if(active&&!document.hidden)refreshLive();});
  window.ppClimateView=function(show){
   host.hidden=!show;active=show;
@@ -101,5 +103,5 @@
   updateSelection();refreshLive();loadHistory();timer=setInterval(refreshLive,15000);
  };
  updateSelection();
- window.ppClimateView(typeof workspace!=='undefined'&&workspace==='climate');
+ window.ppClimateView(typeof workspace!=='undefined'&&workspace==='printers'&&ppFarmView==='overview');
 })();

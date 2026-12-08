@@ -37,3 +37,14 @@ class RoomClimateTests(unittest.TestCase):
         self.assertIsNone(readings['aqi']['value'])
         self.assertEqual(readings['co2']['status'], 'unavailable')
         self.assertIsNone(readings['etvoc']['value'])
+
+    def test_dashboard_placement(self):
+        html = (SOURCE.parent / 'web' / 'index.html').read_text()
+        start = html.index('id="printers-shell"')
+        end = html.index('id="pp-models-shell"')
+        self.assertNotIn('data-workspace="climate"', html)
+        self.assertEqual(html.count('id="pp-climate-shell"'), 1)
+        self.assertLess(start, html.index('id="pp-farm-load"'))
+        self.assertLess(html.index('id="pp-farm-load"'), html.index('id="pp-climate-shell"'))
+        self.assertLess(html.index('id="pp-climate-shell"'), html.index('id="printer-connect-grid"'))
+        self.assertLess(html.index('id="printer-connect-grid"'), end)
