@@ -314,7 +314,8 @@ function centralPlan(snapshot,data,tools,queue,ignored={}){
  }
  const urgent=[...byKey.values()].filter(g=>g.qty>0).sort((a,b)=>a.due-b.due||a.title.localeCompare(b.title,'de'));
  const forecast=salesCandidates(snapshot,tools,data.groups,{}, {},true).map(g=>({...g,key:recommendationKey(g),forecast:true,qty:Math.max(1,Math.min(50,Math.ceil(salesRank(g.sale)*2))),rows:[]}))
-  .filter(g=>!ignored[g.key]&&!queue.some(q=>q.group_key===g.key&&(q.state==='active'||(!q.allocations.length&&q.state==='finished'&&q.ended>Date.now()/1000-86400))))
+  .map(g=>({...g,qty:Math.max(0,g.qty-queue.filter(q=>q.group_key===g.key&&q.state==='have'&&!(q.allocations||[]).length&&q.ended>Date.now()/1000-86400).reduce((n,q)=>n+N(q.qty),0))}))
+  .filter(g=>g.qty>0&&!ignored[g.key]&&!queue.some(q=>q.group_key===g.key&&(q.state==='active'||(!(q.allocations||[]).length&&q.state==='finished'&&q.ended>Date.now()/1000-86400))))
   .sort((a,b)=>salesRank(b.sale)-salesRank(a.sale));
  return {urgent,forecast,covered:[...byKey.values()].reduce((n,g)=>n+g.covered,0)};
 }
@@ -325,6 +326,26 @@ function plannerAllocations(g,qty){
  return out;
 }
 
+
+
+function matchingCloudFiles(g,links,printers){
+ const found=new Map();
+ for(const printer of printers){
+  const link=resolveCloudLink(g,printer,links);
+  if(!link.url)continue;
+  if(!found.has(link.url))found.set(link.url,{url:link.url,printers:[],keys:[]});
+  const item=found.get(link.url);
+  item.printers.push(printer);
+  if(!item.keys.includes(link.key))item.keys.push(link.key);
+ }
+ return [...found.values()];
+}
+function haveAmount(needed,input){
+ const count=input==null||String(input).trim()===''?null:Number(input);
+ if(!Number.isSafeInteger(needed)||needed<1)throw Error('Kein offener Bedarf.');
+ if(count!==null&&(!Number.isSafeInteger(count)||count<1||count>100000))throw Error('Bitte eine gültige vorhandene Stückzahl eingeben.');
+ return {qty:Math.min(1000,count===null?needed:Math.min(needed,count)),observed_qty:count};
+}
 
 function modelPeriod(library,id,period){
  return library?.models?.[String(id)]?.periods?.[period]||{success:0,failed:0,units:0,seconds:0,grams:0,weighed:0,printers:{}};
@@ -339,7 +360,7 @@ function sortModels(products,library,period,sort){
 }
 
 function orderPositions(lines,expanded=false){return {first:lines.slice(0,1),extra:expanded?lines.slice(1):[],remaining:Math.max(0,lines.length-1)};}
-if(typeof module!=='undefined'&&module.exports){module.exports={modelPeriod,sortModels,centralPlan,plannerCoverage,plannerAllocations,setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink,cloudScopeKey,parseCloudKey,resolveCloudLink,cloudVariants};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={matchingCloudFiles,haveAmount,modelPeriod,sortModels,centralPlan,plannerCoverage,plannerAllocations,setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink,cloudScopeKey,parseCloudKey,resolveCloudLink,cloudVariants};return;}
 const $t=id=>document.getElementById(id);
 let search='',orderFilter='all',orderSort='ship';
 let ignoredSales={};
@@ -392,10 +413,31 @@ function groupLabel(g){
  return title+(color&&!colorName(title).endsWith(colorName(color))?' '+color:'');
 }
 function candidateByKey(key){return [...(lastPlan?.urgent||[]),...(lastPlan?.forecast||[])].find(g=>g.key===key);}
+function groupFiles(g){return matchingCloudFiles(g,cloudStore||snapshot?.production_cloud_links||{},[...managerPrinters().map(p=>p.id),'P1S']);}
+function modelFileTitle(g){
+ const files=groupFiles(g),label=g.qty+' × '+groupLabel(g);
+ if(files.length===1)return '<a class="pm-model-link" href="'+esc(files[0].url)+'" target="_blank" rel="noopener noreferrer" title="iCloud-Datei öffnen">'+esc(label)+' ↗</a>';
+ return '<button type="button" class="pm-model-title" data-pm-file="'+esc(g.key)+'" title="Druckdateien öffnen">'+esc(label)+' ↗</button>';
+}
+function showGroupFiles(key){
+ const g=candidateByKey(key);if(!g)return;
+ const files=groupFiles(g);
+ const local=managerPrinters().flatMap(p=>options(g,p.id,tools||{}).filter(x=>!x.requiresColorCheck).map(x=>({p,x})));
+ modal(groupLabel(g),'<p class="hint">Druckdatei frei auswählen. Die Auswahl reserviert keinen Auftrag und startet keinen Druck.</p>'+
+ (files.map(f=>'<div class="pp-model-file"><b>'+esc(f.printers.join(' / '))+'</b><a class="tm-open" target="_blank" rel="noopener noreferrer" href="'+esc(f.url)+'">iCloud-Datei öffnen ↗</a></div>').join('')||'<p class="hint">Noch kein passender iCloud-Link hinterlegt.</p>')+
+ local.map(({p,x})=>'<div class="pp-model-file"><b>'+esc(p.id+' · '+x.f.filename)+'</b>'+openLink({f:x.f},p.id)+'</div>').join('')+
+ '<button type="button" class="secondary" data-pm-add-file="'+esc(key)+'">iCloud-Link hinterlegen</button>');
+}
+function confirmHave(g,input,b){
+ try{
+  const amount=haveAmount(g.qty,input);
+  managerWrite({action:'have',key:g.key,label:groupLabel(g),qty:amount.qty,observed_qty:amount.observed_qty,forecast:g.forecast,allocations:plannerAllocations(g,amount.qty)},b);
+ }catch(e){flash(e.message,true);}
+}
 function managerCard(g){
  const active=(production?.queue||[]).filter(q=>q.group_key===g.key&&q.state==='active').reduce((n,q)=>n+q.qty,0);
  const learned=production?.learned?.[g.key]||{},best=Object.entries(learned).filter(([p])=>!['A1','A1 mini'].includes(p)).sort((a,b)=>b[1].success-a[1].success)[0];
- return '<article class="tm-printer tm-simple-card"><div class="tm-simple-head"><small>'+esc(g.forecast?'Verkaufstrend':deadline(g.due))+'</small>'+(active?'<span class="tm-state printing">● '+active+' in Produktion</span>':'')+'</div><div class="tm-simple-job"><strong>'+g.qty+' × '+esc(groupLabel(g))+'</strong><p>'+esc(g.forecast?'Vorschlag für Nachproduktion':new Set(g.rows.map(r=>r.orderId)).size+' Bestellung(en) · '+(g.covered?g.covered+' bereits abgedeckt':'offener Bedarf'))+'</p>'+(best?'<small>Erfahrung: '+esc(best[0])+' · '+best[1].success+' erfolgreiche Drucke</small>':'')+'<button type="button" class="tm-open tm-main-action" data-pm-pick="'+esc(g.key)+'"'+(!production||errors['production-manager']?' disabled':'')+'>Drucker auswählen</button><div class="tm-simple-actions"><button type="button" data-pm-have="'+esc(g.key)+'"'+(!production||errors['production-manager']?' disabled':'')+'>Haben wir genug</button>'+(g.forecast?'<button type="button" data-pm-skip="'+esc(g.key)+'">Heute nicht</button>':'<button type="button" data-pm-details="'+esc(g.key)+'">Bestellungen ansehen</button>')+'</div></div></article>';
+ return '<article class="tm-printer tm-simple-card"><div class="tm-simple-head"><small>'+esc(g.forecast?'Verkaufstrend':deadline(g.due))+'</small>'+(active?'<span class="tm-state printing">● '+active+' in Produktion</span>':'')+'</div><div class="tm-simple-job"><strong>'+modelFileTitle(g)+'</strong><p>'+esc(g.forecast?'Vorschlag für Nachproduktion':new Set(g.rows.map(r=>r.orderId)).size+' Bestellung(en) · '+(g.covered?g.covered+' bereits abgedeckt':'offener Bedarf'))+'</p>'+(best?'<small>Erfahrung: '+esc(best[0])+' · '+best[1].success+' erfolgreiche Drucke</small>':'')+'<button type="button" class="tm-open tm-main-action" data-pm-pick="'+esc(g.key)+'"'+(!production||errors['production-manager']?' disabled':'')+'>Drucker auswählen</button><div class="tm-simple-actions"><button type="button" data-pm-have="'+esc(g.key)+'"'+(!production||errors['production-manager']?' disabled':'')+'>Haben wir genug</button>'+(g.forecast?'<button type="button" data-pm-skip="'+esc(g.key)+'">Heute nicht</button>':'<button type="button" data-pm-details="'+esc(g.key)+'">Bestellungen ansehen</button>')+'</div><button type="button" class="pm-optional-qty" data-pm-have-count="'+esc(g.key)+'"'+(!production||errors['production-manager']?' disabled':'')+'>Vorhandene Menge eintragen (optional)</button></div></article>';
 }
 function render(){
  if(workspace!=='test-management'||$t('tm-dialog')?.open)return;
@@ -407,11 +449,11 @@ function render(){
  const fresh=Boolean(!errors.status&&snapshot.authorized&&snapshot.last_sync&&Date.now()/1000-Number(snapshot.last_sync)<3600&&!snapshot.sync?.error);
  const active=queue.filter(q=>q.state==='active'),closed=queue.filter(q=>q.state!=='active');
  const statusLine='<div class="tm-compact-status"><span>● Etsy '+(fresh?'aktuell':'Abgleich prüfen')+'</span><span>6 Farmdrucker + 2 Zusatzdrucker</span><span>'+lastPlan.urgent.reduce((n,g)=>n+g.qty,0)+' Teile offen</span><span>'+active.reduce((n,q)=>n+q.qty,0)+' in Produktion</span></div>';
- const queueCard=q=>'<article class="tm-printer tm-simple-card"><div class="tm-simple-head"><b>'+esc(q.printer||'Vorhanden')+'</b><small>'+esc(q.state==='active'?'Gestartet gemeldet':q.state==='have'?'Vorhanden':q.cloud_job?'Cloud bestätigt':'Fertig gemeldet')+'</small></div><div class="tm-simple-job"><strong>'+q.qty+' × '+esc(q.label)+'</strong><div class="tm-simple-actions">'+(q.state==='active'?'<button type="button" data-pm-finish="'+q.id+'">Erfolgreich fertig</button>':'')+'<button type="button" data-pm-cancel="'+q.id+'">'+(q.state==='active'?'Abbruch / zurück in Bedarf':'Rückgängig')+'</button></div></div></article>';
+ const queueCard=q=>'<article class="tm-printer tm-simple-card"><div class="tm-simple-head"><b>'+esc(q.printer||'Vorhanden')+'</b><small>'+esc(q.state==='active'?'Gestartet gemeldet':q.state==='have'?'Vorhanden':q.cloud_job?'Cloud bestätigt':'Fertig gemeldet')+'</small></div><div class="tm-simple-job"><strong>'+q.qty+' × '+esc(q.label)+'</strong>'+(q.observed_qty!=null?'<small>'+q.observed_qty+' tatsächlich vorhanden gemeldet</small>':'')+'<div class="tm-simple-actions">'+(q.state==='active'?'<button type="button" data-pm-finish="'+q.id+'">Erfolgreich fertig</button>':'')+'<button type="button" data-pm-cancel="'+q.id+'">'+(q.state==='active'?'Abbruch / zurück in Bedarf':'Rückgängig')+'</button></div></div></article>';
  const review=data.reviews.length?'<details><summary>'+data.reviews.length+' unklare Bestellpositionen</summary>'+data.reviews.map(r=>'<p><b>'+esc(r.title)+'</b> · '+esc(r.message)+' <button type="button" class="secondary small" data-pm-order="'+esc(r.orderId)+'">Ansehen</button></p>').join('')+'</details>':'';
- const history='<div class="tm-compact-status"><span>● Bambu Cloud '+(production?.connected?'verbunden':'nicht verbunden')+'</span><span>'+(production?.unmapped||0)+' unbekannte Druckprofile</span></div>'+(production?.sync?.checked?'<p class="hint">Letzter Abruf: '+esc(new Date(production.sync.checked*1000).toLocaleString('de-DE'))+(production.sync.error?' · '+esc(production.sync.error):'')+(production.sync.limited?' · Cloud-Historie möglicherweise unvollständig':'')+'</p>':'')+'<div class="tm-simple-actions"><button type="button" data-pm-history>Historie &amp; Zuordnung'+(showHistory?' schließen':' öffnen')+'</button><button type="button" data-pm-sync>Cloud abgleichen</button></div>';
+ const history=(production?.history_error?'<p class="tm-caution">'+esc(production.history_error)+'</p>':'')+'<div class="tm-compact-status"><span>● Bambu Cloud '+(production?.connected?'verbunden':'nicht verbunden')+'</span><span>'+(production?.unmapped||0)+' unbekannte Druckprofile</span></div>'+(production?.sync?.checked?'<p class="hint">Letzter Abruf: '+esc(new Date(production.sync.checked*1000).toLocaleString('de-DE'))+(production.sync.error?' · '+esc(production.sync.error):'')+(production.sync.limited?' · Cloud-Historie möglicherweise unvollständig':'')+'</p>':'')+'<div class="tm-simple-actions"><button type="button" data-pm-history>Historie &amp; Zuordnung'+(showHistory?' schließen':' öffnen')+'</button><button type="button" data-pm-sync>Cloud abgleichen</button></div>';
  const hist=showHistory?'<div class="tm-simple-job"><label>Druckprofil suchen<input id="pm-history-search" type="search" value="'+esc(historySearch)+'"></label>'+historyCards()+'</div>':'';
- updateHTML($t('tm-content'),statusLine+(!production||errors['production-manager']?'<p class="tm-caution">Produktionsdaten nicht vollständig verfügbar. Änderungen erst nach erfolgreichem Abgleich.</p>':'')+
+ updateHTML($t('tm-content'),statusLine+(!production||errors['production-manager']?'<p class="tm-caution">'+esc(errors['production-manager']||'Gemeinsamer Produktionsstand wird geladen …')+'</p>':'')+
   '<h3>Jetzt benötigt</h3><div class="tm-printer-grid">'+(lastPlan.urgent.map(managerCard).join('')||'<p class="hint">Kein eindeutig zugeordneter offener Bedarf.</p>')+'</div>'+review+
   '<h3>In Produktion ('+active.length+')</h3><div class="tm-printer-grid">'+(active.map(queueCard).join('')||'<p class="hint">Keine bestätigten Produktionsaufträge.</p>')+'</div>'+
   '<button class="secondary" type="button" data-pm-covered>Abgedeckt / fertig ('+closed.length+') '+(showCovered?'ausblenden':'anzeigen')+'</button>'+(showCovered?'<div class="tm-printer-grid">'+closed.slice().reverse().slice(0,50).map(queueCard).join('')+'</div>':'')+
@@ -470,7 +512,7 @@ function mapHistory(id){
 
 async function refresh(full=true){
  if(refreshing||document.hidden||workspace!=='test-management')return;refreshing=true;
- const endpoints=full||!tools?['status','printers','print-tools','production-manager']:['status','printers','production-manager'];
+ const endpoints=full||!tools?['production-manager','status','printers','print-tools']:['production-manager','status','printers'];
  const btn=$t('tm-refresh');btn.disabled=true;
  try{
   for(const key of endpoints){
@@ -482,7 +524,7 @@ async function refresh(full=true){
    if(key==='status'){if(!Array.isArray(x.orders)||!Array.isArray(x.products))throw Error('Bestelldaten unvollständig');snapshot=x;if(startedCloudEpoch===cloudEpoch&&!cloudBusy&&!$t('pp-cloud-dialog').open){cloudStore=x.production_cloud_links||{};cloudProfiles=x.production_cloud_profiles||{};}}
    if(key==='printers'){if(!Array.isArray(x.printers))throw Error('Druckerdaten unvollständig');live=x;}
    if(key==='print-tools'){if(!Array.isArray(x.files))throw Error('Masterdaten unvollständig');tools=x;}
-   if(key==='production-manager'&&!writeBusy&&startedProductionEpoch===productionEpoch)production=x;
+   if(key==='production-manager'&&!writeBusy&&startedProductionEpoch===productionEpoch){if(!Array.isArray(x.queue))throw Error('Produktionsstand unvollständig.');production=x;}
    if(key==='power-monitor')power=x;
    delete errors[key];
   }catch(e){errors[key]=String(e.message||e);}
@@ -523,15 +565,19 @@ function handleClick(e){
   if(!g||!x||!Number.isSafeInteger(qty)||qty<1||qty>Math.min(g.qty,1000)){flash('Bitte passende Stückzahl eingeben.',true);return;}
   managerWrite({action:'reserve',key:g.key,label:groupLabel(g),printer:x.p.id,qty,forecast:g.forecast,allocations:plannerAllocations(g,qty)},b);return;
  }
+ if(b.dataset.pmFile!==undefined){showGroupFiles(b.dataset.pmFile);return;}
+ if(b.dataset.pmAddFile!==undefined){
+  const g=candidateByKey(b.dataset.pmAddFile);if(g){$t('tm-dialog').close();openCloudManager({listing:g.listingId,part:g.partId,variant:g.partId?colorName(g.color):String([...g.variants][0]||'')});}return;
+ }
  if(b.dataset.pmHave!==undefined){
-  const g=candidateByKey(b.dataset.pmHave);if(!g)return;
-  if(g.forecast){ignoredSales[g.key]=salesDay();save();render();return;}
-  modal('Vorhandene Teile bestätigen','<p>'+esc(groupLabel(g))+' · '+g.qty+' offen</p><label>Bereits vorhanden<input type="number" id="pm-have-qty" min="1" max="'+Math.min(g.qty,1000)+'" value="'+Math.min(g.qty,1000)+'"></label><button class="tm-open" type="button" data-pm-have-save="'+esc(g.key)+'">Bestätigen</button><p class="hint">Deckt nur den Produktionsbedarf ab; ändert keinen Lagerbestand.</p>');return;
+  const g=candidateByKey(b.dataset.pmHave);if(g)confirmHave(g,null,b);return;
+ }
+ if(b.dataset.pmHaveCount!==undefined){
+  const g=candidateByKey(b.dataset.pmHaveCount);if(!g)return;
+  modal('Vorhandene Teile','<p>'+esc(groupLabel(g))+' · '+g.qty+' benötigt</p><label>Tatsächlich vorhanden (freiwillig)<input type="number" id="pm-have-qty" min="1" max="100000" placeholder="Optional, z. B. 12"></label><p class="hint">Leer lassen = genug für den Bedarf. Weniger als benötigt = Rest bleibt offen. Überschuss wird als Information gespeichert, nicht als Lagerbuchung.</p><button class="tm-open" type="button" data-pm-have-save="'+esc(g.key)+'">Bestätigen</button>');return;
  }
  if(b.dataset.pmHaveSave!==undefined){
-  const g=candidateByKey(b.dataset.pmHaveSave),qty=Number($t('pm-have-qty')?.value);
-  if(!g||!Number.isSafeInteger(qty)||qty<1||qty>Math.min(g.qty,1000)){flash('Bitte passende Stückzahl eingeben.',true);return;}
-  managerWrite({action:'have',key:g.key,label:groupLabel(g),qty,allocations:plannerAllocations(g,qty)},b);return;
+  const g=candidateByKey(b.dataset.pmHaveSave);if(g)confirmHave(g,$t('pm-have-qty')?.value,b);return;
  }
  if(b.dataset.pmSkip!==undefined){ignoredSales[b.dataset.pmSkip]=salesDay();save();render();return;}
  if(b.dataset.pmDetails!==undefined){const g=candidateByKey(b.dataset.pmDetails);if(g)modal(groupLabel(g),g.rows.map(r=>'<p>'+r.qty+' offen · Bestellung #'+esc(r.orderId)+' <button type="button" class="secondary small" data-pm-order="'+esc(r.orderId)+'">Ansehen</button></p>').join(''));return;}
@@ -651,7 +697,7 @@ async function openCloudManager(preselected=null){
   if(!cloudProducts.length){const x=await api('status');cloudProducts=x.products||[];}
   if(!dialog.open)return;
   showCloudList();setCloudForm(typeof preselected==='object'&&preselected?.key?preselected.key:null);
-  if(typeof preselected==='object'&&preselected?.listing&&!preselected.key){$t('pp-cloud-product').value=preselected.listing;fillCloudParts();}
+  if(typeof preselected==='object'&&preselected?.listing&&!preselected.key){$t('pp-cloud-product').value=preselected.listing;fillCloudParts(preselected.part||'',preselected.variant??'*');}
   cloudMessage('');renderModels();
  }catch(e){cloudMessage(String(e.message||e),true);}
 }

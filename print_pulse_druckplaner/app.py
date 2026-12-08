@@ -85,7 +85,7 @@ _bambu_spec.loader.exec_module(bambu_history)
 tablet_monitor.power_monitor = power_monitor
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.39'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.46'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
@@ -3101,12 +3101,23 @@ def printer_power_snapshot(states):
     """Reuse the active tablet registry and exact Shelly mapping, read only."""
     with connect() as db:
         settings = power_monitor.config(db, cfg)
-    return tablet_monitor.enrich_currents(power_monitor.snapshot(states, settings), states)
+    result=tablet_monitor.enrich_currents(power_monitor.snapshot(states, settings), states)
+    result['disabled_switch_names']=[d['name'] for d in power_monitor.device_specs(settings) if not d.get('enabled',True)]
+    return result
 
 
 def printer_switch_targets(snapshot, states):
     """Resolve existing Shelly assignments without guessing or using watts."""
-    devices = snapshot.get('devices', [])
+    def canonical(value):
+        key=re.sub(r'[^a-z0-9]', '', str(value or '').casefold())
+        for name in MONITOR_PRINTERS:
+            target=re.sub(r'[^a-z0-9]', '', name.casefold())
+            if key in (target,'bambu'+target,'keller'+target,'kellerbambu'+target):
+                return name
+        return value
+    devices = [dict(d,name=canonical(d.get('name'))) if d.get('kind')=='printer' else d
+               for d in snapshot.get('devices', [])]
+    disabled={canonical(n) for n in snapshot.get('disabled_switch_names',[])}
     candidates = []
     switch_ids = [key for key in states if re.fullmatch(r'switch\.[a-z0-9_]+', key)]
 
@@ -3176,10 +3187,24 @@ def printer_switch_targets(snapshot, states):
         if matches:
             candidates.append((device, matches))
 
+    # Use previously supplied physical Shelly identity if its meter row is absent.
+    # Never override disabled or conflicting assignments.
+    for name in MONITOR_PRINTERS:
+        if name in disabled or any(d.get('name')==name for d in devices):
+            continue
+        suffix=power_monitor.KNOWN_SHELLYS.get(name)
+        if not suffix or any(suffix in physical_ids(d) for d in devices):
+            continue
+        prefix='switch.shellyplugsg3_'+suffix
+        matches={k for k in switch_ids if k in (prefix,prefix+'_switch_0',prefix+'_0')}
+        if len(matches)==1 and not any(matches & m for _,m in candidates):
+            device={'name':name,'kind':'printer'}
+            devices.append(device)
+            candidates.append((device,matches))
     result = {}
     for device, matches in candidates:
         name = device.get('name')
-        if (device.get('kind') != 'printer' or name not in MONITOR_PRINTERS
+        if (device.get('kind') != 'printer' or name not in MONITOR_PRINTERS or name in disabled
                 or len(matches) != 1
                 or sum(d.get('name') == name for d in devices) != 1):
             continue
@@ -3201,7 +3226,7 @@ def printer_power_on(data):
     if not dashboard['connected']:
         raise ValueError('Home Assistant nicht erreichbar.')
     row = next((r for r in dashboard['printers'] if r['id'] == printer), None)
-    if not row or row['state'] != 'offline':
+    if not row or row['state'] not in ('offline','setup','unknown'):
         raise ValueError('Drucker ist nicht offline.')
     states = homeassistant_states()
     target = printer_switch_targets(printer_power_snapshot(states), states).get(printer)
@@ -3283,6 +3308,8 @@ def printer_dashboard(force=False):
         if printer=='H2D No2' and connected:
             if sensor_text(states.get('binary_sensor.h2d_no2_online'))=='off': status='offline'
             elif sensor_text(states.get('binary_sensor.h2d_no2_druckfehler'))=='on': status='error'
+        if switch_targets.get(printer,(None,None))[1]=='off' and status in ('setup','unknown','idle','finished'):
+            status='offline'
         progress=numeric_sensor(sensor_value(states,selected,'progress'))
         if progress is not None: progress=round(max(0,min(100,progress)))
         if status not in ('printing','paused','finished','preparing'):progress=None
@@ -3539,8 +3566,13 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 return self.send(200,bambu_history.model_library(db))
         if path=='/api/production-manager':
-            with connect() as db:
-                return self.send(200,bambu_history.production_overview(db,bool(cfg(db,'bambu_history_token'))))
+            try:
+                with connect() as db:
+                    result=bambu_history.production_overview(db,bool(cfg(db,'bambu_history_token')))
+                return self.send(200,result)
+            except Exception:
+                log.exception('Produktionsstand konnte nicht gelesen werden')
+                return self.send(503,{'error':'Gemeinsamer Produktionsstand derzeit nicht lesbar. Bitte erneut aktualisieren oder Add-on-Protokoll prüfen.'})
         if path=='/api/production-cloud-links':
             with connect() as db:
                 return self.send(200,{'links':production_cloud_links(db),'profiles':production_cloud_profiles(db)})
@@ -4219,6 +4251,7 @@ class Handler(BaseHTTPRequestHandler):
                 with connect() as db:
                     db.execute('BEGIN IMMEDIATE')
                     bambu_history.production_mutate(db,data)
+                with connect() as db:
                     result=bambu_history.production_overview(db,bool(cfg(db,'bambu_history_token')))
                 return self.send(200,result)
             if path=='/api/production-cloud-link':

@@ -163,6 +163,14 @@ class PrinterMonitorTests(unittest.TestCase):
         self.assertEqual(app.printer_switch_targets(snapshot, states)['P1S Old'],
                          ('switch.keller_p1s_old', 'off'))
 
+    def test_known_shelly_without_meter_and_disabled_guard(self):
+        name='P1S New'
+        switch='switch.shellyplugsg3_'+app.power_monitor.KNOWN_SHELLYS[name]
+        states={switch:{'state':'off'}}
+        self.assertEqual(app.printer_switch_targets({'devices':[]},states)[name],(switch,'off'))
+        self.assertNotIn(name,app.printer_switch_targets({'devices':[],'disabled_switch_names':[name]},states))
+        self.assertNotIn(name,app.printer_switch_targets({'devices':[{'name':'PC','kind':'other','switch_entity':switch}]},states))
+
     def test_printer_power_summary_uses_current_measurements(self):
         snap={'devices':[{'name':'P1S Old'},{'name':'X2D'},{'name':'PC'}],
               'watts':170,'amps':0.9,'measured':2,'amps_real_count':1,

@@ -38,6 +38,30 @@
     '</details>'+
    '</section>';
  const el=id=>document.getElementById(id);
+ const legacy=el('pp-power');
+ const monitor=document.createElement('section');
+ monitor.className='pp-power-direct';
+ monitor.hidden=true;
+ monitor.innerHTML='<iframe id="pp-live-power-frame" title="Stromüberwachung Live" loading="eager"></iframe>';
+ const settingsBox=document.createElement('details');
+ settingsBox.className='pp-power-legacy';
+ settingsBox.innerHTML='<summary>Strom-Einstellungen und Geräteverwaltung</summary>';
+ host.insertBefore(monitor,legacy);
+ host.insertBefore(settingsBox,legacy);
+ settingsBox.appendChild(legacy);
+ window.ppPowerView=function(active){
+  monitor.hidden=!active;
+  settingsBox.open=!active;
+  const frame=el('pp-live-power-frame');
+  if(active){if(!frame.getAttribute('src'))frame.setAttribute('src','monitor?embedded=1');}
+  else if(frame.getAttribute('src'))frame.removeAttribute('src');
+ };
+ window.ppOpenPowerSettings=function(){
+  settingsBox.open=true;
+  const devices=el('pp-devices-manager');if(devices){devices.open=true;settingsBox.scrollIntoView({block:'start'});}
+ };
+ window.ppCloseEmbeddedPower=function(){if(typeof showWorkspace==='function')showWorkspace('test-management');};
+ window.ppPowerView(typeof workspace!=='undefined'&&workspace==='power');
  // Stay in the Home Assistant ingress iframe. A new Safari tab would not
  // inherit the HA session and commonly fails with 401 Unauthorized.
  el('pp-tablet-open').addEventListener('click',()=>{

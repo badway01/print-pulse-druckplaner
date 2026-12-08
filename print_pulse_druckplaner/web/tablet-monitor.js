@@ -98,6 +98,10 @@
  setInterval(clock,1000);
  byId('back-to-planner').addEventListener('click',()=>{
   try {
+   if(new URLSearchParams(location.search).get('embedded')==='1'&&window.parent!==window&&typeof window.parent.ppCloseEmbeddedPower==='function'){
+    window.parent.ppCloseEmbeddedPower();
+    return;
+   }
    if(window.top!==window&&window.top.location.origin===location.origin){
     const parentURL=new URL(window.top.location.href);
     if(parentURL.searchParams.get('pp_view')==='strom'){

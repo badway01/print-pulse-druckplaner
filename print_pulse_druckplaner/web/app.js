@@ -1396,6 +1396,7 @@ function showWorkspace(value){
  for(const id of ['dashboard-title','dashboard-orders-summary'])$(id).hidden=!production;
  const powerPanel=document.getElementById('pp-power-shell');
  if(powerPanel)powerPanel.hidden=!(production||value==='power');
+ window.ppPowerView?.(value==='power');
  $('dashboard-heading').hidden=!production;
  $('summary').hidden=true;
  $('priority-shell').hidden=value!=='queue';
@@ -2699,14 +2700,15 @@ function renderConnectPower(reading){
 }
 const ppPrinterStarting=new Map();
 function renderConnectCard(p){
- const offline=p.state==='offline';
+ const offline=['offline','setup','unknown'].includes(p.state);
  const connected=printerLive?.connected===true;
  if(!offline||((ppPrinterStarting.get(p.id)||0)<=Date.now()))ppPrinterStarting.delete(p.id);
  const starting=connected&&offline&&ppPrinterStarting.has(p.id);
  const canStart=connected&&offline&&p.switch_state==='off';
  const state=starting?'Startet …':connected&&offline&&p.switch_state==='on'?'Keine Verbindung':printerStateLabels[p.state]||'Status unklar';
  const powerUnavailable=connected&&offline&&p.switch_state!=='on'&&p.switch_state!=='off';
- const powerAction=starting||canStart||powerUnavailable;
+ const powerAlreadyOn=connected&&offline&&p.switch_state==='on'&&!starting;
+ const powerAction=offline;
  const active=['printing','paused','preparing'].includes(p.state);
  const online=!['offline','setup','unknown'].includes(p.state);
  const progress=active&&Number.isFinite(p.progress)?Math.max(0,Math.min(100,p.progress)):null;
@@ -2722,7 +2724,7 @@ function renderConnectCard(p){
  (active?'<span class="pp-connect-meta"><span>'+esc(progress===null?'–':progress+'%')+'</span><span>'+esc(layer)+'</span><span>'+esc(printerRemaining(p.remaining_seconds))+'</span></span>'+
  (progress!==null?'<span class="pp-connect-track" role="progressbar" aria-label="Druckfortschritt" aria-valuenow="'+progress+'" aria-valuemin="0" aria-valuemax="100"><span style="width:'+progress+'%"></span></span>':'')+
  (p.filename?'<span class="pp-connect-file" title="'+esc(p.filename)+'">'+esc(p.filename)+'</span>':''):'')+'</span>'+renderConnectPower(p.power)+'</button>'+
- (powerAction?'<button type="button" class="pp-connect-start" data-printer-power-on="'+esc(p.id)+'" aria-label="'+esc(p.id+' einschalten')+'"'+(starting?' disabled aria-busy="true"':powerUnavailable?' disabled title="Shelly-Zuordnung oder Verbindung prüfen"':'')+'><span aria-hidden="true">'+(starting?'':'⏻')+'</span> '+(starting?'Startet …':powerUnavailable?'Shelly nicht verfügbar':'Einschalten')+'</button>':'')+'</div>';
+ (powerAction?'<button type="button" class="pp-connect-start" data-printer-power-on="'+esc(p.id)+'" aria-label="'+esc(p.id+' einschalten')+'"'+(starting?' disabled aria-busy="true"':powerAlreadyOn?' disabled title="Shelly ist bereits eingeschaltet"':!connected?' disabled title="Home Assistant nicht erreichbar"':powerUnavailable?' data-power-config="true" title="Shelly-Zuordnung prüfen"':'')+'><span aria-hidden="true">'+(starting?'':'⏻')+'</span> '+(starting?'Startet …':powerAlreadyOn?'Shelly bereits an':!connected?'HA nicht erreichbar':powerUnavailable?'Shelly zuordnen':'Einschalten')+'</button>':'')+'</div>';
 }
 
 function renderFarmLoad(){
@@ -3064,7 +3066,8 @@ $('printer-connect-grid').addEventListener('click',async event=>{
  if(start){
   const id=start.dataset.printerPowerOn;
   const row=printerRows().find(p=>p.id===id);
-  if(!printerLive?.connected||row?.state!=='offline'||row.switch_state!=='off'||ppPrinterStarting.has(id))return;
+  if(start.dataset.powerConfig==='true'){showWorkspace('power');window.ppOpenPowerSettings?.();return;}
+  if(!printerLive?.connected||!['offline','setup','unknown'].includes(row?.state)||row.switch_state!=='off'||ppPrinterStarting.has(id))return;
   ppPrinterStarting.set(id,Date.now()+90000);
   renderPrinterMonitor();
   try{

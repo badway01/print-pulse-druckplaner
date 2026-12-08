@@ -3,6 +3,8 @@ import datetime as dt
 import json
 import math
 import re
+import sqlite3
+import logging
 import time
 import urllib.request
 import urllib.error
@@ -53,11 +55,13 @@ def schema(db):
         id INTEGER PRIMARY KEY AUTOINCREMENT, group_key TEXT NOT NULL,
         printer TEXT NOT NULL, label TEXT NOT NULL, qty INTEGER NOT NULL,
         allocations TEXT NOT NULL, state TEXT NOT NULL, started INTEGER NOT NULL,
-        ended INTEGER, cloud_job TEXT UNIQUE);
+        ended INTEGER, cloud_job TEXT UNIQUE, observed_qty INTEGER);
       CREATE TABLE IF NOT EXISTS pp_bambu_state(
         id INTEGER PRIMARY KEY CHECK(id=1), checked INTEGER NOT NULL,
         error TEXT NOT NULL, limited INTEGER NOT NULL);
     """)
+    if "observed_qty" not in {r[1] for r in db.execute("PRAGMA table_info(pp_production_queue)")}:
+        db.execute("ALTER TABLE pp_production_queue ADD COLUMN observed_qty INTEGER")
 
 def number(v):
     try:
@@ -554,7 +558,7 @@ def production_queue(db):
         result.append(item)
     return result
 
-def production_overview(db,connected=False):
+def production_history(db,connected=False):
     mappings={(r['title'],r['cloud_printer'],r['signature']):dict(r)
               for r in db.execute('SELECT * FROM pp_production_learning')}
     groups={}
@@ -564,7 +568,7 @@ def production_overview(db,connected=False):
         (SELECT json_group_array(json_array(c.color,c.material))
          FROM (SELECT color,material FROM pp_bambu_usage WHERE job_id=j.id
                AND color<>'' AND material<>'' ORDER BY color,material) c) AS signature
-        FROM pp_bambu_jobs ORDER BY ended DESC,id DESC LIMIT 5000"""):
+        FROM pp_bambu_jobs AS j ORDER BY ended DESC,id DESC LIMIT 5000"""):
         j=dict(r)
         sig=json.dumps(json.loads(j.pop('signature') or '[]'),ensure_ascii=False,separators=(',',':'))
         k=(j['title'],j['printer'],sig)
@@ -588,10 +592,20 @@ def production_overview(db,connected=False):
         row['seconds']+=g['seconds'];row['grams']+=g['grams']
     state=db.execute('SELECT checked,error,limited FROM pp_bambu_state WHERE id=1').fetchone()
     return {'connected':connected,'sync':dict(state) if state else {},
-            'queue':production_queue(db),'learned':stats,
+            'learned':stats,
             'history':list(groups.values())[:300],
             'unmapped':sum(1 for g in groups.values() if not g['mapping'] and g['success']),
             'history_limited':len(groups)>300}
+
+def production_overview(db,connected=False):
+    queue=production_queue(db)
+    try:
+        history=production_history(db,connected)
+    except (sqlite3.Error,ValueError,TypeError,KeyError):
+        logging.getLogger(__name__).exception("Optionale Produktionshistorie konnte nicht gelesen werden")
+        history={'connected':connected,'sync':{},'learned':{},'history':[],
+                 'unmapped':None,'history_error':'Druckhistorie momentan nicht verfügbar.'}
+    return {'queue':queue,**history}
 
 def production_mutate(db,data):
     action=data.get('action')
@@ -630,9 +644,9 @@ def production_mutate(db,data):
     queue=production_queue(db)
     if action=='reserve' and any(r['state']=='active' and r['printer']==printer for r in queue):
         raise ValueError('Für diesen Drucker läuft bereits ein bestätigter Produktionsauftrag.')
-    if not allocations and (action=='have' or data.get('forecast') is not True):
+    if not allocations and data.get('forecast') is not True:
         raise ValueError('Bestellpositionen fehlen.')
-    if not allocations and any(r['group_key']==key and r['state']=='active' for r in queue):
+    if action=='reserve' and not allocations and any(r['group_key']==key and r['state']=='active' for r in queue):
         raise ValueError('Diese Nachproduktion ist bereits eingeplant.')
     checked=[]
     for a in allocations:
@@ -646,10 +660,14 @@ def production_mutate(db,data):
             raise ValueError('Bedarf wurde inzwischen geändert. Bitte aktualisieren.')
         checked.append({'id':rid,'qty':n,'baseline':raw})
     if checked and sum(a['qty'] for a in checked)!=qty:raise ValueError('Stückzahlen stimmen nicht überein.')
+    observed=data.get('observed_qty')
+    if observed is not None:
+        if action!='have' or production_int(observed,100000)<qty:
+            raise ValueError('Die vorhandene Stückzahl passt nicht zur Bestätigung.')
     now=int(time.time())
-    db.execute("""INSERT INTO pp_production_queue(group_key,printer,label,qty,allocations,state,started,ended)
-        VALUES(?,?,?,?,?,?,?,?)""",(key,printer,label,qty,json.dumps(checked,ensure_ascii=False),
-        'active' if action=='reserve' else 'have',now,None if action=='reserve' else now))
+    db.execute("""INSERT INTO pp_production_queue(group_key,printer,label,qty,allocations,state,started,ended,observed_qty)
+        VALUES(?,?,?,?,?,?,?,?,?)""",(key,printer,label,qty,json.dumps(checked,ensure_ascii=False),
+        'active' if action=='reserve' else 'have',now,None if action=='reserve' else now,observed))
 
 def production_reconcile(db):
     # A cloud job must have an explicit learned mapping, exact confirmed plate
@@ -693,7 +711,7 @@ def model_library(db,now=None):
         (SELECT json_group_array(json_array(c.color,c.material))
          FROM (SELECT color,material FROM pp_bambu_usage WHERE job_id=j.id
                AND color<>'' AND material<>'' ORDER BY color,material) c) AS signature
-        FROM pp_bambu_jobs WHERE ended<=? ORDER BY ended DESC""",(now,)):
+        FROM pp_bambu_jobs AS j WHERE ended<=? ORDER BY ended DESC""",(now,)):
         j=dict(r)
         sig=json.dumps(json.loads(j.pop('signature') or '[]'),ensure_ascii=False,separators=(',',':'))
         m=mappings.get((j['title'],j['printer'],sig))

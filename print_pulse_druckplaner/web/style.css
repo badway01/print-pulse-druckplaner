@@ -4096,3 +4096,15 @@ html[data-theme=dark] .pp-model-link{color:#8bcdf5}
 .pp-model-note-form{display:grid;gap:12px}
 .pp-model-note-form label{display:grid;gap:5px}
 .pp-model-note-form textarea{width:100%;resize:vertical;min-height:100px}
+
+
+/* Direct model links and optional quantities without mandatory stock entry. */
+.pm-model-title,.pm-model-link{font:inherit;font-weight:inherit;letter-spacing:inherit;line-height:inherit;text-align:left;color:inherit;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px;overflow-wrap:anywhere}
+.pm-model-title{padding:0;background:none;border:0;cursor:pointer;min-height:0;display:inline}
+.pm-model-link:hover,.pm-model-title:hover{text-decoration-color:currentColor}
+.pm-optional-qty{font-size:11px!important;min-height:24px!important;padding:3px 4px!important;border:0!important;background:transparent!important;color:var(--muted)!important;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.pp-power-direct{padding:0!important;margin:0!important;min-width:0}
+#pp-live-power-frame{display:block;width:100%;height:calc(100dvh - 220px);min-height:520px;border:0;background:transparent;border-radius:12px}
+.pp-power-legacy{margin-top:12px}
+.pp-power-legacy>summary{cursor:pointer;font-size:13px;font-weight:650;padding:10px 0}
+@media(max-width:759px){#pp-live-power-frame{height:calc(100dvh - 150px);min-height:470px}}

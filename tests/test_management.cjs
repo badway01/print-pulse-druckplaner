@@ -108,3 +108,17 @@ assert.deepEqual(sortModels(models,library,'all','popular').map(p=>p.id),['a','b
 assert.deepEqual(sortModels(models,library,'7','popular').map(p=>p.id),['b','a','c']);
 assert.deepEqual(sortModels(models,library,'all','abc').map(p=>p.id),['b','c','a']);
 assert.equal(modelPeriod(library,'c','all').success,0);
+
+
+{
+ const {haveAmount,matchingCloudFiles}=require('../print_pulse_druckplaner/web/test-management.js');
+ assert.deepEqual(haveAmount(5,''),{qty:5,observed_qty:null});
+ assert.deepEqual(haveAmount(5,'3'),{qty:3,observed_qty:3});
+ assert.deepEqual(haveAmount(5,'12'),{qty:5,observed_qty:12});
+ const testGroup={listingId:'1',partId:'',color:'Braun',variants:new Set(['v'])};
+ const testUrl='https://www.icloud.com/iclouddrive/example';
+ const testK1=cloudScopeKey('1','','v','P1S'),testK2=cloudScopeKey('1','','v','A1');
+ const found=matchingCloudFiles(testGroup,{[testK1]:testUrl,[testK2]:testUrl},['P1S Old','P1S New','A1']);
+ assert.equal(found.length,1);
+ assert.deepEqual(found[0].printers,['P1S Old','P1S New','A1']);
+}

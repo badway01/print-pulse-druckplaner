@@ -191,4 +191,24 @@ class CloudHistory(unittest.TestCase):
         self.assertEqual(cloud.model_library(self.db,self.now)['notes'],{})
 
 
+
+
+    def test_optional_observed_quantity_and_history_failure(self):
+        import json
+        from unittest.mock import patch
+        key=json.dumps(['1','book','brown'],separators=(',',':'))
+        cloud.production_mutate(self.db,dict(action='have',key=key,label='Book',
+            qty=5,observed_qty=12,allocations=[dict(id='order-part',qty=5,baseline=5)]))
+        result=cloud.production_overview(self.db,True)
+        self.assertEqual(result['queue'][0]['observed_qty'],12)
+        with patch.object(cloud,'production_history',side_effect=sqlite3.OperationalError('test')):
+            self.assertEqual(cloud.production_overview(self.db)['queue'][0]['qty'],5)
+        cloud.production_mutate(self.db,dict(action='have',key=key,label='Book',
+            qty=2,forecast=True,allocations=[]))
+        self.assertIsNone(cloud.production_queue(self.db)[1]['observed_qty'])
+        with self.assertRaises(ValueError):
+            cloud.production_mutate(self.db,dict(action='have',key=key,label='Book',
+                qty=3,forecast=True,observed_qty=2,allocations=[]))
+
+
 if __name__=="__main__":unittest.main()
