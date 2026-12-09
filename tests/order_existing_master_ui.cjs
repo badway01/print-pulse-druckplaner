@@ -59,7 +59,11 @@ const assert=require('node:assert/strict');
   await page.locator('#order-details [data-close="order-details"]').click();
   // Detail cards and the grid in Bestellungen share the same position workflow.
   await page.locator('[data-full-orders-view="grid"]').click();
-  await page.locator('#full-orders-grid [data-order-position="old-order-line"]').first().click();
+  await page.waitForFunction(()=>document.querySelector('[data-full-orders-view="grid"]')?.getAttribute('aria-pressed')==='true');
+  await page.locator('#full-orders-grid [data-order-position="old-order-line"]').first().click().catch(async err=>{
+   console.error('ORDER GRID DIAGNOSTIC',await page.evaluate(()=>({workspace,orders:model?.orders?.map(o=>({id:o.id,items:o.items?.map(i=>i.transaction_id)})),grid:document.getElementById('full-orders-grid')?.textContent?.slice(0,500)})));
+   throw err;
+  });
   assert.match(await link.getAttribute('href'),new RegExp('bambu/'+first));
   assert.match(await dialog.locator('.simple-pos-master-product .simple-part-master-open').nth(1).getAttribute('href'),new RegExp('orca/'+first));
   await dialog.locator('[data-focus-close]').click();

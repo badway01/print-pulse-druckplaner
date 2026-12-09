@@ -16,6 +16,8 @@ const econMoney=n=>n===null||n===undefined||!Number.isFinite(Number(n))?'—':
 const econNum=(v,fallback=0)=>{const n=Number(String(v??'').replace(',','.'));return Number.isFinite(n)&&n>=0?n:fallback;};
 const econPositive=(v,fallback=1)=>Math.max(1,Math.floor(econNum(v,fallback)));
 const econEsc=x=>esc(String(x??''));
+const econPrinterKey=name=>name==='H2D No1'&&economyData?.printers.includes('H2D')?'H2D':name;
+const econPrinterLabel=name=>name==='H2D'?'H2D No1':name;
 const econSetting=()=>economyData?.cost_settings||{};
 const econProduct=()=>((typeof model!=='undefined'&&model?.products)||[]).find(p=>String(p.id)===$('econ-product').value);
 const econProfileKey=()=>[$('econ-product').value,$('econ-variant').value,$('econ-printer').value].join(':');
@@ -34,7 +36,7 @@ function econRenderSelects(){
   (p?.items||[]).map(i=>'<option value="'+econEsc(i.id)+'">'+econEsc(i.label)+'</option>').join('');
  if((p?.items||[]).some(i=>String(i.id)===variant))$('econ-variant').value=variant;
  const printer=$('econ-printer').value||'H2D';
- $('econ-printer').innerHTML=econSelectOptions(economyData.printers.map(id=>({id})),'id',r=>r.id,printer);
+ $('econ-printer').innerHTML=econSelectOptions(economyData.printers.map(id=>({id})),'id',r=>econPrinterLabel(r.id),printer);
 }
 function econSortedFilaments(){
  const key=f=>{const n=String(f.internal_code||'').match(/\d+/);return n?Number(n[0]):Number.MAX_SAFE_INTEGER;};
@@ -92,7 +94,7 @@ function econMasterData(file){
 }
 function econMasterSuggestion(){
  const lid=$('econ-product').value,v=$('econ-variant').value,p=$('econ-printer').value;
- const files=(printTools.files||[]).filter(f=>!f.is_history&&String(f.listing_id)===lid&&f.printer===p);
+ const files=(printTools.files||[]).filter(f=>!f.is_history&&String(f.listing_id)===lid&&econPrinterKey(f.printer)===p);
  const exact=files.filter(f=>String(f.variant_id||'')===v);
  const candidates=exact.length?exact:files.filter(f=>!f.variant_id);
  return candidates.length===1?econMasterData(candidates[0]):null;
@@ -103,7 +105,7 @@ function econRenderPrinterChecklist(){
  el.innerHTML=economyData.printers.map(name=>{
   const p=economyData.profiles.find(p=>p.listing_id===lid&&p.variant_id===v&&p.printer===name);
   const status=p?.status||'untested';
-  return '<button type="button" class="econ-printer-chip '+econEsc(status)+(name===$('econ-printer').value?' active':'')+'" data-econ-printer-pick="'+econEsc(name)+'"><b>'+econEsc(name)+'</b><small>'+
+  return '<button type="button" class="econ-printer-chip '+econEsc(status)+(name===$('econ-printer').value?' active':'')+'" data-econ-printer-pick="'+econEsc(name)+'"><b>'+econEsc(econPrinterLabel(name))+'</b><small>'+
    (status==='approved'?'✓ Freigegeben':status==='issue'?'! Nachbessern':'— Nicht freigegeben')+'</small></button>';
  }).join('');
 }
@@ -331,7 +333,7 @@ function openEconomicsForProduct(id,variant=''){
 async function openEconomicsForMaster(file){
  await loadEconomics();
  const data=econMasterData(file);
- if(!data||!economyData?.printers.includes(file.printer)||!model?.products?.some(p=>String(p.id)===String(file.listing_id)&&p.state==='active')){
+ if(!data||!economyData?.printers.includes(econPrinterKey(file.printer))||!model?.products?.some(p=>String(p.id)===String(file.listing_id)&&p.state==='active')){
   flash('Druckdaten oder Drucker sind im Preisrechner nicht verfügbar.',true);return;
  }
  $('master-editor').close();
@@ -339,7 +341,7 @@ async function openEconomicsForMaster(file){
  $('econ-product').value=String(file.listing_id);
  econRenderSelects();
  $('econ-variant').value=String(file.variant_id||'');
- $('econ-printer').value=file.printer;
+ $('econ-printer').value=econPrinterKey(file.printer);
  econLoadProfile();
  $('econ-form').elements.batch_units.value=data.batch_units;
  $('econ-hours').value=Math.floor(data.minutes/60);

@@ -38,6 +38,7 @@ const assert=require('node:assert/strict');
   await page.locator('#calculator-shell').waitFor();
   assert.equal(await page.locator('#econ-form [name="batch_units"]').inputValue(),'3');
   assert.equal(await page.locator('#econ-hours').inputValue(),'2');
+  assert.equal(await page.locator('#econ-printer').inputValue(),'H2D','H2D No1 uses the existing first-printer cost profile');
   assert.equal(await page.locator('#econ-materials [data-econ-mat-field="grams"]').first().inputValue(),'120');
   assert.deepEqual(errors,[]);
   console.log('MASTER BATCH PASS: Stückzahl, Gesamtwerte, Stückkosten und Preisrechner');

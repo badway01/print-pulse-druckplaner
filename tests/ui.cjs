@@ -210,8 +210,8 @@ assert.equal(await page.locator('.workspace-tabs [data-workspace="calculator"]')
 assert.equal(await page.locator('#calculator-shell').isVisible(),false,'calculator stays hidden on dashboard');
 await page.evaluate(()=>showWorkspace('calculator'));
 await page.locator('#calculator-shell').waitFor({state:'visible'});
-await page.waitForFunction(()=>document.querySelectorAll('#econ-printer-checklist .econ-printer-chip').length===7);
-assert.equal(await page.locator('#econ-printer-checklist .econ-printer-chip').count(),7,'five production printers plus two legacy printers');
+await page.waitForFunction(()=>document.querySelectorAll('#econ-printer-checklist .econ-printer-chip').length===8);
+assert.equal(await page.locator('#econ-printer-checklist .econ-printer-chip').count(),8,'six production printers plus two legacy printers');
 await page.locator('#econ-hours').fill('2');
 await page.locator('#econ-minutes').fill('10');
 assert((await page.locator('#econ-results').textContent()).includes('Gesamtkosten der Druckcharge'),'charge cost shown');
