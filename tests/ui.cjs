@@ -641,6 +641,35 @@ assert.equal(await page.locator('#bambu-history').isVisible(),false);
 await page.locator('[data-stats-period="today"]').click();
 await page.locator('[data-workspace="filament"]').click();
 assert.equal(await page.locator('#bambu-history').isVisible(),true);
+// Regression: ignore and restore must repaint from a confirmed mutation response.
+let ignoredFixture=false, rejectIgnore=true;
+const historyFixture=()=>({connected:true,checked:0,grams:101.4,finished:1,mapping:{
+ rows:[{color_hex:'#0085D5',material:'PETG',grams:101.4,open_grams:101.4,ignored:ignoredFixture,filament_id:null,candidate_ids:[],compatible_ids:[]}],
+ choices:[],open_count:ignoredFixture?0:1,open_grams:ignoredFixture?0:101.4,ignored_count:ignoredFixture?1:0}});
+const historyRoute=async route=>{
+ if(route.request().method()==='POST'){
+  const action=route.request().postDataJSON().action;
+  if(rejectIgnore){await route.fulfill({status:503,json:{error:'Test: nicht gespeichert'}});return;}
+  ignoredFixture=action==='ignore';
+  await route.fulfill({json:{ok:true,message:'Farbe gespeichert.',history:historyFixture()}});
+ }else await route.fulfill({json:historyFixture()});
+};
+await page.route('**/api/bambu-history**',historyRoute);
+await page.evaluate(()=>window.ppBambuHistory.refresh());
+await page.locator('#bh-mapping').evaluate(el=>el.open=true);
+await page.locator('[data-bh-ignore]').click();
+await page.waitForFunction(()=>document.querySelector('#bh-action-status').textContent.includes('nicht gespeichert'));
+assert.equal(await page.locator('[data-bh-ignore]').isEnabled(),true);
+rejectIgnore=false;
+await page.locator('[data-bh-ignore]').click();
+await page.waitForFunction(()=>document.querySelector('#bh-ignored-title').textContent.includes('(1)'));
+assert.equal(await page.locator('#bh-open-mappings [data-bh-index]').count(),0);
+await page.locator('#bh-ignored').evaluate(el=>el.open=true);
+await page.locator('[data-bh-restore]').click();
+await page.locator('[data-bh-ignore]').waitFor({state:'visible'});
+assert.equal(await page.locator('#bh-ignored').isVisible(),false);
+await page.unroute('**/api/bambu-history**',historyRoute);
+await page.evaluate(()=>window.ppBambuHistory.refresh());
 assert.equal(await page.locator('#filament-statistics').isVisible(),true);
 assert.equal(await page.locator('[data-filament-stats-period="7d"]').getAttribute('aria-pressed'),'true','Sales period must not change filament period');
 assert.equal(await page.locator('#filament-stock-spools').textContent(),'0 volle Spulen · 0 angebrochen');

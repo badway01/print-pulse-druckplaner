@@ -4386,6 +4386,8 @@ class Handler(BaseHTTPRequestHandler):
                     with connect() as db:
                         db.execute('BEGIN IMMEDIATE')
                         result=bambu_history.save_mapping(db,data)
+                        if action in ('ignore','restore'):
+                            result['history']=bambu_history.summary(db,30,bool(cfg(db,'bambu_history_token')))
                     return self.send(200,result)
                 if action=='request-code':
                     bambu_history.request_code(data.get('email'))

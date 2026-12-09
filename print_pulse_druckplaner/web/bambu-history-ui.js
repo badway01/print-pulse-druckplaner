@@ -72,28 +72,49 @@
  }
  async function refresh(){
   const current=++seq;
-  try{const d=await api('bambu-history?days=30');if(current===seq)render(d);}
-  catch(e){if(current===seq)$('bh-status').textContent=e.message;}
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),25000);
+  try{const d=await api('bambu-history?days=30',undefined,controller.signal);if(current===seq)render(d);}
+  catch(e){if(current===seq)$('bh-status').textContent=e.name==='AbortError'?'Druckhistorie antwortet nicht. Bitte erneut abgleichen.':e.message;}
+  finally{clearTimeout(timeout);}
  }
  async function act(action,fields={}){
   if(busy)return;
   busy=true;
+  const localAction=['ignore','restore'].includes(action);
+  const localStatus=$('bh-action-status');
+  const controller=new AbortController();
+  const timeout=localAction?setTimeout(()=>controller.abort(),25000):null;
+  if(localAction){localStatus.hidden=false;localStatus.textContent='Farbe wird gespeichert …';}
   const buttons=[...root.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
   $('bh-status').textContent=['map','unmap','ambiguous','ignore','restore','job-map','job-unmap'].includes(action)?'Farbzuordnung wird gespeichert …':'Bambu Cloud wird abgeglichen …';
   try{
-   const result=await api('bambu-history',{action,...fields});
+   const result=await api('bambu-history',{action,...fields},controller.signal);
    if(action==='request-code')$('bh-status').textContent=result.message;
    else{
-    await refresh();
-    if($('bh-recent').open)await refreshJobs();
+    if(localAction){
+     if(!result.ok||!result.history)throw Error('Speicherung wurde nicht eindeutig bestätigt.');
+     // Use the committed response, not an earlier in-flight GET.
+     ++seq;
+     render(result.history);
+     localStatus.textContent=result.message||'Farbe gespeichert.';
+    }else{
+     await refresh();
+     if($('bh-recent').open)await refreshJobs();
+    }
     if(result.message)$('bh-status').textContent+=' · '+result.message;
     if(result.ok&&(action==='verify-code'||action==='connect')){$('bh-settings').open=false;$('bh-email').value='';}
     window.ppFilamentStats?.refresh?.();
     window.dispatchEvent(new Event('pp-bambu-history-changed'));
     if(typeof loadFilaments==='function')loadFilaments();
    }
-  }catch(e){$('bh-status').textContent=e.message;}
-  finally{busy=false;root.querySelectorAll('button').forEach(b=>b.disabled=false);$('bh-prev').disabled=!jobData||jobData.offset===0;$('bh-next').disabled=!jobData?.more;}
+  }catch(e){
+   const message=e.name==='AbortError'?'Keine rechtzeitige Bestätigung. Bitte erneut abgleichen, bevor du den Klick wiederholst.':e.message;
+   $('bh-status').textContent=message;
+   if(localAction){localStatus.hidden=false;localStatus.textContent=message;}
+  }
+  finally{if(timeout!==null)clearTimeout(timeout);busy=false;root.querySelectorAll('button').forEach(b=>b.disabled=false);$('bh-prev').disabled=!jobData||jobData.offset===0;$('bh-next').disabled=!jobData?.more;}
+  if(localAction&&$('bh-recent').open)refreshJobs();
  }
  root.addEventListener('click',e=>{
   const jobButton=e.target.closest('[data-bh-job-map],[data-bh-job-unmap]');
