@@ -26,6 +26,7 @@ files={str(p.relative_to(root)) for p in root.rglob('*') if p.is_file() and '__p
 errors=[]
 allowed.update({'print_pulse_druckplaner/web/room-climate-ui.js','tests/test_room_climate.py'})
 allowed.add('tests/room_climate_rating.cjs')
+allowed.add('.github/workflows/prebuilt-image.yml')
 if files!=allowed:
  errors.append(f'Unexpected/missing files: {sorted(files^allowed)}')
 for name in sorted(files):

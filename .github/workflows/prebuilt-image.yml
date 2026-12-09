@@ -1,0 +1,206 @@
+name: Vorgefertigtes ARM64-Image
+
+on:
+  workflow_run:
+    workflows: ["Print & Pulse Sicherheitspruefung"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pp-prebuilt-main
+  cancel-in-progress: false
+
+jobs:
+  image:
+    if: github.repository == 'badway01/print-pulse-druckplaner' && ((github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      source: ${{ steps.meta.outputs.source }}
+      version: ${{ steps.meta.outputs.version }}
+      candidate: ${{ steps.meta.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Quellcode und Kandidatenversion festlegen
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          current="$(sed -nE 's/^version: "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' print_pulse_druckplaner/config.yaml)"
+          [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          IFS=. read -r major minor patch <<< "$current"
+          version="$major.$minor.$((patch+1))"
+          echo "source=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "candidate=ghcr.io/badway01/print-pulse-druckplaner:candidate-$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Öffentliche Quelldateien prüfen
+        run: python3 scripts/check_public.py
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: ARM64-Image mit BuildKit-Cache bauen
+        uses: docker/build-push-action@v6
+        with:
+          context: ./print_pulse_druckplaner
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.candidate }}
+          build-args: |
+            BUILD_VERSION=${{ steps.meta.outputs.version }}
+            BUILD_ARCH=aarch64
+          cache-from: type=gha,scope=pp-arm64
+          cache-to: type=gha,scope=pp-arm64,mode=max
+          provenance: false
+
+      - name: Syntax, Architektur und tatsächlichen Containerstart prüfen
+        env:
+          CANDIDATE: ${{ steps.meta.outputs.candidate }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Architecture}}' "$CANDIDATE")" = arm64
+          test "$(docker image inspect --format '{{index .Config.Labels "io.hass.version"}}' "$CANDIDATE")" = "$VERSION"
+          test "$(docker image inspect --format '{{index .Config.Labels "io.hass.arch"}}' "$CANDIDATE")" = aarch64
+          docker run --rm --entrypoint python3 "$CANDIDATE" -m compileall -q /opt/print-pulse
+          docker run -d --name pp-smoke -p 127.0.0.1:18099:8099 "$CANDIDATE"
+          trap 'docker logs pp-smoke || true; docker rm -f pp-smoke || true' EXIT
+          for attempt in $(seq 1 45); do
+            code="$(curl --max-time 2 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18099/ || true)"
+            if [ "$code" = 403 ]; then
+              echo 'Container läuft und Ingress-Schutz ist aktiv.'
+              exit 0
+            fi
+            test "$(docker inspect --format '{{.State.Running}}' pp-smoke)" = true
+            sleep 2
+          done
+          exit 1
+
+      - name: GitHub Container Registry anmelden
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start-Kandidaten speichern (noch kein HA-Update)
+        env:
+          CANDIDATE: ${{ steps.meta.outputs.candidate }}
+        run: docker push "$CANDIDATE"
+
+  release:
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    env:
+      SOURCE: ${{ needs.image.outputs.source }}
+      VERSION: ${{ needs.image.outputs.version }}
+      CANDIDATE: ${{ needs.image.outputs.candidate }}
+      IMAGE: ghcr.io/badway01/print-pulse-druckplaner
+    steps:
+      - name: Vollständige erfolgreiche Prüfung exakt dieses Commits verlangen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/validate.yml/runs?head_sha=$SOURCE&branch=main&event=push&status=success" --jq '.total_count')"
+          if [ "$count" -lt 1 ]; then
+            echo 'Keine vollständig bestandene Prüfung. Nur Kandidat gespeichert; Home Assistant erhält kein Update.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.image.outputs.source }}
+
+      - name: Sicherstellen, dass main unverändert ist
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SOURCE"
+
+      - name: Anonymen Download des Kandidaten prüfen
+        shell: bash
+        run: |
+          set -euo pipefail
+          anonymous="$(mktemp -d)"
+          trap 'rm -rf "$anonymous"' EXIT
+          if ! docker --config "$anonymous" pull --platform linux/arm64 "$CANDIDATE"; then
+            echo 'GHCR-Paket muss öffentlich lesbar sein. Kein HA-Update freigegeben.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Getestetes Image unter Versions-Tag veröffentlichen
+        shell: bash
+        run: |
+          set -euo pipefail
+          if docker pull --platform linux/arm64 "$IMAGE:$VERSION"; then
+            test "$(docker image inspect -f '{{.Id}}' "$IMAGE:$VERSION")" = "$(docker image inspect -f '{{.Id}}' "$CANDIDATE")"
+          else
+            docker tag "$CANDIDATE" "$IMAGE:$VERSION"
+            docker push "$IMAGE:$VERSION"
+          fi
+          anonymous="$(mktemp -d)"
+          trap 'rm -rf "$anonymous"' EXIT
+          docker --config "$anonymous" pull --platform linux/arm64 "$IMAGE:$VERSION"
+          test "$(docker image inspect -f '{{.Id}}' "$IMAGE:$VERSION")" = "$(docker image inspect -f '{{.Id}}' "$CANDIDATE")"
+
+      - name: Erst jetzt Update für Home Assistant freigeben
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          image = os.environ["IMAGE"]
+          assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+          root = Path("print_pulse_druckplaner")
+          cfg = root / "config.yaml"
+          original = cfg.read_text()
+          old = re.search(r'^version: "(\d+\.\d+\.\d+)"$', original, re.M).group(1)
+          assert tuple(map(int,version.split("."))) > tuple(map(int,old.split(".")))
+          updated = re.sub(r'^version: "[^"]+"$', f'version: "{version}"', original, count=1, flags=re.M)
+          if re.search(r'^image:', updated, re.M):
+              updated = re.sub(r'^image:.*$', f'image: "{image}"', updated, count=1, flags=re.M)
+          else:
+              updated = updated.replace(f'version: "{version}"', f'version: "{version}"\nimage: "{image}"', 1)
+          cfg.write_text(updated)
+          app = root / "app.py"
+          code = app.read_text()
+          code, count = re.subn(r"(APP_VERSION = os\.environ\.get\('PP_VERSION'\) or )'\d+\.\d+\.\d+'", lambda m: m.group(1)+repr(version), code)
+          assert count == 1
+          app.write_text(code)
+          for path in (Path("CHANGELOG.md"), root / "CHANGELOG.md"):
+              path.write_text(f"## {version} – Vorgefertigtes Update\n\n- Geprüftes ARM64-Image aus der GitHub Container Registry; kein lokaler Docker-Build mehr notwendig.\n\n"+path.read_text())
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add print_pulse_druckplaner/config.yaml print_pulse_druckplaner/app.py CHANGELOG.md print_pulse_druckplaner/CHANGELOG.md
+          git commit -m "Release $VERSION: verified prebuilt ARM64 image"
+          git push origin HEAD:main
+          echo "Home Assistant Update $VERSION freigegeben." >> "$GITHUB_STEP_SUMMARY"
