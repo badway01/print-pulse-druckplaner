@@ -11,6 +11,7 @@ const assert=require('node:assert/strict');
  try{
   await page.goto('http://127.0.0.1:8099/');
   await page.waitForFunction(()=>model?.products?.length);
+  await page.evaluate(()=>showWorkspace('production'));
   await page.locator('#dashboard-orders-open').tap();
   await page.locator('#full-orders-new').tap();
   const name='Mobile Auswahl '+Date.now();

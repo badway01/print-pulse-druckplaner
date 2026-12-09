@@ -10,6 +10,7 @@ const assert=require('node:assert/strict');
  try{
   await page.goto('http://127.0.0.1:8099/');
   await page.waitForFunction(()=>model?.products?.length);
+  await page.evaluate(()=>showWorkspace('production'));
   await page.locator('#dashboard-orders-open').click();
   await page.locator('#full-orders-new').click();
   await page.locator('#local-customer').fill('Versand Kundin Hermes');
@@ -32,6 +33,7 @@ const assert=require('node:assert/strict');
   });
   assert.equal(response.status(),200,'order must be finishable');
   await page.reload();
+  await page.evaluate(()=>showWorkspace('production'));
   await page.locator('#dashboard-orders-open').click();
   await page.locator('[data-full-orders-view="cards"]').click();
   const card=page.locator('.order-card').filter({hasText:o.id});
@@ -52,7 +54,7 @@ const assert=require('node:assert/strict');
   assert.equal(saved.status,'completed');
   assert.equal(saved.items.length,1);
 
-  await page.locator('[data-workspace="orders"]').click();
+  await page.evaluate(()=>showWorkspace('orders'));
   await page.locator('#full-orders-history').click();
   await page.locator('#local-history-dialog').waitFor({state:'visible'});
   await page.locator('#local-history-stage').selectOption('shipped');

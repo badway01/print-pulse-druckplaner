@@ -109,26 +109,28 @@ jobs:
 
       - name: Oberfläche auf Desktop und Handy prüfen
         run: |
-          python tests/preview.py &
-          for attempt in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:8099/api/status >/dev/null; then break; fi
-            sleep 1
+          set -uo pipefail
+          failures=0
+          for suite in tests/dashboard_card_ui.cjs tests/farm_utilization_ui.cjs tests/dialog_ui.cjs tests/stock_orders_ui.cjs tests/master_picker_ui.cjs tests/master_batch_ui.cjs tests/catalog_gallery_ui.cjs tests/order_part_master_ui.cjs tests/order_existing_master_ui.cjs tests/ui.cjs tests/ui_safari.cjs tests/local_ui.cjs tests/local_mobile_ui.cjs tests/local_shipping_ui.cjs tests/filament_quick_ui.cjs; do
+            echo "::group::Browser-Test $suite"
+            python tests/preview.py &
+            preview_pid=$!
+            ready=0
+            for attempt in $(seq 1 20); do
+              if curl -fsS http://127.0.0.1:8099/api/status >/dev/null; then ready=1; break; fi
+              sleep 1
+            done
+            if [ "$ready" -eq 1 ] && node "$suite"; then
+              echo "PASS: $suite"
+            else
+              echo "::error::Browser-Test fehlgeschlagen: $suite"
+              failures=$((failures+1))
+            fi
+            kill "$preview_pid" 2>/dev/null || true
+            wait "$preview_pid" 2>/dev/null || true
+            echo "::endgroup::"
           done
-          node tests/dashboard_card_ui.cjs
-          node tests/farm_utilization_ui.cjs
-          node tests/dialog_ui.cjs
-          node tests/stock_orders_ui.cjs
-          node tests/master_picker_ui.cjs
-          node tests/master_batch_ui.cjs
-          node tests/catalog_gallery_ui.cjs
-          node tests/order_part_master_ui.cjs
-          node tests/order_existing_master_ui.cjs
-          node tests/ui.cjs
-          node tests/ui_safari.cjs
-          node tests/local_ui.cjs
-          node tests/local_mobile_ui.cjs
-          node tests/local_shipping_ui.cjs
-          node tests/filament_quick_ui.cjs
+          test "$failures" -eq 0
 
       - name: Ansichten der Bedienprüfung
         if: always()

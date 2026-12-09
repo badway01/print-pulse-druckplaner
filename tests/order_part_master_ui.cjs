@@ -9,8 +9,8 @@ const assert=require('node:assert/strict');
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const firstId='a'.repeat(24), secondId='b'.repeat(24);
   const files=[
-   {id:firstId,listing_id:'101',variant_id:'',printer:'H2D',filename:'Schale.3mf',created:40,bytes:150000},
-   {id:secondId,listing_id:'101',variant_id:'',printer:'H2D',filename:'Halter.3mf',created:41,bytes:150000}
+   {id:firstId,listing_id:'101',variant_id:'',printer:'H2D No1',filename:'Schale.3mf',created:40,bytes:150000},
+   {id:secondId,listing_id:'101',variant_id:'',printer:'H2D No1',filename:'Halter.3mf',created:41,bytes:150000}
   ];
   let saved=null,links=[];
   await page.route('**/api/status',async route=>{
@@ -40,6 +40,7 @@ const assert=require('node:assert/strict');
    return route.fulfill({json:{files,profiles:[],component_links:links,order_master_defaults:[]}});
   });
   await page.goto('http://127.0.0.1:8099/');
+  await page.evaluate(()=>showWorkspace('production'));
   await page.locator('#dashboard-orders-open').click();
   await page.locator('[data-order-position="test-part-line"]').first().click();
   await page.waitForFunction(()=>document.querySelectorAll('#order-position .simple-part-master-open').length===4);
@@ -55,13 +56,13 @@ const assert=require('node:assert/strict');
   await rows.nth(0).locator('[data-part-master-save]').click();
   await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('verknüpft'));
   assert.equal(saved.component_id,'part-schale');
-  assert.equal(saved.printer,'H2D');
+  assert.equal(saved.printer,'H2D No1');
   assert.match(await rows.nth(0).locator('.simple-part-master-open').first().getAttribute('href'),new RegExp(secondId));
   // A single card component and a single variant-specific master must pair
   // automatically, even if filename and component name are not identical.
   const actualVariant=await page.evaluate(()=>model.orders[0].items[0].item_id);
   files.splice(0,files.length,{id:firstId,listing_id:'101',variant_id:actualVariant,
-    printer:'H2D',filename:'schwarze Karte.3mf',created:55,bytes:150000});
+    printer:'H2D No1',filename:'schwarze Karte.3mf',created:55,bytes:150000});
   links=[];
   await page.evaluate(()=>{
     const line=model.orders[0].items[0];

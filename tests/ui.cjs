@@ -33,7 +33,7 @@ await page.route('**/api/printer-entities',async route=>route.fulfill({json:{con
 await page.route('**/api/printers*',async route=>{
  const response=await route.fetch();const data=await response.json();
  data.connected=true;
- data.candidates=[{id:'sensor.h2d_print_status',model:'H2D',label:'H2D · Testdrucker',entities:{
+ data.candidates=[{id:'sensor.h2d_print_status',model:'H2D No1',label:'H2D · Testdrucker',entities:{
    status:'sensor.h2d_print_status',progress:'sensor.h2d_print_progress',
    remaining:'sensor.h2d_remaining_time',filename:'sensor.h2d_gcode_file'
  }}];

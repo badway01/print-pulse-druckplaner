@@ -8,7 +8,7 @@ const assert=require('node:assert/strict');
    userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15'});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const first='a'.repeat(24),second='b'.repeat(24);
-  const files=[{id:first,listing_id:'101',variant_id:'',printer:'H2D',
+  const files=[{id:first,listing_id:'101',variant_id:'',printer:'H2D No1',
     filename:'MagSafe_P1S_Master.3mf',created:100,bytes:45000}];
   let defaults=[],saved=null,requests=0;
   await page.route('**/api/status',async route=>{
@@ -32,6 +32,7 @@ const assert=require('node:assert/strict');
    return route.fulfill({json:{files,profiles:[],component_links:[],order_master_defaults:defaults}});
   });
   await page.goto('http://127.0.0.1:8099/');
+  await page.evaluate(()=>showWorkspace('production'));
   await page.locator('#dashboard-orders-open').click();
   await page.locator('[data-full-orders-view="cards"]').click();
   await page.locator('[data-order-position="old-order-line"]').first().click();

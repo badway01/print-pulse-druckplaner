@@ -49,7 +49,7 @@ const assert=require('node:assert/strict');
   assert.equal(spool.stock_qty,6);
   assert.equal(spool.price_cents,1200);
   assert.equal(spool.gl_d_active,1);
-  await page.locator('[data-workspace="production"]').click();
+  await page.evaluate(()=>showWorkspace('production'));
   const cardCheck=await page.evaluate(()=>{
    if(!model.orders?.length)return null;
    const sample=model.orders[0],template=document.createElement('div');

@@ -40,7 +40,7 @@ if(process.argv.includes('--unit'))process.exit(0);
    assert(!params.has('period'));
    const now=Math.floor(Date.now()/1000),capacity=days*86400,printing=(days===1?21.6:25.7)*3600,observed=(days===1?24:28.4)*3600;
    const sample={printer:'X2D',source:'ha',observed_seconds:observed,printing_seconds:printing,idle_seconds:observed-printing,coverage_percent:100*observed/capacity,capacity_percent:100*printing/capacity,last_sample_at:now};
-   await route.fulfill({json:{days,start:now-capacity,end:now,printer_count:2,printing_seconds:printing,observed_seconds:observed,capacity_seconds:2*capacity,coverage_percent:sample.coverage_percent/2,capacity_percent:sample.capacity_percent/2,printers:[sample,{printer:'H2D',source:'ha',observed_seconds:0,printing_seconds:0,coverage_percent:0,capacity_percent:0}]}});
+   await route.fulfill({json:{days,start:now-capacity,end:now,printer_count:2,printing_seconds:printing,observed_seconds:observed,capacity_seconds:2*capacity,coverage_percent:sample.coverage_percent/2,capacity_percent:sample.capacity_percent/2,printers:[sample,{printer:'H2D No1',source:'ha',observed_seconds:0,printing_seconds:0,coverage_percent:0,capacity_percent:0}]}});
   });
   await page.goto('http://127.0.0.1:8099');
   await page.locator('[data-workspace="farm"]').click();

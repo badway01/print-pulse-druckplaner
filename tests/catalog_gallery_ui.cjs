@@ -10,7 +10,7 @@ const assert=require('node:assert/strict');
   });
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
   const file={id:'aaaaaaaaaaaaaaaaaaaaaaaa',listing_id:'101',variant_id:'',
-    printer:'H2D',filename:'Gemeinsamer_Geist.3mf',
+    printer:'H2D No1',filename:'Gemeinsamer_Geist.3mf',
     bytes:1048576,created:Math.floor(Date.now()/1000),
     insights:{total_grams:28,time_seconds:5400,filaments:[
      {filament_id:1,name:'Schwarz',color_hex:'#111111',grams:12,code:'5'},
@@ -18,7 +18,7 @@ const assert=require('node:assert/strict');
      {filament_id:3,name:'Jade-Weiß',color_hex:'#ffffff',grams:6,code:'1'}
     ]}};
   await page.route('**/api/print-tools*',route=>route.fulfill({
-   json:{files:[file],profiles:[{listing_id:'101',variant_id:'',printer:'H2D',sources:[
+   json:{files:[file],profiles:[{listing_id:'101',variant_id:'',printer:'H2D No1',sources:[
      {type:'ams_ht',side:'left',label:'AMS HT 1',slots:[1]},
      {type:'ams',side:'right',label:'AMS 1',slots:[2,3,null,null]}
     ],colors:[
@@ -35,7 +35,8 @@ const assert=require('node:assert/strict');
   }));
   await page.route('**/api/filaments',route=>route.fulfill({json:{filaments:[]}}));
   await page.goto('http://127.0.0.1:8099/');
-  await page.locator('[data-workspace="catalog"]').click();
+  await page.locator('[data-workspace="models"]').click();
+  await page.locator('#pp-model-advanced').click();
   await page.evaluate(()=>{const p=model.products.find(p=>p.id==='101');p.items.push({...p.items[0],id:'101-color-two',label:'Farbe: Schwarz'});renderCatalog();});
   await page.locator('[data-catalog-item="101"] [data-catalog-expand]').click();
   const card=page.locator('[data-catalog-item="101"]');

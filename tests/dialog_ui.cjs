@@ -28,7 +28,7 @@ const assert=require('node:assert/strict');
   await settings.waitFor({state:'hidden'});
 
   // An unsaved local order is protected on backdrop, X and Escape.
-  await page.locator('[data-workspace="orders"]').click();
+  await page.evaluate(()=>showWorkspace('orders'));
   await page.locator('#full-orders-new').click();
   const local=page.locator('#local-order-dialog');
   await page.locator('#local-customer').fill('Nur ein Testentwurf');

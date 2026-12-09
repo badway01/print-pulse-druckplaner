@@ -15,7 +15,7 @@ const assert=require('node:assert/strict');
   await page.waitForFunction(()=>model?.products?.length);
   await page.waitForFunction(()=>!masterToolsLoading);
   const saved=await page.request.post('http://127.0.0.1:8099/api/print-profile',{
-   data:{listing_id:'101',variant_id:'',printer:'H2D',sources:[]}
+   data:{listing_id:'101',variant_id:'',printer:'H2D No1',sources:[]}
   });
   assert.equal(saved.status(),200,'test setup must create a real master profile');
   await page.evaluate(()=>showWorkspace('catalog'));

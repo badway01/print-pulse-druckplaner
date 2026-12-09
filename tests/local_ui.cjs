@@ -10,6 +10,7 @@ const assert=require('node:assert/strict');
  try{
   await page.goto('http://127.0.0.1:8099/');
   await page.waitForFunction(()=>model?.products?.length);
+  await page.evaluate(()=>showWorkspace('production'));
   await page.locator('#dashboard-orders-open').click();
   await page.locator('[data-full-orders-view="cards"]').click();
   await page.locator('#full-orders-new').click();
@@ -50,6 +51,7 @@ const assert=require('node:assert/strict');
   assert.equal(absent.status(),404,'unknown local orders must not leak customer data');
 
   await page.reload();
+  await page.evaluate(()=>showWorkspace('production'));
   await page.locator('#dashboard-orders-open').click();
   await page.locator('.order-card').first().waitFor();
   const card=page.locator('.order-card').filter({hasText:local.id});
@@ -127,6 +129,7 @@ const assert=require('node:assert/strict');
   });
   assert.equal(printResult.status(),200,'finishing the remaining local order position must work');
   await page.reload();
+  await page.evaluate(()=>showWorkspace('production'));
   await page.locator('#dashboard-orders-open').click();
   await page.locator('.order-card').first().waitFor();
   state=await page.request.get('http://127.0.0.1:8099/api/status').then(r=>r.json());
