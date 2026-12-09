@@ -150,6 +150,39 @@ class FilamentPlannerTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT cart_qty FROM filament_spools WHERE id=?",(fid,)).fetchone()[0],0)
             db.execute("UPDATE filament_spools SET cart_qty=3 WHERE id=?",(fid,))
             self.assertEqual(app.filament_planner.quick_forecast(db,14,5)["total_spools"],0)
+    def test_learned_components_same_colour_and_transfer(self):
+        black=self.add("Schwarz")
+        gold=self.add("Gold")
+        now=int(time.time())
+        with app.connect() as db:
+            db.execute("INSERT INTO stock_listings(id,title,state,updated,components_enabled) VALUES('123','Katze','active',?,1)",(now,))
+            for part,name,prop in (("cat","Katze","Katzenfarbe"),("lamp","Laterne","Laternenfarbe")):
+                db.execute("INSERT INTO pp_components(id,listing_id,name,kind,property_name,units,updated) VALUES(?,'123',?,'stock',?,1,?)",(part,name,prop,now))
+            for job,part,grams,units in (("catjob","cat",126,3),("lampjob","lamp",72,6)):
+                db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",(job,job,"P1S Old",now-60,2,grams,60))
+                db.execute("INSERT INTO pp_bambu_usage VALUES(?,?,?,?)",(job,"#080808","PLA",grams))
+                db.execute("INSERT INTO pp_bambu_job_color_map VALUES(?,?,?,?,?)",(job,"#080808","pla",black,now))
+                app.bambu_history.production_mutate(db,{"action":"map","job_id":job,"kind":"business","key":'["123","'+part+'","schwarz"]',"printer":"P1S Old","units":units})
+        self.sale(quantity=2,variant="Katzenfarbe: Schwarz · Laternenfarbe: Schwarz")
+        self.sale(quantity=1,variant="Katzenfarbe: Schwarz · Laternenfarbe: Gold")
+        with app.connect() as db:
+            result=app.filament_planner.plan(db,14,60)
+            self.assertEqual(result["learned_items_90"],3)
+            self.assertEqual(result["transferred_items_90"],1)
+            self.assertEqual(result["learned_g_90"],162)
+            by_id={r["id"]:r for r in result["suggestions"]}
+            self.assertEqual(by_id[black]["historical_g"],150)
+            self.assertEqual(by_id[gold]["historical_g"],12)
+            self.assertEqual(db.execute("SELECT SUM(stock_qty) FROM filament_spools").fetchone()[0],0)
+            library=app.bambu_history.model_library(db)
+            self.assertEqual(sorted(r["grams_per_unit"] for r in library["material_profiles"]["123"]),[12,42])
+            # Failed jobs and incomplete splits must not change learned values.
+            db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("failed","catjob","P1S Old",now-30,3,300,60))
+            db.execute("INSERT INTO pp_bambu_usage VALUES(?,?,?,?)",("failed","#080808","PLA",300))
+            db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("partial","catjob","P1S Old",now-30,2,900,60))
+            db.execute("INSERT INTO pp_bambu_usage VALUES(?,?,?,?)",("partial","#080808","PLA",1))
+            self.assertEqual(app.filament_planner.plan(db,14,60)["learned_g_90"],162)
+
     def test_explicit_opt_in_and_existing_cart_preserved(self):
         fid=self.add(cart=5)
         self.sale(quantity=100)

@@ -31,12 +31,13 @@
    ' verkaufte Stück · '+(p.assigned_g_90/1000).toLocaleString('de-DE',{maximumFractionDigits:2})+
    ' kg zugeordnet · '+(p.unassigned_g_90/1000).toLocaleString('de-DE',{maximumFractionDigits:2})+
    ' kg ohne eindeutige Farbe. Die Schätzung beträgt '+p.default_grams+
-   ' g pro Artikel. Angebrochene Spulen sind rechnerisch mit 50 % ihres ursprünglichen Gewichts angesetzt.</p>';
+   ' g pro Artikel ohne vollständiges Gewichtsprofil. Angebrochene Spulen sind rechnerisch mit 50 % ihres ursprünglichen Gewichts angesetzt.</p>';
+  const learning='<p class="fp-note"><b>Erlernt aus Druckhistorie:</b> '+(p.learned_items_90||0)+' von '+p.sales_count_90+' verkauften Stück · '+((p.learned_g_90||0)/1000).toLocaleString('de-DE',{maximumFractionDigits:2})+' kg · '+(p.learned_models||0)+' Modelle mit Profil. Davon '+(p.transferred_items_90||0)+' Stück mit auf andere Farbe übertragenem Gewichtsprofil (gleiches Material).</p>';
   const rows=candidates.map(f=>'<div class="fp-line"><span class="fp-swatch" style="background:'+h(f.color_hex)+'"></span>'+
     '<div class="fp-name"><b>'+h(f.color)+'</b><small>'+h(f.brand)+' · '+h(f.material)+
     (f.internal_code?' · Code '+h(f.internal_code):'')+'</small>'+
     '<small>Etsy-Bedarf 90 T.: '+f.historical_g+' g · Bambu 7 T.: '+(f.cloud_7_g||0)+' g · Offen bestellt: '+(f.pending_spools||0)+' · Prognose '+p.days+' T.: '+f.forecast_g+
-    ' g · '+f.stock_spools+' volle, '+f.open_spools+' angebrochene Spulen</small></div>'+
+    ' g · davon gelernt (90 T.): '+(f.learned_g||0)+' g · '+f.stock_spools+' volle, '+f.open_spools+' angebrochene Spulen</small></div>'+
     '<div class="fp-quantity"><b>+'+f.add_spools+'</b><small>'+euros(f.price_cents)+'/Sp.</small></div></div>').join('');
   const totalCost=candidates.reduce((sum,f)=>sum+(f.price_cents??0)*f.add_spools,0);
   const unknownPrices=candidates.some(f=>f.price_cents==null);
@@ -48,7 +49,7 @@
   const footer=candidates.length?'<p class="fp-note">Zusätzlicher Schätzwert nach hinterlegten Preisen: <b>'+euros(totalCost)+'</b>'+
     (unknownPrices?' + Preise offen':'')+'. Keine Live-Bambu-Preise und keine bestätigten Bulk-Rabatte.</p>':
     '<p class="fp-note">Keine zusätzlichen Spulen mit sicher belegtem Farbbedarf erkannt. Bestehende Einkaufsliste bleibt erhalten.</p>';
-  results.innerHTML=summary+note+(rows?'<div class="fp-lines">'+rows+'</div>':'')+footer+messages;
+  results.innerHTML=summary+note+learning+(rows?'<div class="fp-lines">'+rows+'</div>':'')+footer+messages;
   applyButton.hidden=!candidates.length;
   applyButton.disabled=!candidates.length||running;
   status(p.history_status?.running?'Etsy-Historie wird gerade eingelesen …':

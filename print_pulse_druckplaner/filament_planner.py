@@ -97,6 +97,114 @@ def _norm(s):
     return ''.join(c for c in value if c.isalnum() and not unicodedata.combining(c))
 
 
+def _color_key(value):
+    return _norm(re.sub(r"^\s*\d{1,3}\s*[.:-]\s*","",str(value or "")))
+
+
+def _sale_options(text):
+    return {_norm(k):v.strip() for chunk in re.split(r"\s+[·|]\s+",str(text or ""))
+            for k,sep,v in [chunk.partition(": ")] if sep and k.strip() and v.strip()}
+
+
+def _color_ids(value,filaments):
+    text=_norm(value)
+    key=_color_key(value)
+    if not key:return []
+    return [f["id"] for f in filaments if text in
+            ({_norm(f.get("internal_code")),_norm(f.get("manufacturer_code"))}-{""})
+            or key==_color_key(f["color"])]
+
+
+def _set_size(options):
+    sizes=[]
+    for k,v in options.items():
+        raw=str(v).casefold().replace("ß","ss")
+        if k not in ("set","setgroesse","setgrosse","setanzahl","stuckzahl","anzahl","packung","menge","quantity","setsize") and not re.fullmatch(r"\d{1,2}\s*er\s*[- ]?\s*set|einzelstück",raw):
+            continue
+        if _norm(raw) in ("einzel","einzelstuck","einzelfigur","einzelset","single"):sizes.append(1);continue
+        m=re.fullmatch(r"(\d{1,2})\s*(?:er\s*[- ]?\s*set|er|[- ]?\s*set|stück|stuck|pcs)?",raw)
+        if not m or not 1<=int(m[1])<=50:return None
+        sizes.append(int(m[1]))
+    return sizes[0] if sizes and len(set(sizes))==1 else 1 if not sizes else None
+
+
+def _learned_allocations(sale,variant_id,parts,profiles,filaments):
+    """Complete sale estimates only; transfer single-colour parts conservatively."""
+    if not profiles:return [],False
+    opts=_sale_options(sale.get("variant_text"))
+    size=_set_size(opts)
+    if size is None:return [],False
+    by_id={f["id"]:f for f in filaments}
+    def estimate(rows,targets,variant=None):
+        matching=[r for r in rows if {m["filament_id"] for m in r["grams"]}==set(targets)] if targets else []
+        transfer=False
+        if matching:rows=matching
+        elif len(targets)==1 and rows and all(len(r["grams"])==1 for r in rows):
+            rows=[r for r in rows if _norm(r["grams"][0]["material"])==_norm(by_id[targets[0]]["material"])]
+            transfer=True
+        elif not targets and variant and rows and all(r["variant"]==variant for r in rows):
+            if len({tuple(m["filament_id"] for m in r["grams"]) for r in rows})!=1:return None
+        else:return None
+        if not rows:return None
+        units=sum(r["units"] for r in rows)
+        weights={}
+        for r in rows:
+            for m in r["grams"]:
+                fid=targets[0] if transfer else m["filament_id"]
+                weights[fid]=weights.get(fid,0)+m["grams"]*r["units"]/units
+        return weights,transfer
+    result={};inferred=False
+    if parts:
+        # Without a known variant, do not accidentally omit variant-specific parts.
+        if not variant_id and any(p["variant_id"] for p in parts):return [],False
+        for part in parts:
+            if part["variant_id"] and part["variant_id"]!=variant_id:continue
+            prop=_norm(part["quantity_property"])
+            multiplier=1
+            if prop:
+                value=opts.get(prop,"")
+                if not value:return [],False
+                # Explicit component quantity rule; no guessing when a set is unclear.
+                if _norm(value) in ("einzel","einzelstuck","single"):multiplier=1
+                else:
+                    match=re.search(r"\d+",value)
+                    if not match or not 1<=int(match[0])<=50:return [],False
+                    multiplier=int(match[0])
+            elif size!=1:return [],False
+            color=opts.get(_norm(part["property_name"]),"") if part["property_name"] else ""
+            if part["property_name"] and not color:return [],False
+            if not color and not part["property_name"]:
+                name=_norm(part["name"])
+                options=[v for k,v in opts.items() if name and name in k and any(x in k for x in ("farbe","color","colour"))]
+                if len(set(options))==1 and options:color=options[0]
+            if color and part["color"] and _color_key(color)!=_color_key(part["color"]):return [],False
+            color=color or part["color"]
+            targets=_color_ids(color,filaments)
+            if len(targets)!=1:return [],False
+            candidates=[r for r in profiles if r["part_id"]==part["id"]]
+            exact=[r for r in candidates if _color_key(r["variant"])==_color_key(color)]
+            found=estimate(exact,targets) if exact else None
+            if found is None:found=estimate(candidates,targets)
+            if found is None:return [],False
+            weights,transfer=found
+            inferred|=transfer
+            for fid,g in weights.items():result[fid]=result.get(fid,0)+g*part["units"]*multiplier
+    else:
+        if size!=1:return [],False
+        names=[v for k,v in opts.items() if any(x in k for x in ("farbe","color","colour","filament"))]
+        ids=[_color_ids(v,filaments) for v in names]
+        if any(len(x)!=1 for x in ids):return [],False
+        targets=sorted(set(x[0] for x in ids))
+        candidates=[r for r in profiles if not r["part_id"] and variant_id and r["variant"]==variant_id]
+        if candidates:found=estimate(candidates,targets,variant_id)
+        else:
+            candidates=[r for r in profiles if not r["part_id"] and r["variant"]=="*" and len(r["grams"])==1]
+            found=estimate(candidates,targets) if len(targets)==1 else None
+        if found is None:return [],False
+        result,inferred=found
+    return [(fid,g*sale["quantity"]) for fid,g in result.items()],inferred
+
+
 def _colors_from_sale(sale, filaments, static_parts):
     """Only explicit variant colour options and recorded fixed component colours."""
     names = []
@@ -109,14 +217,8 @@ def _colors_from_sale(sale, filaments, static_parts):
             names.extend([part['color']] * min(25, max(1,part['units'])))
     found = []
     for name in names:
-        target = _norm(name)
-        if not target:
-            continue
-        candidates = [f for f in filaments if target in
-            {_norm(f['color']),_norm(f.get('internal_code')),_norm(f.get('manufacturer_code'))}
-            and (target != _norm(f.get('internal_code')) or bool(f.get('internal_code')))]
-        if len(candidates) == 1:
-            found.append(candidates[0]['id'])
+        candidates=_color_ids(name,filaments)
+        if len(candidates)==1:found.append(candidates[0])
     return found
 
 
@@ -188,9 +290,19 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
     profiles=_profiles(db)
     master=_master_colours(db)
     parts={}
-    for r in db.execute('SELECT listing_id,property_name,color,units FROM pp_components'):
+    for r in db.execute('SELECT id,listing_id,name,property_name,quantity_property,color,units,variant_id FROM pp_components'):
         parts.setdefault(r['listing_id'],[]).append(dict(r))
-    items=[dict(r) for r in db.execute('SELECT id,listing_id,product_id,signature FROM stock_items')]
+    items=[dict(r) for r in db.execute('SELECT id,listing_id,product_id,signature,label FROM stock_items')]
+    enabled={r["id"] for r in db.execute("SELECT id FROM stock_listings WHERE components_enabled=1")}
+    learned={}
+    cloud=None
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pp_bambu_jobs'").fetchone():
+        import importlib.util
+        from pathlib import Path
+        spec=importlib.util.spec_from_file_location("pp_cloud_plan",Path(__file__).with_name("bambu_history.py"))
+        cloud=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cloud)
+        learned=cloud.material_profiles(db, int(time.time()))
     by_listing={}
     for i in items: by_listing.setdefault(i['listing_id'],[]).append(i)
     now=int(time.time())
@@ -200,6 +312,9 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
     grams_30,grams_90,open_g={}, {}, {}
     exact_g=estimated_g=unassigned_g=0.0
     sold_items=unassigned_items=0
+    learned_items=transferred_items=0
+    learned_g=transferred_g=0.
+    learned_by_color={}
     for sale in sold:
         qty=sale['quantity']
         sold_items+=qty
@@ -208,14 +323,27 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
                  if (sale['product_id'] and i['product_id']==sale['product_id'])
                  or (sale['signature'] and i['signature']==sale['signature'])]
         variant_id=matches[0]['id'] if len(matches)==1 else ''
+        # A uniquely matched Etsy inventory variant also preserves the option
+        # labels when a regular sync did not store human-readable variation text.
+        if not sale.get("variant_text") and len(matches)==1:
+            sale["variant_text"]=matches[0]["label"]
         weights = profiles.get((sale['listing_id'],variant_id)) or profiles.get((sale['listing_id'],''))
-        allocations=[]
-        if weights:
+        sale_parts=parts.get(sale["listing_id"],[]) if sale["listing_id"] in enabled else []
+        allocations,transfer=_learned_allocations(sale,variant_id,sale_parts,learned.get(sale["listing_id"],[]),filaments) if sale_parts or sale["listing_id"] not in enabled else ([],False)
+        if allocations:
+            learned_items+=qty
+            total=sum(g for _,g in allocations)
+            learned_g+=total
+            if transfer:transferred_items+=qty;transferred_g+=total
+            for fid,g in allocations:learned_by_color[fid]=learned_by_color.get(fid,0)+g
+        elif weights:
             allocations=[(fid,weight*qty) for fid,weight in weights if fid in by_id]
             if len(allocations)!=len(weights):
                 allocations=[]
         if allocations:
-            exact_g+=sum(g for _,g in allocations)
+            # Learned Slicer weights are estimates, not physical measurements.
+            if transfer:estimated_g+=sum(g for _,g in allocations)
+            else:exact_g+=sum(g for _,g in allocations)
         else:
             colors=_colors_from_sale(sale,filaments,parts)
             if not colors:
@@ -242,12 +370,7 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pp_filament_order_lines'").fetchone():
         for r in db.execute('SELECT filament_id,SUM(quantity-received) AS qty,SUM((quantity-received)*grams) AS grams FROM pp_filament_order_lines WHERE received<quantity GROUP BY filament_id'):
             pending[r['filament_id']]=(r['qty'],r['grams'])
-    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pp_bambu_jobs'").fetchone():
-        import importlib.util
-        from pathlib import Path
-        spec=importlib.util.spec_from_file_location("pp_cloud_plan",Path(__file__).with_name("bambu_history.py"))
-        cloud=importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cloud)
+    if cloud is not None:
         oldest=db.execute("SELECT MIN(ended) FROM pp_bambu_jobs").fetchone()[0]
         if oldest:coverage=min(30,max(0,(now-oldest)//86400))
         for window,target in ((7,cloud_7),(14,cloud_14),(30,cloud_30)):
@@ -285,6 +408,7 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
           color=f['color'],color_hex=f['color_hex'],internal_code=f['internal_code'],
           stock_spools=f['stock_qty'],open_spools=f['open_qty'],cart_qty=f['cart_qty'],
           historical_g=round(ninety),recent_g=round(recent),forecast_g=round(forecast),
+          learned_g=round(learned_by_color.get(fid,0)),
           cloud_7_g=round(cloud_recent),cloud_14_g=round(cloud_fortnight),cloud_30_g=round(cloud_month),
           daily_g=round(forecast/days,2),available_g=round(available),
           pending_spools=pending_qty,pending_g=round(pending_g),
@@ -303,6 +427,9 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
       'current_cart':cart,'recommended_add':sum(x['add_spools'] for x in suggestions),
       'remaining_capacity':free,'over_target':max(0,cart-spools),
       'sales_count_90':sold_items,'unassigned_count_90':unassigned_items,
+      'learned_items_90':learned_items,'learned_g_90':round(learned_g),
+      'transferred_items_90':transferred_items,'transferred_g_90':round(transferred_g),
+      'learned_models':len(learned),
       'unassigned_g_90':round(unassigned_g),
       'exact_g_90':round(exact_g),'estimated_g_90':round(estimated_g),
       'assigned_g_90':round(known),

@@ -762,6 +762,86 @@ def model_auto_match(job,index):
     return {'kind':'business','group_key':json.dumps([next(iter(candidates)),'','*']),
             'printer':job['printer'],'units':0}
 
+def material_profiles(db,now=None):
+    """Read-only estimates from complete, identified successful plates."""
+    now=int(time.time()) if now is None else now
+    mappings={(r["title"],r["cloud_printer"],r["signature"]):dict(r)
+              for r in db.execute("SELECT * FROM pp_production_learning")}
+    links=defaultdict(set)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='config'").fetchone():
+        try:
+            values={r["k"]:json.loads(r["value"]) for r in db.execute(
+                "SELECT k,value FROM config WHERE k IN ('production_cloud_links','production_cloud_profiles')")}
+            for key,url in values.get("production_cloud_links",{}).items():
+                try:
+                    group,printer=json.loads(key)
+                    lid,part,variant=json.loads(group)
+                    if not lid or not all(isinstance(v,str) for v in (lid,part,variant,printer)):continue
+                    u=urllib.parse.urlsplit(url)
+                    if u.scheme!="https" or u.hostname not in ("icloud.com","www.icloud.com") or not u.path.startswith("/iclouddrive/"):continue
+                    name=model_filename(urllib.parse.unquote(u.fragment))
+                    fam=model_printer_family(printer)
+                    units=values.get("production_cloud_profiles",{}).get(key,{}).get("units")
+                    units=units if type(units) is int and 1<=units<=1000 else 0
+                    if name and fam:links[name,fam].add((lid,part,variant,units))
+                except (ValueError,TypeError,AttributeError):continue
+        except (ValueError,TypeError,AttributeError):pass
+    spools=inventory(db)
+    colors=saved_mappings(db)
+    overrides=job_mappings(db)
+    jobs={r["id"]:dict(r) for r in db.execute(
+        "SELECT * FROM pp_bambu_jobs WHERE status=2 AND ended<=? ORDER BY ended DESC LIMIT 5000",(now,))}
+    usage=defaultdict(list)
+    for jid,_,c,m,g in usage_rows(db,0,now,with_job=True):
+        if jid in jobs:usage[jid].append((c,m,g))
+    signatures=defaultdict(list)
+    for r in db.execute("SELECT job_id,color,material FROM pp_bambu_usage WHERE color<>'' AND material<>'' ORDER BY color,material"):
+        if r["job_id"] in jobs:signatures[r["job_id"]].append([r["color"],r["material"]])
+    linked={r["cloud_job"]:dict(r) for r in db.execute(
+        "SELECT cloud_job,group_key,printer,qty FROM pp_production_queue WHERE state='finished' AND cloud_job IS NOT NULL")}
+    grouped={}
+    for jid,j in jobs.items():
+        sig=json.dumps(signatures[jid],ensure_ascii=False,separators=(",",":"))
+        m=mappings.get((j["title"],j["printer"],sig))
+        if m and m["kind"]!="business":continue
+        confirmed=linked.get(jid)
+        if confirmed:
+            key,printer,units=confirmed["group_key"],confirmed["printer"],confirmed["qty"]
+        elif m:
+            key,printer,units=m["group_key"],m["printer"],m["units"]
+        else:
+            candidates=links.get((model_filename(j["title"]),model_printer_family(j["printer"])),set())
+            if len(candidates)!=1:continue
+            lid,part,variant,units=next(iter(candidates))
+            key=json.dumps([lid,part,variant])
+            printer=j["printer"]
+        if type(units) is not int or not 1<=units<=1000:continue
+        try:lid,part,variant=json.loads(key)
+        except (ValueError,TypeError):continue
+        if not lid or not usage[jid]:continue
+        mats=defaultdict(float)
+        for c,material,grams in usage[jid]:
+            f,_=resolve(jid,c,material,spools,colors,overrides)
+            if not f:break
+            mats[f["id"]]+=grams
+        else:
+            if not mats or (part and len(mats)!=1):continue
+            group=(lid,part,variant,printer,tuple(sorted(mats)))
+            row=grouped.setdefault(group,{"listing_id":lid,"part_id":part,"variant":variant,
+                "printer":printer,"prints":0,"units":0,"grams":defaultdict(float)})
+            row["prints"]+=1
+            row["units"]+=units
+            for fid,g in mats.items():row["grams"][fid]+=g
+    result=defaultdict(list)
+    by_id={f["id"]:f for f in spools}
+    for row in grouped.values():
+        grams=[{"filament_id":fid,"color":by_id[fid]["color"],"material":by_id[fid]["material"],
+                "grams":round(g/row["units"],5)} for fid,g in sorted(row["grams"].items())]
+        result[row["listing_id"]].append({**row,"grams":grams,
+            "grams_per_unit":round(sum(x["grams"] for x in grams),3)})
+    return dict(result)
+
+
 def model_library(db,now=None):
     now=int(time.time()) if now is None else now
     mappings={(r['title'],r['cloud_printer'],r['signature']):dict(r)
@@ -812,7 +892,7 @@ def model_library(db,now=None):
     for r in db.execute('SELECT * FROM pp_model_notes ORDER BY updated DESC,id DESC'):
         notes.setdefault(r['listing_id'],[]).append(dict(r))
     state=db.execute('SELECT checked,error,limited FROM pp_bambu_state WHERE id=1').fetchone()
-    return {'models':stats,'notes':notes,'unmapped':unmapped,'failed_unknown':failed_unknown,'auto_matched':auto_matched,
+    return {'models':stats,'notes':notes,'material_profiles':material_profiles(db,now),'unmapped':unmapped,'failed_unknown':failed_unknown,'auto_matched':auto_matched,
             'sync':dict(state) if state else {}}
 
 def model_note_mutate(db,data):
