@@ -1,3 +1,8 @@
+## 0.14.50 – Kompakte Modelle und Dateierkennung
+
+- Quadratische Produktbilder, direkte Dateibuttons, separates Detailfenster und Dateilink-Eingabe am Modell. Druckertyp aus dem iCloud-Dateinamen; H2D und P1S für beide Geräte. Manuelle Auswahl bei unbekannten Namen.
+- Modellstatistik erkennt eindeutige erfolgreiche Cloud-Aufträge anhand gespeicherter Dateinamen und kompatibler Drucker rückwirkend. Manuelle Zuordnungen haben Vorrang. Keine automatische Stückzahl, Lagerbuchung oder Auftragsänderung. Aktualisieren stößt Cloud-Abgleich unter Beachtung der vorhandenen Abrufgrenzen an.
+
 ## 0.14.49 – Raumklima mit deutscher Ampelbewertung
 
 - Dezente grüne, gelbe und rote Karten mit Gut, Warnung oder Schlecht; fehlende oder nicht passend skalierte Werte bleiben grau. Temperatur und Luftfeuchte berücksichtigen beide Richtungen. Ausklappbare Bewertungsgrenzen und Hinweise; keine Sicherheitsfreigabe und keine automatischen Schaltaktionen.

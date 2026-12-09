@@ -698,6 +698,134 @@ def production_reconcile(db):
 # current availability, or an assumed printer assignment.
 NOTE_CATEGORIES = ('proven','problem','improvement','general')
 
+def model_filename(value):
+    """Match complete names, ignoring only extension and separator differences."""
+    value=str(value or '').strip()
+    value=re.sub(r'\.(?:gcode\.3mf|3mf|gcode)
+    now=int(time.time()) if now is None else now
+    mappings={(r['title'],r['cloud_printer'],r['signature']):dict(r)
+              for r in db.execute('SELECT * FROM pp_production_learning')}
+    stats={}
+    unmapped=0
+    failed_unknown=0
+    auto_matched=0
+    link_index=model_link_index(db)
+    # Failed cloud tasks often lack material data. Never invent a match from a
+    # filename alone; report these separately from confirmed model statistics.
+    for r in db.execute("""SELECT j.*,
+        (SELECT json_group_array(json_array(c.color,c.material))
+         FROM (SELECT color,material FROM pp_bambu_usage WHERE job_id=j.id
+               AND color<>'' AND material<>'' ORDER BY color,material) c) AS signature
+        FROM pp_bambu_jobs AS j WHERE ended<=? ORDER BY ended DESC""",(now,)):
+        j=dict(r)
+        sig=json.dumps(json.loads(j.pop('signature') or '[]'),ensure_ascii=False,separators=(',',':'))
+        m=mappings.get((j['title'],j['printer'],sig))
+        if not m:
+            m=model_auto_match(j,link_index)
+            if m:auto_matched+=1
+        if not m:
+            if j['status']==2:unmapped+=1
+            else:failed_unknown+=1
+            continue
+        if m['kind']!='business':continue
+        lid=json.loads(m['group_key'])[0]
+        record=stats.setdefault(lid,{'periods':{},'last':0})
+        record['last']=max(record['last'],j['ended'])
+        for period in ('all','30','7'):
+            if period!='all' and j['ended']<calendar_since(int(period),now):continue
+            summary=record['periods'].setdefault(period,{'success':0,'failed':0,'units':0,
+                'seconds':0,'grams':0.,'weighed':0,'printers':{}})
+            printer=summary['printers'].setdefault(m['printer'],{'success':0,'failed':0})
+            if j['status']==2:
+                summary['success']+=1
+                printer['success']+=1
+                summary['units']+=m['units']
+                summary['seconds']+=j['duration']
+                if j['grams'] is not None:
+                    summary['grams']+=j['grams']
+                    summary['weighed']+=1
+            else:
+                summary['failed']+=1
+                printer['failed']+=1
+    notes={}
+    for r in db.execute('SELECT * FROM pp_model_notes ORDER BY updated DESC,id DESC'):
+        notes.setdefault(r['listing_id'],[]).append(dict(r))
+    state=db.execute('SELECT checked,error,limited FROM pp_bambu_state WHERE id=1').fetchone()
+    return {'models':stats,'notes':notes,'unmapped':unmapped,'failed_unknown':failed_unknown,'auto_matched':auto_matched,
+            'sync':dict(state) if state else {}}
+
+def model_note_mutate(db,data):
+    action=data.get('action')
+    listing=data.get('listing_id')
+    if not isinstance(listing,str) or not listing.strip() or len(listing)>200:
+        raise ValueError('Ungültiges Modell.')
+    if action not in ('add','edit','delete'):raise ValueError('Unbekannte Notizaktion.')
+    ident=None
+    if action!='add':
+        ident=production_int(data.get('id'),2**31-1)
+        if not db.execute('SELECT 1 FROM pp_model_notes WHERE id=? AND listing_id=?',(ident,listing)).fetchone():
+            raise ValueError('Notiz nicht gefunden oder bereits geändert.')
+    if action=='delete':
+        db.execute('DELETE FROM pp_model_notes WHERE id=? AND listing_id=?',(ident,listing))
+        return
+    category=data.get('category')
+    printer=data.get('printer','')
+    body=data.get('text')
+    if category not in NOTE_CATEGORIES:raise ValueError('Kategorie auswählen.')
+    if not isinstance(printer,str) or printer not in ('',*PRODUCTION_PRINTERS):
+        raise ValueError('Ungültiger Drucker.')
+    if not isinstance(body,str) or not body.strip() or len(body)>4000:
+        raise ValueError('Bitte eine Notiz mit maximal 4000 Zeichen eingeben.')
+    now=int(time.time())
+    if action=='add':
+        db.execute('INSERT INTO pp_model_notes(listing_id,category,printer,text,created,updated) VALUES(?,?,?,?,?,?)',
+                   (listing,category,printer,body.strip(),now,now))
+    else:
+        db.execute('UPDATE pp_model_notes SET category=?,printer=?,text=?,updated=? WHERE id=? AND listing_id=?',
+                   (category,printer,body.strip(),now,ident,listing))
+,'',value,flags=re.I)
+    return re.sub(r'[\s_-]+','_',value.casefold()).strip('_')
+
+def model_printer_family(value):
+    name=str(value or '').casefold()
+    if 'a1 mini' in name or 'a1mini' in name:return 'a1 mini'
+    for family in ('p1s','h2d','x2d','u1','a1'):
+        if re.search(r'(?<![a-z0-9])'+family+r'(?![a-z0-9])',name):return family
+    return ''
+
+def model_link_index(db):
+    """Read only explicitly saved links. Never download or modify the cloud file."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='config'").fetchone():return {}
+    row=db.execute("SELECT value FROM config WHERE k='production_cloud_links'").fetchone()
+    if not row:return {}
+    try:links=json.loads(row[0])
+    except (ValueError,TypeError):return {}
+    if not isinstance(links,dict):return {}
+    index=defaultdict(list)
+    for key,url in links.items():
+        try:
+            group,printer=json.loads(key)
+            lid,part,variant=json.loads(group)
+            if not all(isinstance(v,str) for v in (lid,part,variant,printer,url)) or not lid:continue
+            u=urllib.parse.urlsplit(url)
+            if u.scheme!='https' or u.hostname not in ('icloud.com','www.icloud.com') or not u.path.startswith('/iclouddrive/'):continue
+            name=model_filename(urllib.parse.unquote(u.fragment))
+            family=model_printer_family(printer)
+            if not name or not family:continue
+            index[name].append((lid,family))
+        except (ValueError,TypeError,AttributeError):continue
+    return index
+
+def model_auto_match(job,index):
+    # No guesses from partial titles, private overrides, failures or ambiguous models.
+    if job['status']!=2:return None
+    family=model_printer_family(job['printer'])
+    if not family:return None
+    candidates={lid for lid,p in index.get(model_filename(job['title']),[]) if p==family}
+    if len(candidates)!=1:return None
+    return {'kind':'business','group_key':json.dumps([next(iter(candidates)),'','*']),
+            'printer':job['printer'],'units':0}
+
 def model_library(db,now=None):
     now=int(time.time()) if now is None else now
     mappings={(r['title'],r['cloud_printer'],r['signature']):dict(r)

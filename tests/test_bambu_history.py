@@ -211,4 +211,29 @@ class CloudHistory(unittest.TestCase):
                 qty=3,forecast=True,observed_qty=2,allocations=[]))
 
 
+    def test_model_library_icloud_exact_match(self):
+        import json
+        self.db.execute("CREATE TABLE config(k TEXT PRIMARY KEY,value TEXT)")
+        key=json.dumps([json.dumps(['1','','*']),'P1S'])
+        name='Example_Model_P1S'
+        links={key:'https://www.icloud.com/iclouddrive/Example#'+name}
+        self.db.execute("INSERT INTO config VALUES(?,?)",('production_cloud_links',json.dumps(links)))
+        t=self.task()
+        t.update(title=name+'.3mf',deviceName='P1S New')
+        wrong=self.task(2)
+        wrong.update(title=name,deviceName='X2D')
+        failed=self.task(3,3)
+        failed.update(title=name,deviceName='P1S Old')
+        cloud.ingest(self.db,[t,wrong,failed],self.now)
+        cloud.ingest(self.db,[t],self.now)
+        result=cloud.model_library(self.db,self.now)
+        self.assertEqual(result['models']['1']['periods']['all']['success'],1)
+        self.assertEqual(result['models']['1']['periods']['all']['units'],0)
+        self.assertEqual(result['auto_matched'],1)
+        self.assertEqual(result['unmapped'],1)
+        self.assertEqual(result['failed_unknown'],1)
+        links[json.dumps([json.dumps(['2','','*']),'P1S'])]=links[key]
+        self.db.execute("UPDATE config SET value=?",(json.dumps(links),))
+        self.assertEqual(cloud.model_library(self.db,self.now)['auto_matched'],0)
+
 if __name__=="__main__":unittest.main()

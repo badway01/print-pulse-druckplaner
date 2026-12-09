@@ -122,3 +122,13 @@ assert.equal(modelPeriod(library,'c','all').success,0);
  assert.equal(found.length,1);
  assert.deepEqual(found[0].printers,['P1S Old','P1S New','A1']);
 }
+
+const {cloudFilePrinter,cloudFileName}=require('../print_pulse_druckplaner/web/test-management.js');
+const sample='https://www.icloud.com/iclouddrive/Example#';
+assert.equal(cloudFilePrinter(sample+'Example_P1S'),'P1S');
+assert.equal(cloudFilePrinter(sample+'Example_H2D.3mf'),'H2D');
+assert.equal(cloudFilePrinter(sample+'Example%20X2D'),'X2D');
+assert.equal(cloudFilePrinter(sample+'Example_U1'),'Snapmaker U1');
+assert.equal(cloudFilePrinter(sample+'Example_A1_mini'),'A1 mini');
+assert.equal(cloudFilePrinter(sample+'Example_P1S_old'),'');
+assert.equal(cloudFileName(sample+'Example%20P1S'),'Example P1S');
