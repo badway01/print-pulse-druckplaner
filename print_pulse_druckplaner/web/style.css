@@ -4192,3 +4192,5 @@ html[data-theme=dark] #pp-cloud-detection.detected{color:#9fe0b0}
 .pp-cloud-quick .pp-cloud-product-label{display:none}
 #pp-cloud-save{background:#204e40;border-color:#204e40}
 @media(max-width:600px){.pp-model-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pp-model-body{padding:8px}.pp-model-primary{font-size:11px}.pp-model-more{flex-basis:28px}}
+
+#pp-cloud-options{margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:8px}#pp-cloud-options>summary{cursor:pointer;font-size:13px;font-weight:650}

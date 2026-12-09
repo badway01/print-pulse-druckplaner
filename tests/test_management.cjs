@@ -132,3 +132,5 @@ assert.equal(cloudFilePrinter(sample+'Example_U1'),'Snapmaker U1');
 assert.equal(cloudFilePrinter(sample+'Example_A1_mini'),'A1 mini');
 assert.equal(cloudFilePrinter(sample+'Example_P1S_old'),'');
 assert.equal(cloudFileName(sample+'Example%20P1S'),'Example P1S');
+
+assert.equal(cloudFilePrinter(sample+'ExampleX2D'),'X2D');

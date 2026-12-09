@@ -213,7 +213,7 @@ function cloudFileName(url){
 }
 function cloudFilePrinter(url){
  const name=cloudFileName(url).replace(/\.(?:3mf|gcode)$/i,'');
- const match=name.match(/(?:^|[\s_-])(A1[\s_-]*mini|P1S|H2D|X2D|U1|A1)$/i);
+ const match=name.match(/(A1[\s_-]*mini|P1S|H2D|X2D|U1|A1)$/i);
  if(!match)return '';
  const suffix=match[1].replace(/[\s_-]/g,'').toUpperCase();
  return suffix==='A1MINI'?'A1 mini':suffix==='U1'?'Snapmaker U1':suffix;
@@ -695,10 +695,12 @@ function setCloudForm(key=null){
  if(!key)for(const opt of $t('pp-cloud-printer').options)opt.selected=false;
  $t('pp-cloud-detection').textContent=key?'Bestehende Zuordnung bleibt beim Bearbeiten erhalten.':'Drucker wird anhand des Dateinamens erkannt.';
  $t('pp-cloud-detection').classList.remove('detected');
+ $t('pp-cloud-options').open=!!key;
 }
 function updateCloudDetection(){
- const url=$t('pp-cloud-url').value.trim(),detected=cloudFilePrinter(url);
+ const url=$t('pp-cloud-url').value.trim(),detected=validCloudLink(url)?cloudFilePrinter(url):'';
  const label=$t('pp-cloud-detection'),name=cloudFileName(url);
+ if(cloudEditing){label.textContent='Bestehende Zuordnung bleibt beim Bearbeiten erhalten.';return;}
  label.textContent=detected?'✓ '+(detected==='H2D'?'H2D No1 + No2':detected==='P1S'?'P1S Old + New':detected)+' erkannt · '+name:url?'Drucker nicht erkannt – bitte auswählen.':'Drucker wird anhand des Dateinamens erkannt.';
  label.classList.toggle('detected',!!detected);
  if(!cloudEditing){
@@ -804,7 +806,6 @@ function renderModels(){
   const printerLabels=[...new Set(own.map(([k])=>parseCloudKey(k).printer))].map(x=>x.startsWith('H2D')?'H2D':x.startsWith('P1S')?'P1S':x);
   const primary=distinct.length===1?'<a class="pp-model-primary" href="'+esc(distinct[0][0])+'" target="_blank" rel="noopener noreferrer">↓ Datei öffnen</a>':distinct.length>1?'<button type="button" class="pp-model-primary" data-model-open="'+esc(id)+'">↓ '+distinct.length+' Dateien öffnen</button>':'<button type="button" class="pp-model-primary pp-model-empty" data-model-add="'+esc(id)+'">+ Datei hinzufügen</button>';
   return '<article class="pp-model-card">'+(image?'<img class="pp-model-image" src="'+esc(image)+'" alt="'+esc(shortTitle(p.title))+'" loading="lazy">':'<div class="pp-model-image pp-model-placeholder">3MF</div>')+'<div class="pp-model-body"><h3 title="'+esc(p.title)+'">'+esc(shortTitle(p.title))+'</h3><div class="pp-model-popularity"><b>'+(modelLibrary?s.success+' erfolgreiche Drucke':'Druckzahlen werden geladen')+'</b><div class="pp-model-bar"><span style="width:'+Math.round(s.success/max*100)+'%"></span></div></div><p class="pp-model-file-status">'+esc(distinct.length?[...new Set(printerLabels)].join(' · '):'Keine iCloud-Datei')+'</p><div class="pp-model-quick-actions">'+primary+'<button type="button" class="secondary pp-model-more" data-model-open="'+esc(id)+'" aria-label="Details und Dateien" title="Details und Dateien">⋯</button></div></div></article>';
-  /* legacy card removed */
 
  }).join('')||'<p class="hint">Keine passenden Modelle.</p>');
  if(detailModel!==null&&detailHtml)updateHTML($t('pp-model-detail-content'),detailHtml);
