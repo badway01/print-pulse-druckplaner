@@ -192,7 +192,7 @@ let prioritySaving=false;
 let priorityPrinterFilter='all';
 function renderPriorityUI(){
  const shell=$('priority-shell');
- if(!shell||!model)return;
+ if(!shell||!model||workspace!=='queue')return;
  const all=priorityCandidates(model);
  const dismissed=new Set(model.priority_dismissed||[]);
  const hidden=all.filter(item=>priorityKey(item)&&dismissed.has(priorityKey(item)));

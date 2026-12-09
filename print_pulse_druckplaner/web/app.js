@@ -902,6 +902,12 @@ function render(){if(!model)return;
  const stale=model.last_sync&&Date.now()/1000-model.last_sync>3600;
  const staleAvailability=!!model.authorized&&(!model.last_availability_sync||Date.now()/1000-model.last_availability_sync>3600);
  showAlert([model.sync.error,model.warning,!model.authorized?'Bitte Etsy unter Einstellungen verbinden.':cooldownActive?`Etsy hat zu viele Anfragen gemeldet. Bis ${cooldownDate} pausiert unser Druckplaner automatisch.`:stale?'Bestelldaten sind älter als eine Stunde. Etsy-Abgleich prüfen.':'',staleAvailability?'Etsy-Bestandsdaten sind älter als eine Stunde. Ausverkaufte Artikel könnten noch fehlen.':'']);
+ // Legacy dashboard and shelf calculations are only needed while those views are open.
+ if(workspace!=='production'&&workspace!=='stock'){
+  renderOrders();
+  if(workspace==='catalog')renderCatalog();
+  updateHTML($('products'),'');return;
+ }
  const critical=(model.orders||[]).filter(o=>{if(o.source==='local'&&o.status==='ready')return false;const days=calendarDaysUntil(o.ship_by);return days!==null&&days<=2;}).length;
  // When an item is assembled from components, unfinished Etsy variant stock is
  // not a production recommendation. Count only real component jobs.
@@ -946,7 +952,6 @@ function render(){if(!model)return;
   '<button type="button" class="dashboard-kpi dashboard-kpi-critical'+(critical?' has-critical':'')+'" data-summary="critical" data-dashboard-jump="critical" aria-label="Kritische Bestellungen anzeigen: '+critical+' Aufträge">'+
   '<span class="dashboard-kpi-icon" aria-hidden="true">!</span><span class="dashboard-kpi-copy"><span>Versand kritisch</span><b class="dashboard-kpi-value">'+critical+' Aufträge</b></span><span class="dashboard-kpi-arrow" aria-hidden="true">›</span></button>');
  renderOrders();
- renderCatalog();
  if(workspace!=='stock'){updateHTML($('products'),'');return;}
  const filterCounts={
   all:products.length,
@@ -1403,8 +1408,8 @@ function showWorkspace(value){
  $('pp-test-shell').hidden=value!=='test-management';
  if(value==='test-management')window.ppTestManagement?.enter();
  for(const id of ['product-toolbar','product-sort-note','products'])$(id).hidden=value!=='stock';
- if(model){if(value==='stock')render();else updateHTML($('products'),'');}
- if(value==='queue'&&typeof renderPriorityUI==='function'){priorityExpanded=true;renderPriorityUI();}
+ if(model){if(value==='stock'||production)render();else updateHTML($('products'),'');}
+ if(value==='queue'&&typeof renderPriorityUI==='function'){priorityExpanded=true;renderPriorityUI();loadPrinters();}
  renderEtsyStockBanner();
  $('printer-strip').hidden=!production;
  $('filament-shell').hidden=value!=='filament';
@@ -1757,7 +1762,7 @@ async function loadPrintTools(){
  printTools=next;
  masterToolsLoading=false;
  if(model){
-  try{renderCatalog();render();window.ppTestManagement?.renderModels();}
+  try{render();if(workspace==='models')window.ppTestManagement?.renderModels();}
   catch(err){
    console.error('Druckprofile Darstellung:',err);
    flash('Druckprofile geladen, aber Darstellung fehlgeschlagen: '+err.message,true);
@@ -3182,6 +3187,6 @@ $('optional-stock-open').addEventListener('click',()=>{$('settings').close();sho
 $('optional-models-open').addEventListener('click',()=>{$('settings').close();showWorkspace('catalog');});
 showWorkspace('test-management');
 load(true);loadPrintTools();loadPrinters();setInterval(()=>{if(workspace!=='test-management')load(false);},15000);
-setInterval(()=>{if(workspace!=='test-management')loadPrinters();},20000);
+setInterval(()=>{if(['printers','production','queue'].includes(workspace)&&!document.hidden)loadPrinters();},20000);
 setInterval(refreshShippingDay,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshShippingDay();if(workspace==='test-management')window.ppTestManagement?.enter();else load(false);if(themeMode==='auto')updateAutomaticTheme();}});

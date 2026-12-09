@@ -199,4 +199,4 @@ document.getElementById('farm-printer-grid')?.addEventListener('click',async eve
  }
  await loadFarmStats(true);
 });
-setInterval(()=>{if(typeof workspace!=='undefined'&&workspace==='farm')loadFarmStats();},120000);
+setInterval(()=>{if(typeof workspace!=='undefined'&&workspace==='farm'&&!document.hidden)loadFarmStats();},120000);

@@ -343,5 +343,5 @@ $('pp-pool-list').addEventListener('click',event=>{
 const ppPoolOldRenderPriority=renderPriorityUI;
 renderPriorityUI=function(){
  ppPoolOldRenderPriority();
- renderProductionPoolUI();
+ if(workspace==='queue')renderProductionPoolUI();
 };
