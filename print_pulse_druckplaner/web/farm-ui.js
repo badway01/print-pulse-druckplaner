@@ -138,13 +138,10 @@ document.querySelectorAll('[data-farm-days]').forEach(btn=>btn.addEventListener(
  loadFarmStats();
 }));
 document.getElementById('farm-refresh')?.addEventListener('click',()=>loadFarmStats(true));
-document.querySelectorAll('[data-filament-stats-period]').forEach(btn=>btn.addEventListener('click',()=>{
- statsPeriod=btn.dataset.filamentStatsPeriod;
- loadSalesStatistics();
-}));
 document.querySelectorAll('[data-stats-period]').forEach(btn=>btn.addEventListener('click',()=>{
  document.querySelectorAll('[data-stats-period]').forEach(b=>{b.classList.toggle('selected',b===btn);b.setAttribute('aria-pressed',String(b===btn));});
- document.querySelector('[data-filament-stats-period="'+btn.dataset.statsPeriod+'"]').click();
+ statsPeriod=btn.dataset.statsPeriod;
+ loadSalesStatistics();
 }));
 document.getElementById('stats-history')?.addEventListener('click',async event=>{
  const b=event.currentTarget;b.disabled=true;

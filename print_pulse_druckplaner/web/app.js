@@ -1275,9 +1275,9 @@ function renderFilaments(){
  const inventory=filamentStockValue(rows);
  const opened=rows.reduce((sum,f)=>sum+Math.max(0,Number(f.open_qty)||0),0);
  $('filament-stock-summary').hidden=filamentView!=='colors';
- $('filament-statistics').hidden=workspace!=='farm';
+ $('filament-statistics').hidden=workspace!=='filament'||filamentView!=='colors';
  $('fp-panel').hidden=filamentView!=='cart';
- if(workspace==='farm')window.ppFilamentStats?.refresh?.();
+ if(workspace==='filament'&&filamentView==='colors')window.ppFilamentStats?.refresh?.();
  $('filament-stock-spools').textContent=inventory.spools+' '+(inventory.spools===1?'volle Spule':'volle Spulen')+' · '+opened+' angebrochen';
  $('filament-stock-value').textContent=filamentMoney(inventory.known_total_cents);
  $('filament-stock-missing').textContent=inventory.missing_qty
@@ -1414,15 +1414,15 @@ function showWorkspace(value){
  if(value==='models'){window.ppTestManagement?.enterModels();loadPrintTools();}
  $('printers-shell').hidden=value!=='printers';
  $('farm-shell').hidden=value!=='farm';
- $('filament-statistics').hidden=value!=='farm';
+ $('filament-statistics').hidden=value!=='filament'||filamentView!=='colors';
  $('calculator-shell').hidden=value!=='calculator';
  if(value==='calculator'){if(typeof economyLoaded!=='undefined'&&economyLoaded)econRefresh();else loadEconomics();}
  if(value==='catalog'){renderCatalog();loadPrintTools();}
- if(value==='filament'){loadFilaments();window.ppBambuHistory?.refresh?.();window.ppFilamentForecast?.refresh?.(true);}
+ if(value==='filament'){loadFilaments();window.ppFilamentStats?.refresh?.();window.ppBambuHistory?.refresh?.();window.ppFilamentForecast?.refresh?.(true);}
  if(value!=='printers')closePrinterDetails();
  if(value==='printers'){showThemeMode();renderPrinterMonitor();loadPrinters();}
  if(value==='farm'&&typeof loadFarmStats==='function'){
-  loadFarmStats();window.ppFilamentStats?.refresh?.(true);
+  loadFarmStats();
   if(typeof loadSalesStatistics==='function')loadSalesStatistics();
  }
 }
@@ -3180,7 +3180,7 @@ $('printer-config-form').addEventListener('submit',async event=>{
 });
 
 $('pp-power-shell').after($('etsy-stock-banner'));
-$('stats-filament-mount').append($('filament-statistics'));
+
 $('optional-stock-open').addEventListener('click',()=>{$('settings').close();showWorkspace('stock');});
 $('optional-models-open').addEventListener('click',()=>{$('settings').close();showWorkspace('catalog');});
 showWorkspace('test-management');
