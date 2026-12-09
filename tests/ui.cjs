@@ -312,6 +312,7 @@ await page.locator('[data-close="settings"]').click();
  assert.equal(await page.locator('#quantity').evaluate(el=>el.open),false);
 
 // With low stock only, the alert starts compact and occupies little space.
+await page.evaluate(()=>showWorkspace('production'));
 await page.evaluate(()=>{
  window.__etsyAlertsForTest=model.etsy_stock_alerts;
  model.etsy_stock_alerts=model.etsy_stock_alerts.filter(item=>item.severity==='low');
