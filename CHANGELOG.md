@@ -1,3 +1,7 @@
+## 0.14.54 – Vorgefertigtes Update
+
+- Geprüftes ARM64-Image aus der GitHub Container Registry; kein lokaler Docker-Build mehr notwendig.
+
 ## 0.14.53 – Vorgefertigtes Update
 
 - Geprüftes ARM64-Image aus der GitHub Container Registry; kein lokaler Docker-Build mehr notwendig.
