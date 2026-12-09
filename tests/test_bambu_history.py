@@ -50,6 +50,21 @@ class CloudHistory(unittest.TestCase):
             cloud.save_mapping(self.db,{"action":"map","color_hex":"#FFFFFF","material":"PLA","filament_id":99})
         with self.assertRaises(ValueError):
             cloud.save_mapping(self.db,{"action":"map","color_hex":"#123456","material":"PLA","filament_id":1})
+    def test_ignored_colors_persist_without_losing_usage_and_restore(self):
+        cloud.ingest(self.db,[self.task()],self.now)
+        args={"color_hex":"#FFFFFF","material":"PLA"}
+        cloud.save_mapping(self.db,{"action":"ignore",**args})
+        cloud.ingest(self.db,[self.task(2)],self.now)
+        result=cloud.summary(self.db,7,True,self.now)
+        self.assertEqual(result["grams"],200)
+        self.assertEqual(result["mapping"]["open_count"],0)
+        self.assertEqual(result["mapping"]["ignored_count"],1)
+        self.assertEqual(sum(r["grams"] for r in result["colors"] if r["ignored"]),160)
+        cloud.save_mapping(self.db,{"action":"restore",**args})
+        result=cloud.summary(self.db,7,True,self.now)
+        self.assertEqual(result["mapping"]["ignored_count"],0)
+        self.assertEqual(sum(r["grams"] for r in result["colors"] if r["filament_id"]==1),160)
+
     def test_missing_color_data_still_counts(self):
         self.db.execute("INSERT INTO pp_bambu_jobs VALUES(?,?,?,?,?,?,?)",("old","old","P1S",self.now-60,2,100,60))
         result=cloud.summary(self.db,7,True,self.now)

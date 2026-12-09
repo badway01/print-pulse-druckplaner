@@ -37,6 +37,8 @@ def schema(db):
         updated INTEGER NOT NULL, PRIMARY KEY(color,material_key));
       CREATE TABLE IF NOT EXISTS pp_bambu_color_ambiguous(
         color TEXT NOT NULL, material_key TEXT NOT NULL, PRIMARY KEY(color,material_key));
+      CREATE TABLE IF NOT EXISTS pp_bambu_color_ignored(
+        color TEXT NOT NULL, material_key TEXT NOT NULL, PRIMARY KEY(color,material_key));
       CREATE TABLE IF NOT EXISTS pp_bambu_job_color_map(
         job_id TEXT NOT NULL REFERENCES pp_bambu_jobs(id) ON DELETE CASCADE,
         color TEXT NOT NULL, material_key TEXT NOT NULL,
@@ -145,10 +147,15 @@ def match(c,m,spools,mappings=None):
     candidates=[f for f in spools if color(f["color_hex"])==c and family(f["material"])==family(m)]
     return candidates[0] if len(candidates)==1 else None
 
+def ignored_colors(db):
+    return {(r["color"],r["material_key"]) for r in db.execute(
+        "SELECT color,material_key FROM pp_bambu_color_ignored")}
+
 def saved_mappings(db):
     mappings={(r["color"],r["material_key"]):r["filament_id"]
             for r in db.execute("SELECT color,material_key,filament_id FROM pp_bambu_color_map")}
     mappings.update({(r["color"],r["material_key"]):None for r in db.execute("SELECT color,material_key FROM pp_bambu_color_ambiguous")})
+    mappings.update({key:None for key in ignored_colors(db)})
     return mappings
 
 def job_mappings(db):
@@ -177,7 +184,14 @@ def save_mapping(db,data):
         "SELECT DISTINCT material FROM pp_bambu_usage WHERE color=?",(c,)))
     if not known:raise ValueError("Diese Cloud-Farbe ist nicht in der Druckhistorie vorhanden.")
     action=data.get("action")
+    if action=="ignore":
+        db.execute("INSERT OR IGNORE INTO pp_bambu_color_ignored VALUES(?,?)",(c,key))
+        return {"ok":True,"message":"Farbe ignoriert. Druckhistorie bleibt erhalten."}
+    if action=="restore":
+        db.execute("DELETE FROM pp_bambu_color_ignored WHERE color=? AND material_key=?",(c,key))
+        return {"ok":True,"message":"Farbe wieder aktiviert."}
     if action in ("unmap","ambiguous"):
+        db.execute("DELETE FROM pp_bambu_color_ignored WHERE color=? AND material_key=?",(c,key))
         db.execute("DELETE FROM pp_bambu_color_map WHERE color=? AND material_key=?",(c,key))
         db.execute("DELETE FROM pp_bambu_color_ambiguous WHERE color=? AND material_key=?",(c,key))
         if action=="ambiguous":
@@ -189,6 +203,7 @@ def save_mapping(db,data):
     row=db.execute("SELECT id,material FROM filament_spools WHERE id=?",(fid,)).fetchone()
     if not row or family(row["material"])!=family(m):
         raise ValueError("Die Filamentfarbe fehlt im Lager oder der Materialtyp passt nicht.")
+    db.execute("DELETE FROM pp_bambu_color_ignored WHERE color=? AND material_key=?",(c,key))
     db.execute("DELETE FROM pp_bambu_color_ambiguous WHERE color=? AND material_key=?",(c,key))
     db.execute("""INSERT INTO pp_bambu_color_map VALUES(?,?,?,?)
         ON CONFLICT(color,material_key) DO UPDATE SET filament_id=excluded.filament_id,updated=excluded.updated""",
@@ -225,6 +240,7 @@ def assigned(db,since,until=None,spools=None,mappings=None,use_overrides=True):
     spools=inventory(db) if spools is None else spools
     mappings=saved_mappings(db) if mappings is None else mappings
     overrides=job_mappings(db) if use_overrides else {}
+    ignored=ignored_colors(db)
     groups=defaultdict(float)
     names={}
     for jid,_,c,m,g in usage_rows(db,since,until,with_job=True):
@@ -238,7 +254,8 @@ def assigned(db,since,until=None,spools=None,mappings=None,use_overrides=True):
         m,f=names[key]
         result.append(dict(color_hex=c,material=m or "Unbekannt",grams=round(g,2),
              filament_id=fid,manual=(c,k) in mappings and mappings[c,k] is not None,
-             blocked=(c,k) in mappings and mappings[c,k] is None,
+             ignored=fid is None and (c,k) in ignored,
+             blocked=(c,k) in mappings and mappings[c,k] is None and (c,k) not in ignored,
              name=" · ".join((f["brand"],f["material"],f["color"])) if f else "Nicht eindeutig zugeordnet",
              display_hex=color(f["color_hex"]) if f else c,
              stock_qty=f["stock_qty"] if f else None,open_qty=f["open_qty"] if f else None,
@@ -317,13 +334,14 @@ def mapping_overview(db,now=None):
         compatible=[f for f in choices if f["family"]==family(m)]
         compatible.sort(key=lambda f:(distance(c,f["color_hex"]),f["name"].casefold()))
         editable.append(dict(color_hex=c,material=m,grams=r["grams"],filament_id=r["filament_id"],
-                             name=r["name"],manual=r["manual"],blocked=r["blocked"],
+                             name=r["name"],manual=r["manual"],blocked=r["blocked"],ignored=r["ignored"],
                              open_grams=round(actual_open[c,norm(m)],2),
                              candidate_ids=[f["id"] for f in compatible[:5]],
                              compatible_ids=[f["id"] for f in compatible]))
     return {"rows":editable,"choices":choices,"unknown_grams":round(unknown,2),
-            "open_count":sum(r["open_grams"]>0 for r in editable),
-            "open_grams":round(sum(r["open_grams"] for r in editable),2)}
+            "open_count":sum(r["open_grams"]>0 for r in editable if not r["ignored"]),
+            "open_grams":round(sum(r["open_grams"] for r in editable if not r["ignored"]),2),
+            "ignored_count":sum(r["ignored"] for r in editable)}
 
 def dashboard(db,period,connected,stats,now=None):
     """One statistic: cloud usage when available, local receipts/empty-roll journal.

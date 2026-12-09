@@ -76,8 +76,10 @@ assert.match(tempCell({shelly_temperature:76}),/temp-chip critical.*76,0 °C/);
 assert.match(tempCell({shelly_health:{temperature:0}}),/temp-chip normal.*0,0 °C/);
 assert.match(tempCell({}),/temp-chip unknown.*–/);
 assert.match(html,/<th>Strom\*<\/th><th title="Aktuelle interne Shelly-Temperatur">Temp\. °C<\/th>/);
-assert.match(html,/<tbody id="device-rows"><tr><td colspan="9"/);
-assert.match(source,/device-group-heading"><th colspan="9"/);
+assert.match(html,/<tbody id="device-rows"><tr><td colspan="10"/);
+assert.match(source,/device-group-heading"><th colspan="10"/);
+assert.match(html,/<th>Heute €<\/th>/);
+assert.match(source,/item\.today_cost/);
 
 const loadStart=source.indexOf(' function deviceLoadCell('),loadEnd=source.indexOf(' function renderDevices(',loadStart);
 const loadCell=vm.runInNewContext(source.slice(loadStart,loadEnd)+';deviceLoadCell',{esc:String,fmt:(v,d)=>v.toFixed(d).replace('.',','),dateTime:String});

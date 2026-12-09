@@ -254,7 +254,7 @@ def plan(db, spools=14, days=60, default_grams=DEFAULT_GRAMS):
             for r in cloud.assigned(db,cloud.calendar_since(window,now),now):
                 fid=r['filament_id']
                 if fid is not None:target[fid]=target.get(fid,0)+r['grams']
-                elif window==7:cloud_unassigned+=r['grams']
+                elif window==7 and not r.get('ignored'):cloud_unassigned+=r['grams']
     cart=sum(f['cart_qty'] for f in filaments)
     free=max(0,spools-cart)
     suggestions=[]

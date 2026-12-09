@@ -4319,7 +4319,7 @@ class Handler(BaseHTTPRequestHandler):
                         db.execute('BEGIN IMMEDIATE')
                         result=bambu_history.save_job_mapping(db,data)
                     return self.send(200,result)
-                if action in ('map','unmap','ambiguous'):
+                if action in ('map','unmap','ambiguous','ignore','restore'):
                     with connect() as db:
                         db.execute('BEGIN IMMEDIATE')
                         result=bambu_history.save_mapping(db,data)

@@ -12,13 +12,15 @@
   return '<option value="'+Number(f.id)+'"'+(selected?' selected':'')+'>'+esc(f.name+(f.internal_code?' · Intern '+f.internal_code:''))+'</option>';
  }
  function row(r,i,choices){
+  if(r.ignored)return '<div class="bh-map-row" data-bh-index="'+i+'"><div class="bh-map-head">'+swatch(r.color_hex)+'<div class="bh-stat-name"><b>'+esc(r.material+' '+r.color_hex)+'</b><small>Ignoriert · Verbrauch bleibt erhalten</small></div><strong>'+fmt(r.grams)+' g</strong><button type="button" class="secondary small" data-bh-restore>Wieder aktivieren</button></div></div>';
   const suggested=r.candidate_ids.map(id=>choices.get(id)).filter(Boolean);
   const remaining=r.compatible_ids.filter(id=>!r.candidate_ids.includes(id)).map(id=>choices.get(id)).filter(Boolean);
   const opts='<option value="">Filament aus Lager auswählen …</option>'+
    (suggested.length?'<optgroup label="Ähnliche Farben">'+suggested.map(f=>option(f,f.id===r.filament_id)).join('')+'</optgroup>':'')+
    (remaining.length?'<optgroup label="Weitere passende Materialien">'+remaining.map(f=>option(f,f.id===r.filament_id)).join('')+'</optgroup>':'');
   return '<div class="bh-map-row" data-bh-index="'+i+'"><div class="bh-map-head">'+swatch(r.color_hex)+
-   '<div class="bh-stat-name"><b>'+esc(r.material+' '+r.color_hex)+'</b><small>'+esc(r.blocked?'Wechselnde Farbe · '+fmt(r.open_grams)+' g offen':r.filament_id==null?'Zuordnung offen':r.name+(r.manual?' · gespeichert':' · automatisch'))+'</small></div><strong>'+fmt(r.grams)+' g</strong></div>'+
+   '<div class="bh-stat-name"><b>'+esc(r.material+' '+r.color_hex)+'</b><small>'+esc(r.blocked?'Wechselnde Farbe · '+fmt(r.open_grams)+' g offen':r.filament_id==null?'Zuordnung offen':r.name+(r.manual?' · gespeichert':' · automatisch'))+'</small></div><strong>'+fmt(r.grams)+' g</strong>'+
+   (r.filament_id==null&&r.open_grams>0?'<button type="button" class="icon-button bh-ignore" data-bh-ignore aria-label="Farbe ignorieren" title="Farbe ignorieren">×</button>':'')+'</div>'+
    (r.compatible_ids.length?'<div class="bh-map-actions"><select aria-label="'+esc('Filament für '+r.material+' '+r.color_hex)+'">'+opts+'</select><button type="button" class="primary small" data-bh-map>Speichern</button></div>':'<p class="hint">Kein passendes Material im Lager. Lege zuerst eine Filamentfarbe an.</p>')+
    '<div class="bh-map-links">'+(r.manual||r.blocked?'<button type="button" class="text-button small" data-bh-unmap>Automatik verwenden</button>':'')+(!r.blocked?'<button type="button" class="text-button small" data-bh-ambiguous>Wechselt je Druck</button>':'')+'</div></div>';
  }
@@ -30,8 +32,12 @@
   $('bh-overview').innerHTML='<div><b>'+fmt(d.grams/1000)+' kg</b><small>Verbrauch · 30 Tage</small></div><div><b>'+d.finished+'</b><small>Erfolgreiche Drucke</small></div><div><b>'+m.open_count+'</b><small>Offene Farben · gesamt</small></div>';
   $('bh-mapping-title').textContent=m.open_count?'Farben zuordnen · '+m.open_count+' offen ('+fmt(m.open_grams)+' g)':'Farbzuordnungen · '+m.rows.length+' erkannt';
   const choices=new Map(m.choices.map(f=>[f.id,f]));
-  const open=m.rows.map((r,i)=>[r,i]).filter(([r])=>r.filament_id==null&&r.open_grams>0);
-  const done=m.rows.map((r,i)=>[r,i]).filter(([r])=>r.filament_id!=null||!(r.open_grams>0));
+  const open=m.rows.map((r,i)=>[r,i]).filter(([r])=>!r.ignored&&r.filament_id==null&&r.open_grams>0);
+  const done=m.rows.map((r,i)=>[r,i]).filter(([r])=>!r.ignored&&(r.filament_id!=null||!(r.open_grams>0)));
+  const ignored=m.rows.map((r,i)=>[r,i]).filter(([r])=>r.ignored);
+  $('bh-ignored').hidden=!ignored.length;
+  $('bh-ignored-title').textContent='Ignorierte Farben ('+ignored.length+')';
+  $('bh-ignored-mappings').innerHTML=ignored.map(([r,i])=>row(r,i,choices)).join('');
   $('bh-open-mappings').innerHTML=open.length?open.map(([r,i])=>row(r,i,choices)).join(''):'<p class="hint">'+(m.rows.length?'Alle zuordenbaren Cloud-Farben sind verknüpft.':'Noch keine Farben in der importierten Historie.')+'</p>';
   $('bh-confirmed').hidden=!done.length;
   $('bh-confirmed-title').textContent='Zugeordnete Farben bearbeiten ('+done.length+')';
@@ -73,7 +79,7 @@
   if(busy)return;
   busy=true;
   const buttons=[...root.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
-  $('bh-status').textContent=['map','unmap','ambiguous','job-map','job-unmap'].includes(action)?'Farbzuordnung wird gespeichert …':'Bambu Cloud wird abgeglichen …';
+  $('bh-status').textContent=['map','unmap','ambiguous','ignore','restore','job-map','job-unmap'].includes(action)?'Farbzuordnung wird gespeichert …':'Bambu Cloud wird abgeglichen …';
   try{
    const result=await api('bambu-history',{action,...fields});
    if(action==='request-code')$('bh-status').textContent=result.message;
@@ -101,10 +107,13 @@
    if(!Number.isInteger(id)||id<=0){$('bh-job-status').textContent='Bitte eine Lagerfarbe auswählen.';return;}
    act('job-map',{...args,filament_id:id});return;
   }
-  const button=e.target.closest('[data-bh-map],[data-bh-unmap],[data-bh-ambiguous]');if(!button||!currentData)return;
+  const button=e.target.closest('[data-bh-map],[data-bh-unmap],[data-bh-ambiguous],[data-bh-ignore],[data-bh-restore]');if(!button||!currentData)return;
   const box=button.closest('[data-bh-index]');
   const r=currentData.mapping.rows[Number(box.dataset.bhIndex)];
   if(!r)return;
+  if(button.hasAttribute('data-bh-ignore')||button.hasAttribute('data-bh-restore')){
+   act(button.hasAttribute('data-bh-ignore')?'ignore':'restore',{color_hex:r.color_hex,material:r.material});return;
+  }
   if(button.hasAttribute('data-bh-ambiguous')){
    if(confirm('Diesen Farbcode nicht mehr pauschal einer Rolle zuordnen? Nicht einzeln korrigierte Drucke bleiben offen.'))act('ambiguous',{color_hex:r.color_hex,material:r.material});
    return;
