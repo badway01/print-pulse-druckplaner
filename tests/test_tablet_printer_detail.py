@@ -48,7 +48,7 @@ class PrinterDetailTest(unittest.TestCase):
         self.assertEqual(data["summary"]["watts_peak"],220.0)
         self.assertEqual(data["summary"]["amps_peak"],1.6)
         self.assertEqual(data["summary"]["amps_peak_at"],self.now+30)
-        self.assertTrue(any(p["phase"]=="Düse reinigen" and
+        self.assertTrue(any(p["phase"]=="cleaning" and p["label"]=="Düse reinigen" and
                             p["amps_peak"]==1.6 for p in data["phases"]))
         self.assertTrue(any(e["phase"]=="Nivelliert" for e in data["peaks"]))
         self.assertFalse(any(v["watts"]==999.0 for v in data["series"]))

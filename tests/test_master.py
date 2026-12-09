@@ -54,7 +54,7 @@ class MasterTests(unittest.TestCase):
                 archive.writestr('[Content_Types].xml','<Types/>')
                 archive.writestr('3D/3dmodel.model','test')
             contents=buffer.getvalue()
-            meta={'listing_id':'123','variant_id':'','printer':'H2D',
+            meta={'listing_id':'123','variant_id':'','printer':'H2D No1',
                   'filename':'Geist Größe.3mf','size':len(contents)}
             started=post_chunked('/api/master-upload-start',
                                 json.dumps(meta).encode(),'application/json')
@@ -110,7 +110,7 @@ class MasterTests(unittest.TestCase):
         with app.connect() as db:
             db.execute("""INSERT INTO stock_items(id,listing_id,product_id,label,signature)
                 VALUES('variant2','123','v2','Schwarz','')""")
-        common={'listing_id':'123','variant_id':'','printer':'H2D'}
+        common={'listing_id':'123','variant_id':'','printer':'H2D No1'}
         shared_profile=app.save_print_profile({**common,'sources':[]})
         self.assertEqual([p['variant_id'] for p in shared_profile['profiles']],[''])
         payload=io.BytesIO()
@@ -150,7 +150,7 @@ class MasterTests(unittest.TestCase):
             archive.writestr('[Content_Types].xml','<Types/>')
             archive.writestr('3D/3dmodel.model','same geometry')
         content=payload.getvalue()
-        meta={'listing_id':'123','variant_id':'','printer':'H2D',
+        meta={'listing_id':'123','variant_id':'','printer':'H2D No1',
               'filename':'Gemeinsam.3mf'}
         upload=app.start_master_upload({**meta,'size':len(content)})
         self.assertTrue(upload['upload_id'])
@@ -174,7 +174,7 @@ class MasterTests(unittest.TestCase):
     def test_snapmaker_u1_four_toolheads_and_existing_bambu_profile(self):
         fid=self.spool()
         h2d=app.save_print_profile({'listing_id':'123','variant_id':'variant1',
-            'printer':'H2D','sources':[{'type':'ams','slots':[fid,None,None,None],'side':'left'}]})
+            'printer':'H2D No1','sources':[{'type':'ams','slots':[fid,None,None,None],'side':'left'}]})
         u1_sources=[{'type':'toolhead','side':f't{i}','slots':[fid if i==2 else None]}
                     for i in range(4)]
         result=app.save_print_profile({'listing_id':'123','variant_id':'variant1',
@@ -183,7 +183,7 @@ class MasterTests(unittest.TestCase):
         self.assertEqual([s['label'] for s in u1['sources']],['Kopf T0','Kopf T1','Kopf T2','Kopf T3'])
         self.assertEqual(u1['colors'][0]['slot'],'Kopf T2')
         self.assertEqual(u1['sources'][2]['slots'],[fid])
-        self.assertEqual(next(p for p in result['profiles'] if p['printer']=='H2D')['sources'],
+        self.assertEqual(next(p for p in result['profiles'] if p['printer']=='H2D No1')['sources'],
                          h2d['profiles'][0]['sources'])
         with self.assertRaisesRegex(ValueError,'statt AMS'):
             app.save_print_profile({'listing_id':'123','variant_id':'variant1',
@@ -229,7 +229,7 @@ class MasterTests(unittest.TestCase):
         (inbox/'Verknuepfung.3mf').symlink_to(external)
         filenames=[f['filename'] for f in app.master_share_imports()['files']]
         self.assertEqual(filenames,['Unfertig.3mf'])
-        meta={'listing_id':'123','variant_id':'','printer':'H2D',
+        meta={'listing_id':'123','variant_id':'','printer':'H2D No1',
               'filename':'Unfertig.3mf'}
         with self.assertRaises(ValueError):
             app.import_master_from_share(meta)
@@ -249,7 +249,7 @@ class MasterTests(unittest.TestCase):
             archive.writestr('3D/3dmodel.model',os.urandom(app.MASTER_CHUNK_SIZE+137))
         body=body_io.getvalue()
         started=app.start_master_upload({
-            'listing_id':'123','variant_id':'','printer':'H2D',
+            'listing_id':'123','variant_id':'','printer':'H2D No1',
             'filename':'Geist groß.3mf','size':len(body)})
         upload_id=started['upload_id']
         self.assertEqual(started['chunk_size'],2*1024*1024)
@@ -285,7 +285,7 @@ class MasterTests(unittest.TestCase):
         body=bytearray(buf.getvalue())
         body[50] ^= 0xFF
         started=app.start_master_upload({
-            'listing_id':'123','variant_id':'','printer':'H2D',
+            'listing_id':'123','variant_id':'','printer':'H2D No1',
             'filename':'Defekt.3mf','size':len(body)})
         with self.assertRaises(ValueError):
             app.write_master_chunk(started['upload_id'],0,b'A'*(app.MASTER_CHUNK_SIZE+1))
@@ -301,13 +301,13 @@ class MasterTests(unittest.TestCase):
         with zipfile.ZipFile(buf,'w') as z:
             z.writestr('[Content_Types].xml','<Types/>')
         body=buf.getvalue()
-        meta={'listing_id':'123','variant_id':'','printer':'H2D','filename':'Größen.3mf'}
+        meta={'listing_id':'123','variant_id':'','printer':'H2D No1','filename':'Größen.3mf'}
         first=app.store_master_file(meta,io.BytesIO(body),len(body))['id']
         other=app.store_master_file(meta,io.BytesIO(body),len(body))['id']
         _,path=app.master_download_record(first)
         with app.connect() as db:
             db.execute("INSERT INTO pp_components(id,listing_id,name,kind,updated) VALUES('part','123','Schale','demand',0)")
-        app.save_component_master_link({'component_id':'part','variant_id':'','printer':'H2D','file_id':first})
+        app.save_component_master_link({'component_id':'part','variant_id':'','printer':'H2D No1','file_id':first})
         app.save_order_master_default({'listing_id':'123','variant_id':'','file_id':first})
         app.delete_master_file({'id':first})
         self.assertFalse(path.exists())
@@ -324,7 +324,7 @@ class MasterTests(unittest.TestCase):
         with zipfile.ZipFile(buf,'w') as z:
             z.writestr('[Content_Types].xml','<Types/>')
         body=buf.getvalue()
-        meta={'listing_id':'123','variant_id':'','printer':'H2D','filename':'Test.3mf'}
+        meta={'listing_id':'123','variant_id':'','printer':'H2D No1','filename':'Test.3mf'}
         fid=app.store_master_file(meta,io.BytesIO(body),len(body))['id']
         _,path=app.master_download_record(fid)
         with patch.object(Path,'rename',side_effect=PermissionError('denied')):
@@ -338,7 +338,7 @@ class MasterTests(unittest.TestCase):
 
     def test_profile_slots_and_immutable_revisions(self):
         fid=self.spool()
-        payload={'listing_id':'123','variant_id':'variant1','printer':'H2D',
+        payload={'listing_id':'123','variant_id':'variant1','printer':'H2D No1',
                  'sources':[{'type':'ams','slots':[fid,None,None,None]},
                             {'type':'ams_ht','slots':[fid]}]}
         summary=app.save_print_profile(payload)
@@ -350,7 +350,7 @@ class MasterTests(unittest.TestCase):
                 z.writestr('[Content_Types].xml','<Types/>')
                 z.writestr('3D/3dmodel.model','model')
             content=buf.getvalue()
-        meta={'listing_id':'123','variant_id':'variant1','printer':'H2D','filename':'Master 50.3mf'}
+        meta={'listing_id':'123','variant_id':'variant1','printer':'H2D No1','filename':'Master 50.3mf'}
         first=app.store_master_file(meta,io.BytesIO(content),len(content))
         second=app.store_master_file(meta,io.BytesIO(content),len(content))
         self.assertNotEqual(first['id'],second['id'])
@@ -372,10 +372,10 @@ class MasterTests(unittest.TestCase):
             with zipfile.ZipFile(buf,'w') as z:
                 z.writestr('[Content_Types].xml','<Types/>')
             body=buf.getvalue()
-        meta={'listing_id':'123','variant_id':'','printer':'H2D','filename':'Schale.3mf'}
+        meta={'listing_id':'123','variant_id':'','printer':'H2D No1','filename':'Schale.3mf'}
         master=app.store_master_file(meta,io.BytesIO(body),len(body))
         payload={'component_id':'part-schale','variant_id':'variant1',
-                 'printer':'H2D','file_id':master['id']}
+                 'printer':'H2D No1','file_id':master['id']}
         result=app.save_component_master_link(payload)
         self.assertEqual(result['component_links'][0]['file_id'],master['id'])
         self.assertEqual(len(app.print_tools_overview('123')['component_links']),1)
@@ -400,7 +400,7 @@ class MasterTests(unittest.TestCase):
             with zipfile.ZipFile(buf,'w') as z:
                 z.writestr('[Content_Types].xml','<Types/>')
             content=buf.getvalue()
-        one=app.store_master_file({'listing_id':'123','printer':'H2D',
+        one=app.store_master_file({'listing_id':'123','printer':'H2D No1',
               'variant_id':'','filename':'MagSafe_Master.3mf'},io.BytesIO(content),len(content))
         chosen=app.save_order_master_default({'listing_id':'123','variant_id':'variant1','file_id':one['id']})
         self.assertEqual(len(chosen['order_master_defaults']),1)
@@ -433,7 +433,7 @@ class MasterTests(unittest.TestCase):
             with zipfile.ZipFile(buf,'w') as z:
                 z.writestr('[Content_Types].xml','<Types/>')
             content=buf.getvalue()
-        result=app.store_master_file({'listing_id':'123','printer':'H2D','variant_id':'',
+        result=app.store_master_file({'listing_id':'123','printer':'H2D No1','variant_id':'',
            'filename':app.decode_master_upload_name({'filename_b64':[token]})},
            io.BytesIO(content),len(content))
         file,path=app.master_download_record(result['id'])
@@ -444,11 +444,11 @@ class MasterTests(unittest.TestCase):
     def test_reject_invalid_file_and_profile(self):
         self.spool()
         with self.assertRaises(ValueError):
-            app.save_print_profile({'listing_id':'123','printer':'H2D','sources':[{'type':'ams','slots':[999]}]})
+            app.save_print_profile({'listing_id':'123','printer':'H2D No1','sources':[{'type':'ams','slots':[999]}]})
         with self.assertRaises(ValueError):
-            app.save_print_profile({'listing_id':'123','printer':'H2D','sources':[{'type':'external','slots':[999]}]})
+            app.save_print_profile({'listing_id':'123','printer':'H2D No1','sources':[{'type':'external','slots':[999]}]})
         with self.assertRaises(ValueError):
-            app.store_master_file({'listing_id':'123','printer':'H2D','filename':'Master.3mf'},io.BytesIO(b'junk'),4)
+            app.store_master_file({'listing_id':'123','printer':'H2D No1','filename':'Master.3mf'},io.BytesIO(b'junk'),4)
         self.assertEqual(list(app.MASTER_ROOT.rglob('*.3mf')),[])
         with self.assertRaises(ValueError):
             app.store_master_file({'listing_id':'123','printer':'bad','filename':'Master.3mf'},io.BytesIO(b'junk'),4)
@@ -515,7 +515,7 @@ class MasterTests(unittest.TestCase):
         app.init_db()
         self.assertEqual(app.print_tools_overview(),{'profiles':[],'files':[],'component_links':[],'order_master_defaults':[],'filaments_library':[]})
         fid=self.spool()
-        saved=app.save_print_profile({'listing_id':'123','variant_id':'variant1','printer':'H2D',
+        saved=app.save_print_profile({'listing_id':'123','variant_id':'variant1','printer':'H2D No1',
                  'sources':[{'type':'external','slots':[fid]}]})
         self.assertEqual(len(saved['profiles']),1)
         self.assertEqual(saved['profiles'][0]['colors'][0]['color'],'Weiß')
@@ -536,9 +536,11 @@ class MasterTests(unittest.TestCase):
             db.execute("""INSERT INTO print_profiles(listing_id,variant_id,printer,sources_json,updated)
                           VALUES('123','variant1','H2D','[]',100)""")
         app.init_db()
+        app.migrate_h2d_no1()
         self.assertEqual(len(app.print_tools_overview('123')['profiles']),1)
+        self.assertEqual(app.print_tools_overview('123')['profiles'][0]['printer'],'H2D No1')
         app.save_print_profile({'listing_id':'123','variant_id':'variant1',
-                                'printer':'H2D','sources':[{'type':'external','slots':[None]}]})
+                                'printer':'H2D No1','sources':[{'type':'external','slots':[None]}]})
         app.init_db()  # repeat must never overwrite a newer profile
         with app.connect() as db:
             new=db.execute("""SELECT sources_json FROM pp_master_filament_profiles
@@ -572,7 +574,7 @@ class MasterTests(unittest.TestCase):
                 z.writestr('Metadata/project_settings.config','{"wall_loops":"%s"}'%walls)
             return b.getvalue()
         initial=project(2)
-        meta={'listing_id':'123','variant_id':'variant1','printer':'H2D','filename':'Geist.3mf'}
+        meta={'listing_id':'123','variant_id':'variant1','printer':'H2D No1','filename':'Geist.3mf'}
         saved=app.store_master_file(meta,io.BytesIO(initial),len(initial))
         before=app.print_tools_overview('123')
         self.assertEqual(before['files'][0]['revision_no'],1)
@@ -604,7 +606,7 @@ class MasterTests(unittest.TestCase):
             archive.writestr('3D/3dmodel.model','mesh')
         raw=b.getvalue()
         source=app.store_master_file({'listing_id':'123','variant_id':'variant1',
-                                      'printer':'H2D','filename':'Master.3mf'},io.BytesIO(raw),len(raw))
+                                      'printer':'H2D No1','filename':'Master.3mf'},io.BytesIO(raw),len(raw))
         clones=app.clone_master_printers({'file_id':source['id'],
                 'printers':['P1S Old','P1S New','Snapmaker U1','X2D']})
         self.assertEqual(len(clones['files']),4)
@@ -616,7 +618,7 @@ class MasterTests(unittest.TestCase):
         self.assertEqual(len(files),5)
         for row in files:
             self.assertEqual(app.master_download_record(row['id'])[1].read_bytes(),raw)
-            if row['printer']!='H2D':
+            if row['printer']!='H2D No1':
                 self.assertFalse(row['verified'])
                 self.assertTrue(row['needs_review'])
         with self.assertRaises(ValueError):
@@ -634,7 +636,7 @@ class MasterTests(unittest.TestCase):
         source_bytes=archive('3','H2D')
         target_bytes=archive('2','P1S')
         src=app.store_master_file({'listing_id':'123','variant_id':'variant1',
-                'printer':'H2D','filename':'Test.3mf'},io.BytesIO(source_bytes),len(source_bytes))
+                'printer':'H2D No1','filename':'Test.3mf'},io.BytesIO(source_bytes),len(source_bytes))
         dst=app.store_master_file({'listing_id':'123','variant_id':'variant1',
                 'printer':'P1S Old','filename':'Test.3mf'},io.BytesIO(target_bytes),len(target_bytes))
         request={'source_id':src['id'],'target_id':dst['id']}
