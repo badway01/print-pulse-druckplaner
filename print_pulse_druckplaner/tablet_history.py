@@ -137,7 +137,7 @@ def _local_midnight(timestamp):
                         tzinfo=TZ).timestamp())
 
 
-def overview_statistics(db, devices, tariffs, now=None):
+def overview_statistics(db, devices, tariffs, now=None, include_year=False):
     """Calendar-period estimates from stored samples; never fill missing time.
 
     Match current device name AND history key, so a reused socket does not
@@ -151,11 +151,14 @@ def overview_statistics(db, devices, tariffs, now=None):
     starts = {"today": int(midnight.timestamp()),
               "week": int((midnight-timedelta(days=midnight.weekday())).timestamp()),
               "month": int(midnight.replace(day=1).timestamp())}
+    if include_year:
+        starts["year"] = int(midnight.replace(month=1, day=1).timestamp())
     active = {(d.get("history_key") or d.get("entity"), d["name"]): d
               for d in devices if d.get("entity")}
     stats = {d["name"]: {"avg_amps": None, "avg_estimated": False,
-                         "avg_samples": 0, "today_kwh": None} for d in devices}
+                         "avg_samples": 0, "today_kwh": None, "today_cost": None, "energies": {}} for d in devices}
     periods = {k: {"rows": [], "kwh": None, "cost": None} for k in starts}
+    groups = {}
     # The first partial 5-minute bucket may include <5 min before the 24h window.
     for row in db.execute("""SELECT device_key,device_name,SUM(amps_count) AS n,
             SUM(amps_sum) AS a,SUM(amps_direct_count) AS direct
@@ -187,8 +190,14 @@ def overview_statistics(db, devices, tariffs, now=None):
         rows=[]
         for d in devices:
             entry=acc.get(d["name"])
+            stats[d["name"]]["energies"][period] = {
+                "kwh": entry["kwh"] if entry else None,
+                "cost": entry["cost"] if entry else None,
+                "measured_hours": entry["hours"] if entry else 0,
+            }
             if period=="today" and entry:
                 stats[d["name"]]["today_kwh"]=round(entry["kwh"],4)
+                stats[d["name"]]["today_cost"]=entry["cost"]
             if d.get("kind")=="printer":
                 rows.append(entry or {"name":d["name"],"kwh":None,"cost":None,"hours":0})
         measured=[x for x in rows if x["kwh"] is not None]
@@ -197,7 +206,19 @@ def overview_statistics(db, devices, tariffs, now=None):
               if measured and all(x["cost"] is not None for x in measured) else None)
         periods[period]={"rows":sorted(rows,key=lambda x:-(x["kwh"] if x["kwh"] is not None else -1)),
                          "kwh":total,"cost":cost,"measured":len(measured),"expected":len(rows)}
-    return {"devices":stats,"periods":periods}
+        groups[period] = {}
+        for group, members in (
+            ("printers", [d for d in devices if d.get("kind")=="printer"]),
+            ("other", [d for d in devices if d.get("kind")=="other"]),
+        ):
+            values=[stats[d["name"]]["energies"][period] for d in members]
+            valid=[x for x in values if x["kwh"] is not None]
+            groups[period][group]={
+                "kwh":sum(x["kwh"] for x in valid) if valid else None,
+                "cost":sum(x["cost"] for x in valid) if valid and all(x["cost"] is not None for x in valid) else None,
+                "measured":len(valid),"expected":len(values),
+            }
+    return {"devices":stats,"periods":periods,"groups":groups}
 
 
 def collect(db, period, now=None):

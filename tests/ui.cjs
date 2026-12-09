@@ -384,6 +384,7 @@ await page.locator('[data-close="printer-config-dialog"]').click();
 // Optional component switches exist for every active catalog listing and
 // stay off until the owner enables a particular product.
 await page.evaluate(()=>showWorkspace('catalog'));
+if(await page.locator('[data-catalog-back]').count())await page.locator('[data-catalog-back]').click();
 assert.equal(await page.locator('[data-components-toggle]').count(),4);
 // Searching or clearing a search must preserve enhanced catalog UI. The
 // original renderCatalog is overridden by components-ui.js after app.js loads.

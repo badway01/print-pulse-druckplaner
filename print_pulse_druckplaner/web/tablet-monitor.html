@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f5f8f5">
 <title>Print &amp; Pulse | Stromüberwachung Live</title>
 <link rel="stylesheet" href="tablet-monitor.css?v=0.14.28">
-<script src="homescreen-link.js?v=0.14.1" defer></script><script src="tablet-monitor.js?v=0.14.46" defer></script>
+<script src="homescreen-link.js?v=0.14.1" defer></script><script src="tablet-monitor.js?v=0.14.52-energy" defer></script>
 </head>
 <body data-theme="light">
 <div class="monitor-shell">
@@ -90,8 +90,8 @@
    <section class="panel devices-panel">
     <div class="panel-title"><h2>Geräteübersicht</h2><span id="device-summary">Gerät anklicken für Details</span></div>
     <div class="table-wrap"><table class="devices-table">
-     <thead><tr><th>Gerät</th><th>Leistung</th><th>Strom*</th><th title="Aktuelle interne Shelly-Temperatur">Temp. °C</th><th title="Höchste beobachtete Leistung seit Watt-Reset">Max W</th><th title="Höchster beobachteter Strom seit dem letzten Max-A-Reset">Max A*</th><th title="Durchschnitt der verfügbaren Strommessungen über 24 Stunden">Ø A (24h)</th><th title="Geschätzter Verbrauch seit Mitternacht">Heute kWh</th><th>Status</th></tr></thead>
-     <tbody id="device-rows"><tr><td colspan="9" class="placeholder">Geräte werden geladen …</td></tr></tbody>
+     <thead><tr><th>Gerät</th><th>Leistung</th><th>Strom*</th><th title="Aktuelle interne Shelly-Temperatur">Temp. °C</th><th title="Höchste beobachtete Leistung seit Watt-Reset">Max W</th><th title="Höchster beobachteter Strom seit dem letzten Max-A-Reset">Max A*</th><th title="Durchschnitt der verfügbaren Strommessungen über 24 Stunden">Ø A (24h)</th><th title="Geschätzter Verbrauch seit Mitternacht">Heute kWh</th><th>Heute €</th><th>Status</th></tr></thead>
+     <tbody id="device-rows"><tr><td colspan="10" class="placeholder">Geräte werden geladen …</td></tr></tbody>
     </table></div>
     <p class="table-note">Watt/Ampere: Farben zeigen die aktuelle beobachtete Gerätelast; ↑ = Lastanstieg, • = kürzlich gemessener Peak (60 s, antippen/Tooltip). Grau = null, fehlend oder geschätzt (≈). 2.500 W / 12 A rot; Beobachtungsschwellen, keine Schutzabschaltung.</p>
     <div id="device-load-hint" class="device-load-hint" role="status" hidden></div>
@@ -129,6 +129,7 @@
     </div>
     <div class="consumption-kpis"><div><small>Verbrauch</small><strong id="consumption-kwh">– kWh</strong></div><div><small>Stromkosten</small><strong id="consumption-cost">– €</strong></div></div>
     <p id="consumption-coverage" class="table-note">Warte auf Messhistorie</p>
+    <div id="consumption-group-costs" class="consumption-kpis"></div>
     <div id="consumption-rows"></div>
     <p class="table-note">Nur aktuell zugeordnete Drucker mit vorhandener Historie. Kalenderzeiträume (Europe/Berlin), Woche ab Montag. Geschätzt aus erfassten 15-Sekunden-Leistungswerten ohne Hochrechnung fehlender Zeiten; Kosten nach hinterlegten Tarifen, ohne Grundpreis. Bei Steckdosenwechsel kann das Übergangsintervall noch gemischt sein.</p>
    </div>
@@ -147,7 +148,7 @@
     <article class="kpi"><div class="kpi-symbol">€</div><div><small>Druckstrom diesen Monat</small><strong id="print-cost-month">– €</strong><span class="kpi-note" id="print-cost-month-note"></span></div></article>
    </section>
    <form id="print-tariff-form" class="print-tariff-form">
-    <strong>Stromtarif für Druckaufträge</strong><span id="print-tariff-active">–</span>
+    <strong>Stromtarif für alle Geräte</strong><span id="print-tariff-active">–</span>
     <label>Ab 01.01.2026 (€/kWh)<input id="print-tariff-2026" type="number" min="0" max="10" step="0.000001" required></label>
     <label>Ab 01.01.2027 (€/kWh)<input id="print-tariff-2027" type="number" min="0" max="10" step="0.000001" required></label>
     <button type="submit" class="peak-reset-button">Tarife speichern</button>
@@ -263,10 +264,12 @@
     </table></div>
     <p class="pd-helper">Durchschnittswerte je tatsächlich erkannter Phase. kWh sind Schätzungen aus 15-Sekunden-Leistungsmessungen. Peak-Zellen zeigen den Zeitpunkt und den genauen HA-Arbeitsschritt, sofern gespeichert. Ältere Daten können nur einer allgemeinen Druckphase zugeordnet werden. Die Tabelle enthält alle Messungen des Zeitraums, auch vor einem Peak-Reset.</p>
    </section>
-   <section class="pd-panel pd-phase-panel" id="pd-consumer-stats" hidden>
+   <section class="pd-panel pd-phase-panel" id="pd-energy-stats">
     <div class="pd-panel-heading"><h3>Verbrauch &amp; Kosten</h3><span>Erfasste Messwerte</span></div>
     <div id="pd-consumer-energy" class="pd-consumer-grid"></div>
-    <p class="pd-helper">Verbrauch aus Messungen geschätzt, Gesamtzähler direkt vom Shelly. Kosten nur bei hinterlegtem Stromtarif.</p>
+    <p class="pd-helper">Verbrauch und Kosten aus erfassten Leistungsmessungen geschätzt, ohne Hochrechnung. Historisch gültiger Arbeitspreis, ohne Grundpreis. Gesamtzähler direkt vom Shelly.</p>
+   </section>
+   <section class="pd-panel pd-phase-panel" id="pd-consumer-stats" hidden>
     <div class="pd-panel-heading"><h3 id="pd-consumer-load-title">Lastanalyse · 24 h</h3></div>
     <div id="pd-consumer-load" class="pd-consumer-grid"></div>
     <p id="pd-consumer-load-note" class="pd-helper"></p>

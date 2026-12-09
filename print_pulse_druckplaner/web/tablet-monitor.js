@@ -61,6 +61,11 @@
   byId('consumption-kwh').textContent=stats?.kwh==null?'– kWh':'≈ '+fmt(stats.kwh,2)+' kWh';
   byId('consumption-cost').textContent=stats?.cost==null?'– €':'≈ '+fmt(stats.cost,2)+' €';
   byId('consumption-coverage').textContent=stats?stats.measured+'/'+stats.expected+' Drucker mit Messhistorie':'Keine Daten';
+  const groups=d?.consumption_groups?.[consumptionPeriod]||{};
+  byId('consumption-group-costs').innerHTML=[['Druckerfarm','printers'],['Sonstige Verbraucher','other']].map(([label,key])=>{
+   const g=groups[key]||{};
+   return '<div><small>'+esc(label)+'</small><strong>'+esc(g.cost==null?'– €':'≈ '+fmt(g.cost,2)+' €')+'</strong><small>'+esc(g.kwh==null?'Keine Messwerte':'≈ '+fmt(g.kwh,3)+' kWh · '+g.measured+'/'+g.expected+' Geräte')+'</small></div>';
+  }).join('');
   const rows=stats?.rows||[];
   const max=Math.max(0,...rows.map(x=>x.kwh||0));
   byId('consumption-rows').innerHTML=rows.length?rows.map(x=>
@@ -580,15 +585,16 @@
     '<td class="device-max-amps" title="'+esc(ampHint)+'">'+esc(maxAmp)+'</td>'+
     '<td title="'+esc((item.avg_samples||0)+' Messwerte in den letzten 24 h')+'">'+esc(avg)+'</td>'+
     '<td title="Geschätzt aus aufgezeichneten 15-Sekunden-Messwerten">'+esc(e)+'</td>'+
+    '<td title="Arbeitspreis nach gültigem Tarif">'+esc(item.today_cost==null?'– €':'≈ '+fmt(item.today_cost,2)+' €')+'</td>'+
     '<td><span class="pill '+esc(phase.state)+'" title="'+esc(stateHint)+'">'+esc(phase.label)+'</span>'+
     (statusMismatch?'<small class="device-status-note">Messwert trotz Aus</small>':'')+'</td></tr>';
   };
   const html=groups.map(group=>
-   '<tr class="device-group-heading"><th colspan="9" scope="colgroup">'+
+   '<tr class="device-group-heading"><th colspan="10" scope="colgroup">'+
    '<span class="device-group-title">'+esc(group.label)+'</span>'+
    '<span class="device-group-count">'+group.items.length+' Geräte</span></th></tr>'+
    (group.items.length?group.items.map(renderRow).join(''):
-    '<tr class="device-group-empty"><td colspan="9">'+
+    '<tr class="device-group-empty"><td colspan="10">'+
      (group.key==='other'?'Noch keine sonstigen Verbraucher eingerichtet.':'Noch keine Drucker eingerichtet.')+
     '</td></tr>')
   ).join('');
@@ -717,15 +723,21 @@
    }).join(''):'<tr><td colspan="6" class="pd-empty">Noch keine Druckphasen aufgezeichnet.</td></tr>';
  }
  byId('pd-phase-sort').addEventListener('change',()=>{if(latestDetail)renderPhaseRows(latestDetail)});
+ function renderDeviceEnergy(data){
+  const energies=data.energies||{};
+  const tile=(label,value,note='')=>'<div class="pd-kpi"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong><span>'+esc(note)+'</span></div>';
+  byId('pd-consumer-energy').innerHTML=[['Heute','today'],['Diese Woche','week'],['Dieser Monat','month'],['Dieses Jahr','year']].map(([label,key])=>{
+   const e=energies[key]||{};
+   return tile(label,e.cost==null?'– €':'≈ '+fmt(e.cost,2)+' €',
+    e.kwh==null?'Keine Messwerte':'≈ '+fmt(e.kwh,3)+' kWh · '+fmt(e.measured_hours,1)+' h erfasst'+(e.cost==null?' · Tarif fehlt':''));
+  }).join('')+tile('Shelly-Gesamtzähler',data.energy_total==null?'– kWh':fmt(data.energy_total,3)+' kWh','Direkt vom Shelly · kein Zeitraum');
+ }
  function renderConsumer(data){
   const summary=data.summary||{}, energy=data.energies||{}, load=data.load_stats||{};
   byId('pd-avg-w').textContent=power(summary.watts_avg);
   byId('pd-avg-a').textContent=summary.amps_avg==null?'– A':(summary.amps_direct_pct===100?'':'≈ ')+fmt(summary.amps_avg,3)+' A';
   const tile=(label,value,note='')=>'<div class="pd-kpi"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong>'+(note?'<span>'+esc(note)+'</span>':'')+'</div>';
-  byId('pd-consumer-energy').innerHTML=[['Heute','today'],['Diese Woche','week'],['Dieser Monat','month']].map(([label,key])=>{
-   const e=energy[key]||{};
-   return tile(label,e.kwh==null?'– kWh':'≈ '+fmt(e.kwh,3)+' kWh',e.kwh==null?'Keine Messwerte':(e.cost==null?'Kein Stromtarif': '≈ '+fmt(e.cost,2)+' €')+' · '+fmt(e.measured_hours,1)+' h erfasst');
-  }).join('')+tile('Shelly-Gesamtzähler',data.energy_total==null?'– kWh':fmt(data.energy_total,3)+' kWh','Direkt vom Shelly');
+
   byId('pd-consumer-load-title').textContent=(load.label||'Lastanalyse')+' · 24 h';
   byId('pd-consumer-load').innerHTML=tile('Grundlast',power(load.base_w))+
    tile('Erhöhte Last',load.active_minutes==null?'–':fmt(load.active_minutes,1)+' min')+
@@ -781,6 +793,7 @@
   byId('pd-avg-w-box').hidden=!other;
   byId('pd-avg-a-box').hidden=!other;
   byId('pd-events-caption').textContent=other?'Mit Messzeitpunkt':'Mit Druckphase und Uhrzeit';
+  renderDeviceEnergy(data);
   if(other)renderConsumer(data);
   const job=data.last_print_energy;
   byId('pd-last-print-energy').hidden=other;
@@ -1151,7 +1164,7 @@
    for(const id of ['load-gradient','amp-load-gradient','temp-load-gradient'])byId(id).removeAttribute('aria-valuenow');
    byId('measured').textContent='–';
    byId('amps-method').textContent='Keine aktuellen Daten';
-   byId('device-rows').innerHTML='<tr><td colspan="9">Keine aktuellen Gerätedaten – Verbindung unterbrochen.</td></tr>';
+   byId('device-rows').innerHTML='<tr><td colspan="10">Keine aktuellen Gerätedaten – Verbindung unterbrochen.</td></tr>';
    byId('faults').innerHTML='<p>Keine aktuellen Schutzmeldungen verfügbar.</p>';
    byId('fault-summary').textContent='Unbekannt';
    byId('health-rows').innerHTML='<tr><td colspan="7">Keine aktuellen Diagnosedaten.</td></tr>';

@@ -3933,6 +3933,7 @@ class Handler(BaseHTTPRequestHandler):
                     result['active_energy_tariff']=farm_stats.rate_at(result['energy_tariffs'],int(time.time()))
                     consumption_overview=tablet_history.overview_statistics(db,result['devices'],result['energy_tariffs'])
                     result['consumption_statistics']=consumption_overview['periods']
+                    result['consumption_groups']=consumption_overview['groups']
                     tablet_printer_detail.ensure(db)
                     for entry in result['devices']:
                         entry.update(consumption_overview['devices'].get(entry['name'],{}))
@@ -3986,12 +3987,7 @@ class Handler(BaseHTTPRequestHandler):
                     name=device['name']
                     data=tablet_printer_detail.detail(db,key,period)
                     if device.get('kind')=='other':
-                        try:
-                            tariff=float(cfg(db,'farm_energy_tariff'))
-                            if not 0<=tariff<=100: tariff=None
-                        except (ValueError,TypeError):
-                            tariff=None
-                        data.update(tablet_history.consumer_detail(db,key,period,tariff=tariff))
+                        data.update(tablet_history.consumer_detail(db,key,period))
                         data['load_stats']=tablet_history.consumer_load_stats(db,key,name)
                         for event in data.get('peaks',[]):
                             context=tablet_printer_detail.peak_context(db,key,event['kind'],event['at'])
@@ -4012,6 +4008,13 @@ class Handler(BaseHTTPRequestHandler):
                                         if 0<=value<10000:data['electrical'][field]=value
                                     except (ValueError,TypeError):pass
                         data['faults']=[x for x in power_monitor.fault_status(states,settings) if x['device']==name]
+                    tariffs=farm_stats.job_tariffs(db,cfg)
+                    consumption=tablet_history.overview_statistics(db,[device],tariffs,include_year=True)
+                    data['energies']=consumption['devices'][name]['energies']
+                    data['active_energy_tariff']=farm_stats.rate_at(tariffs,int(time.time()))
+                    records=tablet_monitor.devices(states,settings)
+                    meter=next((x for x in records if x.get('name')==name and x.get('enabled',True)),{})
+                    data['energy_total']=tablet_monitor.energy_kwh(states.get(meter.get('energy_entity','')))
                     data['shelly_health']=tablet_monitor.shelly_health(db,device,states,period)
                     data['card_peaks']=tablet_monitor.shared_peak_cards(db,key)
                     for metric,card in data['card_peaks'].items():

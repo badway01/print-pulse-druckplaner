@@ -170,6 +170,23 @@ class PeakResetTest(unittest.TestCase):
         self.assertEqual(monitor.shelly_temperature({"entity":"sensor.shellyplugsg3_abcdefabcdef_power"},states),42)
         self.assertIsNone(monitor.shelly_temperature({"entity":"sensor.other"},states))
 
+    def test_shared_costs_for_all_devices_across_tariff_change(self):
+        from datetime import datetime
+        now=int(datetime(2027,1,1,12,tzinfo=history.TZ).timestamp())
+        before=int(datetime(2026,12,31,12,tzinfo=history.TZ).timestamp())
+        devices=[{"name":"Printer","entity":self.a,"kind":"printer","watts":1200},
+                 {"name":"Fridge","entity":self.b,"kind":"other","watts":600}]
+        for at in (before,now-3600):
+            history.record_sample(self.db,{"devices":devices},now=at)
+        tariffs=[{"from":"2026-01-01","rate":.39},{"from":"2027-01-01","rate":.2879}]
+        result=history.overview_statistics(self.db,devices,tariffs,now,include_year=True)
+        for name,kwh in (("Printer",.005),("Fridge",.0025)):
+            self.assertAlmostEqual(result["devices"][name]["today_cost"],kwh*.2879)
+            self.assertAlmostEqual(result["devices"][name]["energies"]["week"]["cost"],kwh*(.39+.2879))
+            self.assertAlmostEqual(result["devices"][name]["energies"]["year"]["cost"],kwh*.2879)
+        self.assertAlmostEqual(result["groups"]["today"]["other"]["cost"],.0025*.2879)
+        self.assertAlmostEqual(result["periods"]["today"]["cost"],.005*.2879)
+
     def test_reset_preserves_history_and_watt_peak(self):
         first = self.snapshot(500., 250., 3.250, 1.600)
         monitor.record_sample(self.db, first, now=self.now)
