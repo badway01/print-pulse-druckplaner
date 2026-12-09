@@ -145,3 +145,9 @@ assert.equal(cloudFilePrinter(sample+'ExampleX2D'),'X2D');
  const wrong=cloudScopeKey('1','b','schwarz','P1S');
  assert.equal(require('../print_pulse_druckplaner/web/test-management.js').matchingCloudFiles(variantGroup,{[wrong]:url},['P1S Old']).length,0);
 }
+
+{
+ const lib={models:{a:{periods:{all:{success:4,last:30},'7':{success:0,last:0}}},b:{periods:{all:{success:3,last:20},'7':{success:1,last:20}}}}};
+ assert.deepEqual(sortModels(models,lib,'all','recent').map(p=>p.id),['a','b','c']);
+ assert.deepEqual(sortModels(models,lib,'7','recent').map(p=>p.id),['b','c','a']);
+}

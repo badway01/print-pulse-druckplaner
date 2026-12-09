@@ -251,4 +251,29 @@ class CloudHistory(unittest.TestCase):
         self.db.execute("UPDATE config SET value=?",(json.dumps(links),))
         self.assertEqual(cloud.model_library(self.db,self.now)['auto_matched'],0)
 
+    def test_model_library_names_are_statistical_only_and_recent_success(self):
+        self.db.execute("CREATE TABLE stock_listings(id TEXT,title TEXT)")
+        self.db.executemany("INSERT INTO stock_listings VALUES(?,?)",[
+            ("1","Rentier Figur Weihnachten · Japandi"),
+            ("2","Lesender Geist · LED"),
+            ("3","Katze mit Laterne"),("4","Katze mit Herz")])
+        samples=[("M_Rentier_175_langes_Geweih_P1S.3mf",2),
+                 ("Lesender_Geist_H2D.3mf",2),("Katze_P1S",2),
+                 ("Rentier_Test_P1S",3)]
+        for idx,(title,status) in enumerate(samples,1):
+            t=self.task(idx,status)
+            t.update(title=title,deviceName="P1S New")
+            cloud.ingest(self.db,[t],self.now)
+        data=cloud.model_library(self.db,self.now)
+        self.assertEqual(data["name_matched"],2)
+        self.assertEqual(data["unmapped"],1)
+        self.assertEqual(data["failed_unknown"],1)
+        stats=data["models"]["1"]["periods"]["7"]
+        self.assertEqual((stats["success"],stats["units"],stats["name_matched"]),(1,0,1))
+        self.assertGreater(stats["last"],0)
+        self.assertEqual(data["material_profiles"],{})
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM pp_production_learning").fetchone()[0],0)
+        self.db.execute("INSERT INTO stock_listings VALUES('5','Rentier klein')")
+        self.assertEqual(cloud.model_library(self.db,self.now)["unmapped"],2)
+
 if __name__=="__main__":unittest.main()

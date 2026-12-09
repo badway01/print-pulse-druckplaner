@@ -1,14 +1,27 @@
-## 0.14.54 – Vorgefertigtes Update
+## Nächstes Update – Automatische Modellzuordnung und Änderungsprotokoll
 
-- Geprüftes ARM64-Image aus der GitHub Container Registry; kein lokaler Docker-Build mehr notwendig.
+- Modellstatistik gleicht erfolgreiche Cloud-Drucke zusätzlich mit gespeicherten Masterdateien und eindeutigen Modellnamen ab, auch wenn noch kein iCloud-Link hinterlegt ist.
+- Namensbasierte Treffer werden separat gekennzeichnet und dienen ausschließlich der Modellstatistik; keine automatische Stückzahl, Materialbuchung oder Auftragsänderung. Mehrdeutige Namen bleiben offen.
+- Meistgedruckt und Zuletzt gedruckt berücksichtigen den ausgewählten Zeitraum; fehlende Zuordnungen werden nicht als nachgewiesene Druckzahlen behandelt.
+- Ausführliche Änderungsprotokolle für jede Freigabe; fehlende Beschreibungen der Versionen 0.14.52 bis 0.14.54 nachgetragen. Die schnelle ARM64-Update-Methode bleibt erhalten.
 
-## 0.14.53 – Vorgefertigtes Update
+## 0.14.54 – Lernende Materialprofile
 
-- Geprüftes ARM64-Image aus der GitHub Container Registry; kein lokaler Docker-Build mehr notwendig.
+- Eindeutige erfolgreiche Cloud-Drucke mit bekannter Plattengröße und Materialzuordnung liefern Stückgewichte pro Modell und Bauteil.
+- Etsy-Varianten und erlernte Gewichte fließen in die Filament-Einkaufsprognose ein; unvollständige Profile bleiben Schätzungen.
+- Erlernte Materialwerte in den Modelldetails, keine automatische Lagerbuchung.
 
-## 0.14.52 – Vorgefertigtes Update
+## 0.14.53 – Kompakter Druckmanager
 
-- Geprüftes ARM64-Image aus der GitHub Container Registry; kein lokaler Docker-Build mehr notwendig.
+- Gleich hohe Karten mit Versandgruppen, Priorität, Farbanzeige und einheitlichen grünen Aktionen.
+- Direkte iCloud-Dateilinks aus der Modellbibliothek; bei mehreren Dateien Auswahl der Datei statt des Druckers. Optionale Mengenangabe und manuelle Druckstartmeldung im Mehr-Menü.
+- Verbesserte Rückmeldung beim Ignorieren und Wiederaktivieren von Filamentfarben.
+
+## 0.14.52 – Bereinigung, Stromkosten und Umsatzcockpit
+
+- Einheitliche Stromkosten für alle Geräte, Zeiträume und Gerätegruppen anhand des jeweils gültigen Tarifs. Verbrauch aus Leistungsmessungen bleibt als Schätzung gekennzeichnet.
+- Filamentstatistik im Filamentreiter, reversible ignorierte Farben und vorbereitete private Umsatz-App-Anbindung mit zwei Anzeigen im Statistikreiter.
+- Nicht mehr benötigte Altlasten bereinigt; vorgefertigtes, geprüftes ARM64-Image ermöglicht Updates ohne lokalen Docker-Build.
 
 ## 0.14.51 – Startfehler behoben
 

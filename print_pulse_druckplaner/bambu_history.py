@@ -752,6 +752,73 @@ def model_link_index(db):
         except (ValueError,TypeError,AttributeError):continue
     return index
 
+def model_name_tokens(value):
+    """Normalize a product/file name without fuzzy spelling guesses."""
+    import unicodedata
+    value=unicodedata.normalize("NFKD",str(value or "").casefold())
+    value="".join(c for c in value if not unicodedata.combining(c)).replace("ß","ss")
+    return tuple(re.findall(r"[a-z0-9]+",value))
+
+
+def model_name_index(db):
+    """Catalog names and explicitly stored master files, for statistics only."""
+    tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    titles={}
+    exact=defaultdict(set)
+    if "stock_listings" in tables:
+        for r in db.execute("SELECT id,title FROM stock_listings"):
+            title=str(r["title"] or "")
+            short=re.split(r"\s+[·–—|]\s+|,",title,maxsplit=1)[0]
+            key=model_name_tokens(short)
+            if key:titles[str(r["id"])]=key
+    if "master_files" in tables:
+        for r in db.execute("SELECT listing_id,filename,printer FROM master_files"):
+            name=model_filename(r["filename"])
+            family=model_printer_family(r["printer"])
+            if name and family:exact[name,family].add(str(r["listing_id"]))
+    # Generic component names (e.g. "Buch") do not prove a specific listing.
+    parts=defaultdict(set)
+    if "pp_components" in tables:
+        for r in db.execute("SELECT listing_id,name FROM pp_components"):
+            key=model_name_tokens(r["name"])
+            if len(key)>=2:parts[key].add(str(r["listing_id"]))
+    return titles,exact,parts
+
+
+def model_name_match(job,names):
+    if job["status"]!=2:return None
+    titles,exact,parts=names
+    filename=model_filename(job["title"])
+    family=model_printer_family(job["printer"])
+    master=exact.get((filename,family),set())
+    if master:return next(iter(master)) if len(master)==1 else None
+    # A known master on a different printer family is not a name fallback.
+    if any(n==filename for n,p in exact):return None
+    # Strip only common explicit filename markers and trailing printer family.
+    tokens=list(model_name_tokens(filename))
+    if tokens and tokens[0] in ("m","master"):tokens.pop(0)
+    if tokens[-2:]==["a1","mini"]:tokens=tokens[:-2]
+    elif tokens and tokens[-1] in ("p1s","h2d","x2d","u1","a1"):tokens.pop()
+    if not tokens:return None
+    tokens=tuple(tokens)
+    # Exact or multiword leading name matches, no substring/fuzzy matching.
+    matches={lid for lid,key in titles.items() if tokens==key or
+             (len(key)>=2 and len("".join(key))>=8 and tokens[:len(key)]==key)}
+    matches.update(lid for key,lids in parts.items()
+                   if tokens==key or tokens[:len(key)]==key for lid in lids)
+    if matches:return next(iter(matches)) if len(matches)==1 else None
+    # Marco's files often use a distinctive short model name plus dimensions.
+    # Require the leading word to occur in only one catalog title and reject
+    # generic words. This remains a labelled inference, never a recipe.
+    first=tokens[0]
+    if len(first)<5 or first in {"modell","figur","dekor","deko","halter","master","standard","druck","plate","platte","test","schale","laterne","buch","box","dose","katze","geist","hase","baum"}:return None
+    candidates={lid for lid,key in titles.items() if first in key}
+    if len(candidates)==1:
+        lid=next(iter(candidates))
+        if titles[lid][0]==first:return lid
+    return None
+
+
 def model_auto_match(job,index):
     # No guesses from partial titles, private overrides, failures or ambiguous models.
     if job['status']!=2:return None
@@ -851,6 +918,8 @@ def model_library(db,now=None):
     failed_unknown=0
     auto_matched=0
     link_index=model_link_index(db)
+    name_index=model_name_index(db)
+    name_matched=0
     # Failed cloud tasks often lack material data. Never invent a match from a
     # filename alone; report these separately from confirmed model statistics.
     for r in db.execute("""SELECT j.*,
@@ -861,9 +930,17 @@ def model_library(db,now=None):
         j=dict(r)
         sig=json.dumps(json.loads(j.pop('signature') or '[]'),ensure_ascii=False,separators=(',',':'))
         m=mappings.get((j['title'],j['printer'],sig))
+        inferred=False
         if not m:
             m=model_auto_match(j,link_index)
             if m:auto_matched+=1
+            elif model_filename(j["title"]) not in link_index:
+                lid=model_name_match(j,name_index)
+                if lid:
+                    m={"kind":"business","group_key":json.dumps([lid,"","*"]),
+                       "printer":j["printer"],"units":0}
+                    name_matched+=1
+                    inferred=True
         if not m:
             if j['status']==2:unmapped+=1
             else:failed_unknown+=1
@@ -871,14 +948,16 @@ def model_library(db,now=None):
         if m['kind']!='business':continue
         lid=json.loads(m['group_key'])[0]
         record=stats.setdefault(lid,{'periods':{},'last':0})
-        record['last']=max(record['last'],j['ended'])
+        if j['status']==2:record['last']=max(record['last'],j['ended'])
         for period in ('all','30','7'):
             if period!='all' and j['ended']<calendar_since(int(period),now):continue
             summary=record['periods'].setdefault(period,{'success':0,'failed':0,'units':0,
-                'seconds':0,'grams':0.,'weighed':0,'printers':{}})
+                'seconds':0,'grams':0.,'weighed':0,'printers':{},'last':0,'name_matched':0})
             printer=summary['printers'].setdefault(m['printer'],{'success':0,'failed':0})
             if j['status']==2:
                 summary['success']+=1
+                summary['last']=max(summary['last'],j['ended'])
+                summary['name_matched']+=int(inferred)
                 printer['success']+=1
                 summary['units']+=m['units']
                 summary['seconds']+=j['duration']
@@ -892,7 +971,7 @@ def model_library(db,now=None):
     for r in db.execute('SELECT * FROM pp_model_notes ORDER BY updated DESC,id DESC'):
         notes.setdefault(r['listing_id'],[]).append(dict(r))
     state=db.execute('SELECT checked,error,limited FROM pp_bambu_state WHERE id=1').fetchone()
-    return {'models':stats,'notes':notes,'material_profiles':material_profiles(db,now),'unmapped':unmapped,'failed_unknown':failed_unknown,'auto_matched':auto_matched,
+    return {'models':stats,'notes':notes,'material_profiles':material_profiles(db,now),'unmapped':unmapped,'failed_unknown':failed_unknown,'auto_matched':auto_matched,'name_matched':name_matched,
             'sync':dict(state) if state else {}}
 
 def model_note_mutate(db,data):

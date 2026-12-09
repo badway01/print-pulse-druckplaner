@@ -368,14 +368,16 @@ function haveAmount(needed,input){
 }
 
 function modelPeriod(library,id,period){
- return library?.models?.[String(id)]?.periods?.[period]||{success:0,failed:0,units:0,seconds:0,grams:0,weighed:0,printers:{}};
+ return library?.models?.[String(id)]?.periods?.[period]||{success:0,failed:0,units:0,seconds:0,grams:0,weighed:0,printers:{},last:0,name_matched:0};
 }
 function sortModels(products,library,period,sort){
  const abc=(a,b)=>String(a.title).localeCompare(String(b.title),'de');
  return products.slice().sort((a,b)=>{
   if(sort==='abc')return abc(a,b);
-  if(sort==='recent')return (library?.models?.[String(b.id)]?.last||0)-(library?.models?.[String(a.id)]?.last||0)||abc(a,b);
-  return modelPeriod(library,b.id,period).success-modelPeriod(library,a.id,period).success||abc(a,b);
+  const x=modelPeriod(library,a.id,period),y=modelPeriod(library,b.id,period);
+  const recent=(y.last||0)-(x.last||0);
+  if(sort==='recent')return recent||y.success-x.success||abc(a,b);
+  return y.success-x.success||recent||abc(a,b);
  });
 }
 
@@ -831,7 +833,7 @@ function renderModels(){
  const rows=sortModels(products.filter(p=>p.state==='active'||entries.some(([k])=>parseCloudKey(k).listing===String(p.id))||modelLibrary?.models?.[String(p.id)]||modelLibrary?.notes?.[String(p.id)]).filter(p=>!q||norm(p.title).includes(q)),modelLibrary,period,sort);
  const max=Math.max(1,...rows.map(p=>modelPeriod(modelLibrary,p.id,period).success));
  let detailHtml='';
- $t('pp-model-history-status').textContent=modelLibraryError?'Historie: '+modelLibraryError:!modelLibrary?'Druckhistorie wird geladen …':modelLibrary.unmapped+' erfolgreiche Cloud-Drucke noch nicht zugeordnet · '+(modelLibrary.sync?.checked?'Abgleich '+new Date(modelLibrary.sync.checked*1000).toLocaleString('de-DE'):'Noch kein Cloud-Abgleich')+(modelLibrary.sync?.error?' · '+modelLibrary.sync.error:'')+(modelLibrary.sync?.limited?' · Import möglicherweise unvollständig':'')+(modelLibrary.auto_matched?' · '+modelLibrary.auto_matched+' per Dateiname erkannt':'');
+ $t('pp-model-history-status').textContent=modelLibraryError?'Historie: '+modelLibraryError:!modelLibrary?'Druckhistorie wird geladen …':modelLibrary.unmapped+' erfolgreiche Cloud-Drucke noch nicht zugeordnet · '+(modelLibrary.sync?.checked?'Abgleich '+new Date(modelLibrary.sync.checked*1000).toLocaleString('de-DE'):'Noch kein Cloud-Abgleich')+(modelLibrary.sync?.error?' · '+modelLibrary.sync.error:'')+(modelLibrary.sync?.limited?' · Import möglicherweise unvollständig':'')+(modelLibrary.auto_matched?' · '+modelLibrary.auto_matched+' per Dateilink erkannt':'')+(modelLibrary.name_matched?' · '+modelLibrary.name_matched+' per Modell-/Dateiname erkannt (nicht bestätigt)':'');
  $t('pp-model-count').textContent=rows.length+' Modelle';
  updateHTML($t('pp-model-grid'),rows.map(p=>{
   const id=String(p.id),image=thumbnail(p.image),s=modelPeriod(modelLibrary,id,period),notes=modelLibrary?.notes?.[id]||[];
@@ -855,7 +857,7 @@ function renderModels(){
   const distinct=[...new Map(own.map(([k,u])=>[u,k])).entries()];
   const printerLabels=[...new Set(own.map(([k])=>parseCloudKey(k).printer))].map(x=>x.startsWith('H2D')?'H2D':x.startsWith('P1S')?'P1S':x);
   const primary=distinct.length===1?'<a class="pp-model-primary" href="'+esc(distinct[0][0])+'" target="_blank" rel="noopener noreferrer">↓ Datei öffnen</a>':distinct.length>1?'<button type="button" class="pp-model-primary" data-model-open="'+esc(id)+'">↓ '+distinct.length+' Dateien öffnen</button>':'<button type="button" class="pp-model-primary pp-model-empty" data-model-add="'+esc(id)+'">+ Datei hinzufügen</button>';
-  return '<article class="pp-model-card">'+(image?'<img class="pp-model-image" src="'+esc(image)+'" alt="'+esc(shortTitle(p.title))+'" loading="lazy">':'<div class="pp-model-image pp-model-placeholder">3MF</div>')+'<div class="pp-model-body"><h3 title="'+esc(p.title)+'">'+esc(shortTitle(p.title))+'</h3><div class="pp-model-popularity"><b>'+(modelLibrary?s.success+' erfolgreiche Drucke':'Druckzahlen werden geladen')+'</b><div class="pp-model-bar"><span style="width:'+Math.round(s.success/max*100)+'%"></span></div></div><p class="pp-model-file-status">'+esc(distinct.length?[...new Set(printerLabels)].join(' · '):'Keine iCloud-Datei')+'</p><div class="pp-model-quick-actions">'+primary+'<button type="button" class="secondary pp-model-more" data-model-open="'+esc(id)+'" aria-label="Details und Dateien" title="Details und Dateien">⋯</button></div></div></article>';
+  return '<article class="pp-model-card">'+(image?'<img class="pp-model-image" src="'+esc(image)+'" alt="'+esc(shortTitle(p.title))+'" loading="lazy">':'<div class="pp-model-image pp-model-placeholder">3MF</div>')+'<div class="pp-model-body"><h3 title="'+esc(p.title)+'">'+esc(shortTitle(p.title))+'</h3><div class="pp-model-popularity"><b>'+(modelLibrary?(s.success?s.success+' erfolgreiche Drucke':'Keine zugeordneten Drucke'):'Druckzahlen werden geladen')+'</b>'+(s.name_matched?'<small class="hint" title="Namensbasierte Zuordnung, noch nicht bestätigt">'+s.name_matched+' per Name erkannt</small>':'')+'<div class="pp-model-bar"><span style="width:'+Math.round(s.success/max*100)+'%"></span></div></div><p class="pp-model-file-status">'+esc(distinct.length?[...new Set(printerLabels)].join(' · '):'Keine iCloud-Datei')+'</p><div class="pp-model-quick-actions">'+primary+'<button type="button" class="secondary pp-model-more" data-model-open="'+esc(id)+'" aria-label="Details und Dateien" title="Details und Dateien">⋯</button></div></div></article>';
 
  }).join('')||'<p class="hint">Keine passenden Modelle.</p>');
  if(detailModel!==null&&detailHtml)updateHTML($t('pp-model-detail-content'),detailHtml);

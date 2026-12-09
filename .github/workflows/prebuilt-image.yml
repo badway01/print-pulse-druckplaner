@@ -196,7 +196,16 @@ jobs:
           assert count == 1
           app.write_text(code)
           for path in (Path("CHANGELOG.md"), root / "CHANGELOG.md"):
-              path.write_text(f"## {version} – Vorgefertigtes Update\n\n- Geprüftes ARM64-Image aus der GitHub Container Registry; kein lokaler Docker-Build mehr notwendig.\n\n"+path.read_text())
+              content = path.read_text()
+              heading = "## Nächstes Update – "
+              if content.startswith(heading):
+                  content = content.replace(heading, f"## {version} – ", 1)
+              else:
+                  # Never replace meaningful release notes with a boilerplate line.
+                  import subprocess
+                  subject = subprocess.check_output(["git","show","-s","--format=%s","HEAD"], text=True).strip()
+                  content = f"## {version} – {subject}\n\n- Änderungen: {subject}.\n\n" + content
+              path.write_text(content)
           PY
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
