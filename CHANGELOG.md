@@ -1,3 +1,7 @@
+## 0.14.52 – Vorgefertigtes Update
+
+- Geprüftes ARM64-Image aus der GitHub Container Registry; kein lokaler Docker-Build mehr notwendig.
+
 ## 0.14.51 – Startfehler behoben
 
 - Korrigiert einen Syntaxfehler in der neuen Dateinamen-Zuordnung. Bestehende Daten und die Modellansicht bleiben unverändert.
