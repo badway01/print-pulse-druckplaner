@@ -350,6 +350,16 @@ function matchingCloudFiles(g,links,printers){
  }
  return [...found.values()];
 }
+// Group adjacent shipping days without changing the existing priority order.
+function groupShippingCards(groups,labelFor){
+ const days=[];
+ for(const g of groups){
+  const label=labelFor(g.due),last=days[days.length-1];
+  if(!last||last.label!==label)days.push({label,groups:[g]});
+  else last.groups.push(g);
+ }
+ return days;
+}
 function haveAmount(needed,input){
  const count=input==null||String(input).trim()===''?null:Number(input);
  if(!Number.isSafeInteger(needed)||needed<1)throw Error('Kein offener Bedarf.');
@@ -370,7 +380,7 @@ function sortModels(products,library,period,sort){
 }
 
 function orderPositions(lines,expanded=false){return {first:lines.slice(0,1),extra:expanded?lines.slice(1):[],remaining:Math.max(0,lines.length-1)};}
-if(typeof module!=='undefined'&&module.exports){module.exports={cloudFileName,cloudFilePrinter,matchingCloudFiles,haveAmount,modelPeriod,sortModels,centralPlan,plannerCoverage,plannerAllocations,setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink,cloudScopeKey,parseCloudKey,resolveCloudLink,cloudVariants};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={groupShippingCards,cloudFileName,cloudFilePrinter,matchingCloudFiles,haveAmount,modelPeriod,sortModels,centralPlan,plannerCoverage,plannerAllocations,setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink,cloudScopeKey,parseCloudKey,resolveCloudLink,cloudVariants};return;}
 const $t=id=>document.getElementById(id);
 let search='',orderFilter='all',orderSort='ship';
 let ignoredSales={};
@@ -397,7 +407,7 @@ function shortTitle(v){return typeof orderShortProductTitle==='function'?orderSh
 function etsyLink(o){return o.source!=='local'&&/^\d+$/.test(String(o.id))?'https://www.etsy.com/your/orders/sold/new?order_id='+encodeURIComponent(o.id):'';}
 function orderDetailsButton(o){const url=etsyLink(o);return url?'<a class="tm-etsy-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Groß ansehen ↗</a>':'<button type="button" class="tm-etsy-link" data-tm-order="'+esc(o.id)+'">Groß ansehen ↗</button>';}
 function displayColor(v){return String(v||'').replace(/^\s*\d{1,3}\s*[.:-]\s*/,'').trim();}
-function colorDot(v){const colors={'weiss':'#faf9f2','schwarz':'#25282c','braun':'#94633c','grun':'#44996b','gold':'#c6a04b','rot':'#c84c4c','beige':'#d7c3a0','eisblaupastell':'#aed5ea','graublau':'#758da8','blau':'#407cbd','rosa':'#dfa8b8'};const x=colors[colorName(v)];return x?'<span class="tm-color-dot" style="background:'+x+'"></span>':'';}
+function colorDot(v){const colors={'weiss':'#faf9f2','schwarz':'#25282c','braun':'#94633c','grun':'#44996b','gold':'#c6a04b','rot':'#c84c4c','beige':'#d7c3a0','eisblaupastell':'#aed5ea','graublau':'#758da8','blau':'#407cbd','rosa':'#dfa8b8','mintgrunpastell':'#b9d9c5','grau':'#999999','olivgrun':'#737c44','hellgrunpastell':'#b8d5a0'};const x=colors[colorName(v)];return x?'<span class="tm-color-dot" style="background:'+x+'"></span>':'';}
 function reviewButton(key){return '<button type="button" class="tm-review-button" data-tm-review="'+esc(key)+'">! Prüfen</button>';}
 function modal(title,html){const d=$t('tm-dialog');$t('tm-dialog-title').textContent=title;$t('tm-dialog-body').innerHTML=html;if(!d.open)d.showModal();}
 function inspectGroup(key){
@@ -424,10 +434,36 @@ function groupLabel(g){
 }
 function candidateByKey(key){return [...(lastPlan?.urgent||[]),...(lastPlan?.forecast||[])].find(g=>g.key===key);}
 function groupFiles(g){return matchingCloudFiles(g,cloudStore||snapshot?.production_cloud_links||{},[...managerPrinters().map(p=>p.id),'P1S']);}
-function modelFileTitle(g){
- const files=groupFiles(g),label=g.qty+' × '+groupLabel(g);
- if(files.length===1)return '<a class="pm-model-link" href="'+esc(files[0].url)+'" target="_blank" rel="noopener noreferrer" title="iCloud-Datei öffnen">'+esc(label)+' ↗</a>';
- return '<button type="button" class="pm-model-title" data-pm-file="'+esc(g.key)+'" title="Druckdateien öffnen">'+esc(label)+' ↗</button>';
+function filePrinterLabel(files){
+ const names=[...new Set(files.flatMap(f=>f.printers))];
+ const family=names.includes('P1S Old')&&names.includes('P1S New');
+ return [...new Set(names.map(p=>family&&['P1S Old','P1S New','P1S'].includes(p)?'P1S':p))].join(' · ');
+}
+function managerFileAction(g,files){
+ if(files.length===1)return '<a class="pm-file-primary" href="'+esc(files[0].url)+'" target="_blank" rel="noopener noreferrer" title="Druckdatei in iCloud öffnen">↓ Datei öffnen</a>';
+ if(files.length>1)return '<button type="button" class="pm-file-primary" data-pm-file="'+esc(g.key)+'">↓ '+files.length+' Dateien öffnen</button>';
+ return '<button type="button" class="pm-file-primary pm-file-missing" data-pm-add-file="'+esc(g.key)+'">+ Dateilink hinzufügen</button>';
+}
+function managerMore(key){
+ const g=candidateByKey(key);if(!g)return;
+ const disabled=!production||errors['production-manager']?' disabled':'';
+ modal(g.product||groupLabel(g),'<p>'+g.qty+' Stück '+(g.forecast?'empfohlen':'noch offen')+'</p>'+
+ '<div class="tm-simple-job"><button type="button" class="secondary" data-pm-have-count="'+esc(key)+'"'+disabled+'>Vorhandene Menge eintragen (optional)</button>'+
+ '<button type="button" class="secondary" data-pm-file="'+esc(key)+'">Druckdateien verwalten</button>'+
+ '<button type="button" class="secondary" data-pm-pick="'+esc(key)+'"'+disabled+'>Druckstart manuell melden</button></div>'+
+ '<p class="hint">Das Öffnen einer Datei startet keinen Druck und reserviert keine Stückzahl.</p>');
+}
+function shippingTone(d){
+ if(!Number.isFinite(d))return 'unknown';
+ const n=calendarDaysUntil(d);
+ return n<=0?'urgent':n===1?'tomorrow':n===2?'next':'later';
+}
+function renderShippingCards(groups){
+ let priority=0;
+ return groupShippingCards(groups,deadline).map(day=>{
+  const count=day.groups.reduce((n,g)=>n+g.qty,0);
+  return '<section class="pm-shipping-group" data-tone="'+shippingTone(day.groups[0].due)+'"><div class="pm-shipping-head"><h4>'+esc(day.label)+'</h4><small>'+count+' Teile</small></div><div class="tm-printer-grid pm-demand-grid">'+day.groups.map(g=>managerCard(g,++priority)).join('')+'</div></section>';
+ }).join('');
 }
 function showGroupFiles(key){
  const g=candidateByKey(key);if(!g)return;
@@ -444,10 +480,19 @@ function confirmHave(g,input,b){
   managerWrite({action:'have',key:g.key,label:groupLabel(g),qty:amount.qty,observed_qty:amount.observed_qty,forecast:g.forecast,allocations:plannerAllocations(g,amount.qty)},b);
  }catch(e){flash(e.message,true);}
 }
-function managerCard(g){
+function managerCard(g,priority=null){
  const active=(production?.queue||[]).filter(q=>q.group_key===g.key&&q.state==='active').reduce((n,q)=>n+q.qty,0);
  const learned=production?.learned?.[g.key]||{},best=Object.entries(learned).filter(([p])=>!['A1','A1 mini'].includes(p)).sort((a,b)=>b[1].success-a[1].success)[0];
- return '<article class="tm-printer tm-simple-card"><div class="tm-simple-head"><small>'+esc(g.forecast?'Verkaufstrend':deadline(g.due))+'</small>'+(active?'<span class="tm-state printing">● '+active+' in Produktion</span>':'')+'</div><div class="tm-simple-job"><strong>'+modelFileTitle(g)+'</strong><p>'+esc(g.forecast?'Vorschlag für Nachproduktion':new Set(g.rows.map(r=>r.orderId)).size+' Bestellung(en) · '+(g.covered?g.covered+' bereits abgedeckt':'offener Bedarf'))+'</p>'+(best?'<small>Erfahrung: '+esc(best[0])+' · '+best[1].success+' erfolgreiche Drucke</small>':'')+'<button type="button" class="tm-open tm-main-action" data-pm-pick="'+esc(g.key)+'"'+(!production||errors['production-manager']?' disabled':'')+'>Drucker auswählen</button><div class="tm-simple-actions"><button type="button" data-pm-have="'+esc(g.key)+'"'+(!production||errors['production-manager']?' disabled':'')+'>Haben wir genug</button>'+(g.forecast?'<button type="button" data-pm-skip="'+esc(g.key)+'">Heute nicht</button>':'<button type="button" data-pm-details="'+esc(g.key)+'">Bestellungen ansehen</button>')+'</div><button type="button" class="pm-optional-qty" data-pm-have-count="'+esc(g.key)+'"'+(!production||errors['production-manager']?' disabled':'')+'>Vorhandene Menge eintragen (optional)</button></div></article>';
+ const files=groupFiles(g),name=groupLabel(g),color=displayColor(g.color);
+ const disabled=!production||errors['production-manager']?' disabled':'';
+ const title=shortTitle(g.title||'').replace(/[-–]\s*$/,'').trim();
+ return '<article class="tm-printer tm-simple-card pm-demand-card" data-tone="'+(g.forecast?'forecast':shippingTone(g.due))+'">'+
+ '<div class="pm-card-meta"><small>'+esc(g.forecast?'Verkaufstrend':deadline(g.due))+'</small>'+(priority!==null?'<small>Priorität '+String(priority).padStart(2,'0')+'</small>':'<small>Empfehlung</small>')+'</div>'+
+ '<div class="pm-card-title" title="'+esc(g.title||name)+'"><span class="pm-card-qty">'+g.qty+' ×</span><strong>'+esc(title)+'</strong></div>'+
+ '<div class="pm-card-variant" title="'+esc(color)+'">'+(color?colorDot(color)+esc(color):'<span class="pm-card-neutral">Standard / ohne Farbangabe</span>')+'</div>'+
+ '<p class="pm-card-info" title="'+esc(best?'Erfahrung: '+best[0]+' · '+best[1].success+' erfolgreiche Drucke':'')+'">'+esc(active?active+' in Produktion · '+g.qty+' offen':g.forecast?'Vorschlag für Nachproduktion':new Set(g.rows.map(r=>r.orderId)).size+' Bestellung(en) · '+(g.covered?g.covered+' bereits abgedeckt':'offener Bedarf'))+'</p>'+
+ '<div class="pm-card-files"><small title="'+esc(filePrinterLabel(files))+'">'+esc(files.length?filePrinterLabel(files)||'Druckdatei hinterlegt':'Noch keine passende iCloud-Datei')+'</small>'+managerFileAction(g,files)+'</div>'+
+ '<div class="pm-card-actions"><button type="button" data-pm-have="'+esc(g.key)+'"'+disabled+'>Haben wir genug</button>'+(g.forecast?'<button type="button" data-pm-skip="'+esc(g.key)+'">Heute nicht</button>':'<button type="button" data-pm-details="'+esc(g.key)+'">Bestellung</button>')+'<button type="button" class="pm-more" data-pm-more="'+esc(g.key)+'" aria-label="Weitere Aktionen für '+esc(name)+'" title="Weitere Aktionen">⋯</button></div></article>';
 }
 function render(){
  if(workspace!=='test-management'||$t('tm-dialog')?.open)return;
@@ -464,10 +509,10 @@ function render(){
  const history=(production?.history_error?'<p class="tm-caution">'+esc(production.history_error)+'</p>':'')+'<div class="tm-compact-status"><span>● Bambu Cloud '+(production?.connected?'verbunden':'nicht verbunden')+'</span><span>'+(production?.unmapped||0)+' unbekannte Druckprofile</span></div>'+(production?.sync?.checked?'<p class="hint">Letzter Abruf: '+esc(new Date(production.sync.checked*1000).toLocaleString('de-DE'))+(production.sync.error?' · '+esc(production.sync.error):'')+(production.sync.limited?' · Cloud-Historie möglicherweise unvollständig':'')+'</p>':'')+'<div class="tm-simple-actions"><button type="button" data-pm-history>Historie &amp; Zuordnung'+(showHistory?' schließen':' öffnen')+'</button><button type="button" data-pm-sync>Cloud abgleichen</button></div>';
  const hist=showHistory?'<div class="tm-simple-job"><label>Druckprofil suchen<input id="pm-history-search" type="search" value="'+esc(historySearch)+'"></label>'+historyCards()+'</div>':'';
  updateHTML($t('tm-content'),statusLine+(!production||errors['production-manager']?'<p class="tm-caution">'+esc(errors['production-manager']||'Gemeinsamer Produktionsstand wird geladen …')+'</p>':'')+
-  '<h3>Jetzt benötigt</h3><div class="tm-printer-grid">'+(lastPlan.urgent.map(managerCard).join('')||'<p class="hint">Kein eindeutig zugeordneter offener Bedarf.</p>')+'</div>'+review+
+  '<h3>Jetzt benötigt</h3>'+(renderShippingCards(lastPlan.urgent)||'<p class="hint">Kein eindeutig zugeordneter offener Bedarf.</p>')+review+
   '<h3>In Produktion ('+active.length+')</h3><div class="tm-printer-grid">'+(active.map(queueCard).join('')||'<p class="hint">Keine bestätigten Produktionsaufträge.</p>')+'</div>'+
   '<button class="secondary" type="button" data-pm-covered>Abgedeckt / fertig ('+closed.length+') '+(showCovered?'ausblenden':'anzeigen')+'</button>'+(showCovered?'<div class="tm-printer-grid">'+closed.slice().reverse().slice(0,50).map(queueCard).join('')+'</div>':'')+
-  '<h3>Vorausschauende Produktion</h3><div class="tm-printer-grid">'+lastPlan.forecast.slice(0,showForecast?100:4).map(managerCard).join('')+'</div>'+(lastPlan.forecast.length>4?'<button class="secondary" type="button" data-pm-forecast>'+ (showForecast?'Weniger':'Weitere Empfehlungen')+'</button>':'')+
+  '<h3>Vorausschauende Produktion</h3><div class="tm-printer-grid pm-demand-grid">'+lastPlan.forecast.slice(0,showForecast?100:4).map(g=>managerCard(g)).join('')+'</div>'+(lastPlan.forecast.length>4?'<button class="secondary" type="button" data-pm-forecast>'+ (showForecast?'Weniger':'Weitere Empfehlungen')+'</button>':'')+
   '<h3>Druckhistorie &amp; Lernen</h3>'+history+hist+'<p class="tm-footnote">Die Produktionsliste ist ein gemeinsamer Planungsstand. Sie bucht weder Lagerbestand noch Etsy-Status um. Ein Druck wird erst nach deinem Startsignal reserviert. Unklare Cloud-Treffer bleiben manuell zu bestätigen.</p>');
 }
 function historyCards(){
@@ -568,6 +613,7 @@ async function saveCloud(printer,button){
 function handleClick(e){
  const b=e.target.closest('button');if(!b)return;
 
+ if(b.dataset.pmMore!==undefined){managerMore(b.dataset.pmMore);return;}
  if(b.dataset.pmPick!==undefined){picker(b.dataset.pmPick);return;}
  if(b.dataset.pmPrinter!==undefined){choosePrinter(b.dataset.pmPrinter);return;}
  if(b.dataset.pmReserve!==undefined){
@@ -590,7 +636,7 @@ function handleClick(e){
   const g=candidateByKey(b.dataset.pmHaveSave);if(g)confirmHave(g,$t('pm-have-qty')?.value,b);return;
  }
  if(b.dataset.pmSkip!==undefined){ignoredSales[b.dataset.pmSkip]=salesDay();save();render();return;}
- if(b.dataset.pmDetails!==undefined){const g=candidateByKey(b.dataset.pmDetails);if(g)modal(groupLabel(g),g.rows.map(r=>'<p>'+r.qty+' offen · Bestellung #'+esc(r.orderId)+' <button type="button" class="secondary small" data-pm-order="'+esc(r.orderId)+'">Ansehen</button></p>').join(''));return;}
+ if(b.dataset.pmDetails!==undefined){const g=candidateByKey(b.dataset.pmDetails);if(g)modal(g.product||groupLabel(g),g.rows.map(r=>'<p>'+r.qty+' offen · Bestellung #'+esc(r.orderId)+' <button type="button" class="secondary small" data-pm-order="'+esc(r.orderId)+'">Ansehen</button></p>').join(''));return;}
  if(b.dataset.pmOrder!==undefined){inspectOrder(b.dataset.pmOrder);return;}
  if(b.dataset.pmFinish!==undefined){managerWrite({action:'finish',id:Number(b.dataset.pmFinish)},b);return;}
  if(b.dataset.pmCancel!==undefined){if(confirm('Diese Zuordnung aufheben und den Bedarf wieder freigeben?'))managerWrite({action:'cancel',id:Number(b.dataset.pmCancel)},b);return;}
@@ -619,7 +665,7 @@ function handleClick(e){
  }
  if(b.dataset.tmAgain!==undefined){delete alternatives[b.dataset.tmAgain];render();return;}
  if(b.id==='tm-top-rules'){
-  modal('Druckmanager · Einstellungen','<p>Offene Aufträge zuerst, danach Verkaufstrends. Drucker werden erst beim Abarbeiten ausgewählt. A1 und A1 Mini sind separate, manuell auswählbare Zusatzdrucker.</p><p>Die Cloud-Historie wird regelmäßig lokal gespeichert. Zuordnungen gelten für exakt bestätigte Druckprofile. Keine automatische Druckerstartfreigabe.</p><button type="button" class="secondary" id="tm-clear-suggestions">Empfehlungen zurücksetzen</button><button type="button" class="secondary" id="tm-cloud-manager">iCloud-Dateien verwalten</button><button type="button" class="secondary" id="tm-models">Modelle verwalten</button>');return;
+  modal('Druckmanager · Einstellungen','<p>Offene Aufträge zuerst, danach Verkaufstrends. Druckdateien kommen direkt aus der Modellbibliothek. Ein Druckstart kann bei Bedarf unter Weitere Aktionen gemeldet werden.</p><p>Die Cloud-Historie wird regelmäßig lokal gespeichert. Zuordnungen gelten für exakt bestätigte Druckprofile. Keine automatische Druckerstartfreigabe.</p><button type="button" class="secondary" id="tm-clear-suggestions">Empfehlungen zurücksetzen</button><button type="button" class="secondary" id="tm-cloud-manager">iCloud-Dateien verwalten</button><button type="button" class="secondary" id="tm-models">Modelle verwalten</button>');return;
  }
  if(b.id==='tm-clear-suggestions'){ignoredSales={};alternatives={};save();$t('tm-dialog').close();render();return;}
  if(b.id==='tm-cloud-manager'){$t('tm-dialog').close();openCloudManager();return;}

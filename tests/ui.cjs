@@ -39,6 +39,34 @@ await page.route('**/api/printers*',async route=>{
  }}];
  await route.fulfill({response,json:data});
 });
+const managerPage=await browser.newPage({viewport:{width:1440,height:1100}});
+const managerErrors=[];managerPage.on('pageerror',e=>managerErrors.push(e.message));
+const directLink='https://www.icloud.com/iclouddrive/example#Example_P1S';
+await managerPage.route('**/api/status',async route=>{
+ const response=await route.fetch(),data=await response.json(),now=Math.floor(Date.now()/1000);
+ const key=JSON.stringify([JSON.stringify(['101','','101-default']),'P1S']);
+ data.production_cloud_links={[key]:directLink};
+ data.products.find(p=>p.id==='102').title='Sehr langer Modellname für die Darstellung über mehrere Zeilen ohne abweichende Kartenhöhe';
+ const line=(id,title)=>({title,quantity:1,transaction_id:'manager-'+id,item_id:id+'-default',remaining:1,printing:0,finished:0,allocated:0,variant:'Farbe: Beige',listing_id:id});
+ data.orders=[{id:'901',ship_by:now+86400,items:[line('101','Kurz')]},{id:'902',ship_by:now+2*86400,items:[line('102','Lang')]}];
+ await route.fulfill({response,json:data});
+});
+await managerPage.goto('http://127.0.0.1:8099');
+await managerPage.locator('.pm-shipping-group .pm-demand-card').nth(1).waitFor();
+const managerCards=managerPage.locator('.pm-shipping-group .pm-demand-card');
+assert.equal(await managerCards.count(),2);
+const cardGeometry=await managerCards.evaluateAll(cards=>cards.map(c=>({height:c.getBoundingClientRect().height,width:c.getBoundingClientRect().width,button:c.querySelector('.pm-file-primary').getBoundingClientRect().top-c.getBoundingClientRect().top})));
+assert.equal(cardGeometry[0].height,cardGeometry[1].height);
+assert.equal(cardGeometry[0].width,cardGeometry[1].width);
+assert.equal(cardGeometry[0].button,cardGeometry[1].button);
+assert.equal(await managerCards.first().locator('a.pm-file-primary').getAttribute('href'),directLink);
+assert.equal(await managerCards.last().locator('[data-pm-add-file]').count(),1);
+assert.equal(await managerCards.locator('[data-pm-pick]').count(),0);
+await managerCards.first().locator('[data-pm-more]').click();
+await managerPage.locator('#tm-dialog [data-pm-have-count]').waitFor();
+await managerPage.locator('#tm-dialog-close').click();
+assert.deepEqual(managerErrors,[]);
+await managerPage.close();
 await page.goto('http://127.0.0.1:8099');await page.waitForFunction(()=>model?.products?.length);assert.equal(await page.locator('[data-workspace="test-management"]').getAttribute('aria-pressed'),'true');await page.locator('[data-workspace="models"]').click();await page.locator('.pp-model-card').first().waitFor();await page.locator('[data-workspace="power"]').click();assert.equal(await page.locator('#pp-power-shell').isVisible(),true);await page.evaluate(()=>showWorkspace('stock'));await page.locator('.product').first().waitFor();assert.equal(await page.locator('.brand-logo').count(),1);await page.waitForFunction(()=>{const image=document.querySelector('.brand-logo');return image&&image.complete&&image.naturalWidth>0;},{timeout:10000});assert.equal(await page.locator('.product').count(),4);
 const logoPixels=await page.locator('.brand-logo').evaluate(img=>{
  const canvas=document.createElement('canvas');canvas.width=440;canvas.height=228;

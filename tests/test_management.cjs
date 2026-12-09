@@ -134,3 +134,14 @@ assert.equal(cloudFilePrinter(sample+'Example_P1S_old'),'');
 assert.equal(cloudFileName(sample+'Example%20P1S'),'Example P1S');
 
 assert.equal(cloudFilePrinter(sample+'ExampleX2D'),'X2D');
+
+{
+ const {groupShippingCards}=require('../print_pulse_druckplaner/web/test-management.js');
+ const rows=[{due:1,key:'a'},{due:1,key:'b'},{due:2,key:'c'}];
+ const grouped=groupShippingCards(rows,String);
+ assert.deepEqual(grouped.map(x=>x.groups.length),[2,1]);
+ assert.deepEqual(grouped.flatMap(x=>x.groups),rows);
+ const variantGroup={listingId:'1',partId:'b',color:'Weiß',variants:new Set(['v'])};
+ const wrong=cloudScopeKey('1','b','schwarz','P1S');
+ assert.equal(require('../print_pulse_druckplaner/web/test-management.js').matchingCloudFiles(variantGroup,{[wrong]:url},['P1S Old']).length,0);
+}
