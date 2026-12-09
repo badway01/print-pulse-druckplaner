@@ -127,3 +127,26 @@ node --check print_pulse_druckplaner/web/app.js
 ```
 
 Die automatisierten Prüfungen ersetzen keinen echten Test mit deiner Etsy-Freigabe und deiner Home-Assistant-Installation. Nach dem ersten Abgleich eine Bestellung und eine Variante gegen Etsy und das Regal prüfen.
+
+
+## Privates Umsatzcockpit
+
+Die Umsatz-App bleibt privat und ist die einzige Quelle der angezeigten Umsatz-,
+Schwellen- und Prognosewerte. Keine zweite Berechnung aus Etsy-Bestellungen.
+Im Google-Apps-Script der Umsatz-App einmal die Funktion
+`umHaExportEinrichten` ausführen. Sie erstellt ein separates privates
+Tabellenblatt "Kennzahlen" und aktualisiert dessen Zelle A1 alle fünf Minuten.
+Die bestehende Oberfläche bleibt unverändert. Die ID des neuen Tabellenblatts
+steht in der ausgegebenen URL.
+
+Für den Abruf in Home Assistant einen eigenen Google OAuth-Client und
+Refresh-Token mit dem Scope
+`https://www.googleapis.com/auth/spreadsheets.readonly` verwenden. Möglichst
+ein getrenntes Google-Konto verwenden, dem ausschließlich dieses Kennzahlenblatt
+als Betrachter freigegeben wird. Keine öffentlichen Freigaben. Die Daten unter
+Statistik > Umsatz-App verbinden lokal hinterlegen; niemals in GitHub oder
+öffentlichen Nachrichten. Die Zugangsdaten bleiben in der lokalen Add-on-
+Datenbank; der API-Abruf liefert ausschließlich die geprüften Kennzahlen.
+Das Cockpit zeigt bei fehlender Verbindung keine erfundenen Nullwerte und
+markiert einen alten Datenstand. Der Export ist optional und ohne diese
+Einrichtung nicht aktiv.

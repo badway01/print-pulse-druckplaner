@@ -1150,6 +1150,65 @@ def order_period_counts(db, now):
     return counts
 
 
+_revenue_lock=threading.Lock()
+_revenue_last_attempt=0.
+_revenue_error=""
+
+def revenue_cockpit(refresh=True):
+    global _revenue_last_attempt,_revenue_error
+    with connect() as db:
+        raw=cfg(db,'revenue_cockpit_connection')
+        saved=cfg(db,'revenue_cockpit_snapshot')
+    if not raw:
+        return {'configured':False,'snapshot':None,'stale':True,'error':''}
+    if refresh and (not _revenue_last_attempt or time.monotonic()-_revenue_last_attempt>=90) and _revenue_lock.acquire(False):
+        try:
+            # Reload under the same lock used for connection changes.
+            with connect() as db:
+                raw=cfg(db,'revenue_cockpit_connection')
+                saved=cfg(db,'revenue_cockpit_snapshot')
+            if not raw:
+                return {'configured':False,'snapshot':None,'stale':True,'error':''}
+            _revenue_last_attempt=time.monotonic()
+            try:
+                fresh=farm_stats.fetch_revenue_snapshot(farm_stats.revenue_connection(json.loads(raw)))
+                encoded=json.dumps(fresh,ensure_ascii=False)
+                if encoded!=saved:
+                    with connect() as db:put_cfg(db,'revenue_cockpit_snapshot',encoded)
+                saved=encoded
+                _revenue_error=""
+            except (ValueError,TypeError):
+                _revenue_error="Abgleich fehlgeschlagen. Letzter bestätigter Stand bleibt erhalten."
+        finally:
+            _revenue_lock.release()
+    try:
+        snapshot=farm_stats.validate_revenue_snapshot(json.loads(saved)) if saved else None
+    except (ValueError,TypeError):
+        snapshot=None
+    return {'configured':True,'snapshot':snapshot,
+            'stale':bool(_revenue_error) or farm_stats.revenue_snapshot_stale(snapshot),'error':_revenue_error}
+
+
+def configure_revenue_cockpit(data):
+    global _revenue_last_attempt,_revenue_error
+    action=data.get('action')
+    if action not in ('connect','disconnect'):
+        raise ValueError('Unbekannte Umsatz-Verbindungsaktion.')
+    with _revenue_lock:
+        if action=='disconnect':
+            with connect() as db:
+                db.execute("DELETE FROM config WHERE k IN ('revenue_cockpit_connection','revenue_cockpit_snapshot')")
+        else:
+            connection=farm_stats.revenue_connection(data)
+            snapshot=farm_stats.fetch_revenue_snapshot(connection)
+            with connect() as db:
+                put_cfg(db,'revenue_cockpit_connection',json.dumps(connection))
+                put_cfg(db,'revenue_cockpit_snapshot',json.dumps(snapshot,ensure_ascii=False))
+        _revenue_last_attempt=time.monotonic()
+        _revenue_error=""
+    return revenue_cockpit(refresh=False)
+
+
 def sales_statistics(db,period):
     now=dt.datetime.now(ZoneInfo('Europe/Berlin'))
     start=filament_stats._period_start(period,now)
@@ -3817,6 +3876,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400,{'error':'Ungültiger Statistikzeitraum.'})
             with connect() as db:
                 return self.send(200,bambu_history.dashboard(db,period,bool(cfg(db,'bambu_history_token')),filament_stats))
+        if path=='/api/revenue-cockpit':
+            return self.send(200,revenue_cockpit())
         if path=='/api/sales-statistics':
             query=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             period=(query.get('period') or ['month'])[0]
@@ -4208,6 +4269,8 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(length))
             if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
             path=urllib.parse.urlsplit(self.path).path
+            if path=='/api/revenue-cockpit':
+                return self.send(200,configure_revenue_cockpit(data))
             if path=='/api/local-order':
                 action=data.get('action')
                 with connect() as db:

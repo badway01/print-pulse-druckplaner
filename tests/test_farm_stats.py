@@ -27,6 +27,25 @@ class FarmTests(unittest.TestCase):
         return next(x for x in farm.summary(self.db, days, now=now)["printers"]
                     if x["printer"] == name)
 
+    def test_private_revenue_snapshot_and_stale_state(self):
+        import datetime as dt
+        data={"version":1,"year":2026,"annual":18024.74,"threshold":22000,
+              "safety_limit":21000,"remaining":3975.26,"percent":81.9,
+              "budget":129.36,"average":203.77,"days":7,"color":"#eab308",
+              "status":"Umsatz beobachten","sync_status":"OK",
+              "generated":"2026-12-09T08:00:00+00:00",
+              "last_sync":"2026-12-09T07:59:30+00:00",
+              "forecast":{"status":"prognose","date":"2026-12-24","days":15}}
+        data["unexpected_private_field"]="discard"
+        snapshot=farm.validate_revenue_snapshot(data)
+        self.assertNotIn("unexpected_private_field",snapshot)
+        self.assertEqual(snapshot["annual"],18024.74)
+        self.assertFalse(farm.revenue_snapshot_stale(snapshot,dt.datetime.fromisoformat("2026-12-09T08:05:00+00:00")))
+        self.assertTrue(farm.revenue_snapshot_stale(snapshot,dt.datetime.fromisoformat("2026-12-09T08:20:00+00:00")))
+        self.assertTrue(farm.revenue_snapshot_stale(None))
+        with self.assertRaises(ValueError):
+            farm.validate_revenue_snapshot(dict(data,average=None))
+
     def test_initial_reading_does_not_invent_history(self):
         self.poll("H2D No1", "printing", 10000)
         r = self.item(10000)

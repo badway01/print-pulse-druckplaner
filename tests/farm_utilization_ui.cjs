@@ -42,8 +42,15 @@ if(process.argv.includes('--unit'))process.exit(0);
    const sample={printer:'X2D',source:'ha',observed_seconds:observed,printing_seconds:printing,idle_seconds:observed-printing,coverage_percent:100*observed/capacity,capacity_percent:100*printing/capacity,last_sample_at:now};
    await route.fulfill({json:{days,start:now-capacity,end:now,printer_count:2,printing_seconds:printing,observed_seconds:observed,capacity_seconds:2*capacity,coverage_percent:sample.coverage_percent/2,capacity_percent:sample.capacity_percent/2,printers:[sample,{printer:'H2D No1',source:'ha',observed_seconds:0,printing_seconds:0,coverage_percent:0,capacity_percent:0}]}});
   });
+  await page.route('**/api/revenue-cockpit',async route=>{
+   await route.fulfill({json:{configured:true,stale:false,snapshot:{year:2026,annual:18024.74,threshold:22000,remaining:3975.26,percent:81.9,budget:129.36,average:203.77,days:7,color:'#eab308',status:'Umsatz beobachten',generated:new Date().toISOString(),forecast:{status:'prognose',date:'2026-12-24',days:15}}}});
+  });
   await page.goto('http://127.0.0.1:8099');
   await page.locator('[data-workspace="farm"]').click();
+  await page.waitForFunction(()=>document.querySelector('#revenue-cards')?.textContent.includes('157,5'));
+  assert.equal(await page.locator('.revenue-card').count(),2);
+  assert.match(await page.locator('.revenue-card').first().innerText(),/18\.024,74/);
+  assert.match(await page.locator('.revenue-card').last().innerText(),/36,5/);
   const card=page.locator('.farm-card').first();
   await card.waitFor();
   assert.match(await card.locator('.farm-utilization-head strong').innerText(),/90,5/);

@@ -407,3 +407,113 @@ def print_energy_summary(db,now=None):
             FROM pp_print_energy_jobs WHERE ended>=? AND ended<=?""",(start,now)).fetchone()
         result[label]={'cost':row['cost'],'measured':row['measured'],'total':row['total']}
     return result
+
+
+
+def validate_revenue_snapshot(data):
+    """Only accept the aggregate-only contract from the private revenue app."""
+    import re
+    if not isinstance(data,dict) or data.get("version")!=1:
+        raise ValueError("Unbekanntes Kennzahlenformat.")
+    year=data.get("year")
+    if type(year) is not int or not 2020<=year<=2100:
+        raise ValueError("Ungültiges Umsatzjahr.")
+    out={"version":1,"year":year}
+    for key in ("annual","threshold","safety_limit","remaining","percent","budget","average"):
+        value=data.get(key)
+        if type(value) not in (int,float) or not math.isfinite(value) or abs(value)>1e12 or (key!="remaining" and value<0):
+            raise ValueError("Unvollständige Umsatzkennzahlen.")
+        out[key]=float(value)
+    if out["threshold"]<=0 or not 0<out["safety_limit"]<=out["threshold"]:
+        raise ValueError("Ungültige Umsatzschwellen.")
+    days=data.get("days")
+    if type(days) is not int or not 1<=days<=366:
+        raise ValueError("Ungültiger Prognosezeitraum.")
+    out["days"]=days
+    for key in ("generated","last_sync"):
+        value=data.get(key)
+        if not value and key=="last_sync":
+            out[key]=None
+            continue
+        if not isinstance(value,str) or len(value)>40:
+            raise ValueError("Ungültiger Datenstand.")
+        stamp=dt.datetime.fromisoformat(value.replace("Z","+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError("Datenstand ohne Zeitzone.")
+        out[key]=stamp.isoformat()
+    out["color"]=data.get("color") if data.get("color") in ("#16a34a","#eab308","#f97316","#dc2626") else "#64748b"
+    for key in ("status","sync_status"):
+        value=data.get(key)
+        if not isinstance(value,str) or len(value)>160:
+            raise ValueError("Ungültiger Kennzahlenstatus.")
+        out[key]=value
+    goal=data.get("forecast")
+    out["forecast"]=None
+    if goal is not None:
+        if not isinstance(goal,dict) or not isinstance(goal.get("status"),str) or len(goal["status"])>50:
+            raise ValueError("Ungültige Prognose.")
+        date=goal.get("date")
+        if date is not None:
+            if not isinstance(date,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",date):
+                raise ValueError("Ungültiges Prognosedatum.")
+            dt.date.fromisoformat(date)
+        remaining=goal.get("days")
+        if remaining is not None and (type(remaining) not in (int,float) or not math.isfinite(remaining) or not 0<=remaining<=10000):
+            raise ValueError("Ungültige Prognosetage.")
+        out["forecast"]={"status":goal["status"],"date":date,"days":remaining}
+    return out
+
+
+def revenue_snapshot_stale(data, now=None):
+    if not data:
+        return True
+    now=dt.datetime.now(dt.timezone.utc) if now is None else now
+    generated=dt.datetime.fromisoformat(data["generated"])
+    last=dt.datetime.fromisoformat(data["last_sync"]) if data.get("last_sync") else None
+    age=(now-generated).total_seconds()
+    return (age< -60 or age>900 or data["sync_status"]!="OK" or not last or
+            not -60<=(generated-last).total_seconds()<=180 or
+            data["year"]!=now.astimezone(JOB_TZ).year)
+
+
+def revenue_connection(data):
+    import re
+    out={}
+    for key,limit in (("sheet_id",200),("client_id",300),("client_secret",500),("refresh_token",2000)):
+        value=data.get(key)
+        if not isinstance(value,str) or not 1<=len(value.strip())<=limit or any(ord(c)<33 or ord(c)>126 for c in value.strip()):
+            raise ValueError("Bitte alle Google-Zugangsdaten vollständig eintragen.")
+        out[key]=value.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+",out["sheet_id"]):
+        raise ValueError("Bitte nur die ID des privaten Kennzahlenblatts eintragen.")
+    return out
+
+
+def fetch_revenue_snapshot(connection):
+    """Read a private, dedicated Google Sheet; never expose or log credentials."""
+    import urllib.parse
+    import urllib.request
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):
+            return None
+    opener=urllib.request.build_opener(NoRedirect())
+    try:
+        form=urllib.parse.urlencode({
+            "grant_type":"refresh_token","client_id":connection["client_id"],
+            "client_secret":connection["client_secret"],"refresh_token":connection["refresh_token"]
+        }).encode()
+        req=urllib.request.Request("https://oauth2.googleapis.com/token",data=form,
+            headers={"Content-Type":"application/x-www-form-urlencoded"},method="POST")
+        with opener.open(req,timeout=8) as response:
+            credentials=json.loads(response.read(32768))
+        bearer=credentials.get("access_token")
+        if not isinstance(bearer,str) or not bearer:
+            raise ValueError("Google-Anmeldung fehlgeschlagen.")
+        sheet=urllib.parse.quote(connection["sheet_id"],safe="")
+        req=urllib.request.Request("https://sheets.googleapis.com/v4/spreadsheets/"+sheet+"/values/Kennzahlen%21A1",
+            headers={"Authorization":"Bearer "+bearer})
+        with opener.open(req,timeout=8) as response:
+            document=json.loads(response.read(65536))
+        return validate_revenue_snapshot(json.loads(document["values"][0][0]))
+    except (OSError,ValueError,TypeError,KeyError,IndexError):
+        raise ValueError("Privates Kennzahlenblatt nicht lesbar. Google-Zugriff und Datenexport prüfen.") from None

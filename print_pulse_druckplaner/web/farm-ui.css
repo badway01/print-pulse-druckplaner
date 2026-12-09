@@ -81,3 +81,31 @@ html[data-theme="dark"] .farm-invest{background:var(--surface);border-color:var(
  .farm-periods{width:100%}
  .farm-periods button{flex:1;padding:9px}
 }
+
+/* Equal-height, responsive revenue cockpit; existing theme variables. */
+#revenue-cockpit{margin:0 0 20px;min-width:0}
+.revenue-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.revenue-head h3{margin:0}.revenue-head .hint{margin:3px 0}
+.revenue-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.revenue-card{background:var(--surface,#fffdf9);border:1px solid var(--line);border-radius:15px;min-width:0;padding:16px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;color:var(--ink)}
+.revenue-card svg{display:block;width:100%;max-width:330px;height:auto;overflow:visible}
+.revenue-card small{font-size:11px;color:var(--muted)}
+.revenue-value{font-size:clamp(23px,3vw,34px);line-height:1.2;font-variant-numeric:tabular-nums}
+.revenue-subvalue{font-size:clamp(22px,2.4vw,29px);font-variant-numeric:tabular-nums}
+.revenue-card [data-tone="green"]{color:#16834f}.revenue-card [data-tone="amber"]{color:#b48608}.revenue-card [data-tone="red"]{color:#dc3636}.revenue-card [data-tone="muted"]{color:var(--muted)}
+html[data-theme="dark"] .revenue-card [data-tone="green"]{color:#69d49a}
+html[data-theme="dark"] .revenue-card [data-tone="amber"]{color:#f3c83c}
+html[data-theme="dark"] .revenue-card [data-tone="red"]{color:#ff8585}
+.revenue-tempo-values{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:8px}
+.revenue-tempo-values>div,.revenue-footer{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.revenue-tempo-values strong,.revenue-footer strong{font-size:18px;font-variant-numeric:tabular-nums}
+.revenue-state{font-size:11px;color:var(--muted);margin:5px 0}
+.revenue-footer{border-top:1px solid var(--line);padding-top:12px;width:100%;margin-top:auto}
+.revenue-note{margin:8px 0}
+#revenue-config{border:1px solid var(--line);padding:10px 12px;border-radius:10px;color:var(--muted);font-size:12px}
+#revenue-form{display:grid;gap:8px;padding-top:10px}
+#revenue-form label{display:grid;gap:4px;min-width:0}
+#revenue-form input{width:100%;min-width:0}
+.revenue-actions{display:flex;gap:8px;flex-wrap:wrap}
+.bh-ignore{margin-left:8px;flex:none}
+@media(max-width:620px){.revenue-cards{grid-template-columns:1fr}}
