@@ -1,4 +1,4 @@
-## Nächstes Update – Moderne Modellfilter und gemeinsame Druckmodelle
+## 0.14.56 – Moderne Modellfilter und gemeinsame Druckmodelle
 
 - Zeitraum und Sortierung über direkte Auswahlbuttons, sofortige Umsortierung und gespeicherte Auswahl pro Browser.
 - Sichtbarer Historienabgleich mit Fortschrittsanzeige, bestätigtem Ergebnis und Anzahl zugeordneter/offener Drucke.
