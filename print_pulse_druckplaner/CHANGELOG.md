@@ -1,3 +1,7 @@
+## 0.14.51 – Startfehler behoben
+
+- Korrigiert einen Syntaxfehler in der neuen Dateinamen-Zuordnung. Bestehende Daten und die Modellansicht bleiben unverändert.
+
 ## 0.14.50 – Kompakte Modelle und Dateierkennung
 
 - Quadratische Produktbilder, direkte Dateibuttons, separates Detailfenster und Dateilink-Eingabe am Modell. Druckertyp aus dem iCloud-Dateinamen; H2D und P1S für beide Geräte. Manuelle Auswahl bei unbekannten Namen.
