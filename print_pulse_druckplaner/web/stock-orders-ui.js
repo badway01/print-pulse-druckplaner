@@ -65,7 +65,7 @@
   const cards=orderView==='cards';
   host.hidden=cards;
   $('orders-shell').hidden=!cards;
-  if(cards){host.innerHTML='';renderOrderCards(rows);}
+  if(cards){updateHTML(host,'');renderOrderCards(rows);}
   else{updateHTML($('orders'),'');updateHTML(host,rows.length?rows.map(orderCardFull).join(''):'<p class="board-no-results">Keine passenden Bestellungen gefunden.</p>');}
   selectButtons('data-full-orders-view',orderView);
   selectButtons('data-full-orders-sort',sort);

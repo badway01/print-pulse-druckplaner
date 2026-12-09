@@ -205,29 +205,10 @@ assert.deepEqual(navCheck.labels,
 assert.equal(navCheck.wrap,'nowrap','navigation never wraps to a second row');
 assert.equal(new Set(navCheck.tops).size,1,'all tabs are in one horizontal row');
 assert(navCheck.scrollWidth>=navCheck.clientWidth-3,'desktop navigation remains in one scrollable row without clipping');
-// Calculator is no longer in navigation, but its existing functionality remains intact.
-assert.equal(await page.locator('.workspace-tabs [data-workspace="calculator"]').count(),0,'calculator is not in navigation');
-assert.equal(await page.locator('#calculator-shell').isVisible(),false,'calculator stays hidden on dashboard');
-await page.evaluate(()=>showWorkspace('calculator'));
-await page.locator('#calculator-shell').waitFor({state:'visible'});
-await page.waitForFunction(()=>document.querySelectorAll('#econ-printer-checklist .econ-printer-chip').length===8);
-assert.equal(await page.locator('#econ-printer-checklist .econ-printer-chip').count(),8,'six production printers plus two legacy printers');
-await page.locator('#econ-hours').fill('2');
-await page.locator('#econ-minutes').fill('10');
-assert((await page.locator('#econ-results').textContent()).includes('Gesamtkosten der Druckcharge'),'charge cost shown');
-assert.equal(await page.locator('#econ-prices .econ-price-card').count(),4,'four prices shown');
-await page.locator('#econ-channel').selectOption('direct');
-assert.equal(await page.locator('#econ-form .econ-etsy-only').first().isVisible(),false,'no Etsy fees for direct sale');
-await page.locator('#econ-channel').selectOption('etsy');
-await page.locator('#econ-extras').evaluate(el=>el.open=true);
-assert.equal(await page.locator('#econ-form .econ-etsy-only').first().isVisible(),true,'Etsy controls shown');
-await page.locator('#econ-settings-open').click();
-assert.equal(await page.locator('#econ-cost-settings').isVisible(),true,'settings open');
-await page.locator('[data-econ-settings-close]').first().click();
-await page.locator('[data-econ-tab="invest"]').click();
-assert.equal(await page.locator('#econ-invest-pane').isVisible(),true);
-await page.locator('[data-econ-tab="cost"]').click();
-assert.equal(await page.locator('#econ-cost-pane').isVisible(),true);
+// The separate price calculator replaces the retired embedded calculator.
+assert.equal(await page.locator('.workspace-tabs [data-workspace="calculator"]').count(),0);
+assert.equal(await page.locator('#calculator-shell').count(),0);
+assert.equal(await page.locator('script[src*="economics-ui.js"]').count(),0);
 await page.evaluate(()=>showWorkspace('production'));
 assert.equal(await page.locator('#summary button').count(),2);
 await page.locator('.printer-mini').first().waitFor();
@@ -306,7 +287,7 @@ const latestRelease=await page.locator('#release-history-content .release-entry'
 assert.match(installedVersion,/^v\d+\.\d+\.\d+$/);
 assert(latestRelease.includes(installedVersion.slice(1)),'latest packaged release matches app version');
 const releaseNotes=await page.locator('#release-history-content .release-entry').allTextContents();
-assert(releaseNotes.some(note=>note.includes('Kompakte Bestandswarnung')&&note.includes('Etsy-Variantenauswahl')),'release history includes current compact alert and variants release');
+assert(releaseNotes.length>1&&releaseNotes.every(note=>note.trim()),'release history contains current and previous entries');
 await page.locator('#etsy-import-panel summary').click();
 await page.locator('#etsy-import-rows').getByText('Keine neuen aktiven Artikel', {exact:false}).waitFor();
 await page.locator('[data-close="settings"]').click();

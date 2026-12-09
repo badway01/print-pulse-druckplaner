@@ -34,13 +34,8 @@ const assert=require('node:assert/strict');
   assert.equal(saved.batch_units,3);
   assert.equal(await form.locator('[data-insight-units]').inputValue(),'3');
   assert.match(await page.locator('#master-editor .pp-insight-stats').first().innerText(),/0,67/);
-  await page.locator('#master-editor [data-insight-calculator]').first().click();
-  await page.locator('#calculator-shell').waitFor();
-  assert.equal(await page.locator('#econ-form [name="batch_units"]').inputValue(),'3');
-  assert.equal(await page.locator('#econ-hours').inputValue(),'2');
-  assert.equal(await page.locator('#econ-printer').inputValue(),'H2D','H2D No1 uses the existing first-printer cost profile');
-  assert.equal(await page.locator('#econ-materials [data-econ-mat-field="grams"]').first().inputValue(),'120');
+  assert.equal(await page.locator('#master-editor [data-insight-calculator]').count(),0,'retired price calculator no longer offered');
   assert.deepEqual(errors,[]);
-  console.log('MASTER BATCH PASS: Stückzahl, Gesamtwerte, Stückkosten und Preisrechner');
+  console.log('MASTER BATCH PASS: Stückzahl, Gesamtwerte und Stückkosten');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

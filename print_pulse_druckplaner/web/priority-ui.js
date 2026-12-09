@@ -179,8 +179,7 @@ function priorityCard(item,index){
    '<small>'+esc(item.note||'')+'</small>'+
    '<small class="priority-reason">'+esc(details)+'</small>'+ 
    (files.length?'<small>'+files.length+' hinterlegte 3MF'+(timing?' · '+Math.round(timing.insights.time_seconds/60)+' min / Druckplatte · '+esc(timing.printer):'')+'</small>':'')+
-   (typeof economicsApprovedFor==='function'&&economyLoaded?'<small class="priority-printers '+(item.approvedPrinters.length?'approved':'unverified')+'">'+
-    esc(item.approvedPrinters.length?'✓ Drucker: '+item.approvedPrinters.join(' · ')+(item.readyPrinters.length?' · frei: '+item.readyPrinters.join(' / '):''):'! Druckerfreigabe fehlt – zuerst testen')+'</small>':'')+'</div>'+
+   '</div>'+
    '<div class="priority-actions">'+
    (direct?'<button type="button" class="primary small" data-priority-start="'+index+'">In Druck</button>':'')+
    '<button type="button" class="secondary priority-jump" data-priority-index="'+index+'" aria-label="'+esc(button+' für '+item.title)+'">'+esc(button)+' ↗</button>'+

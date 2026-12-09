@@ -243,7 +243,6 @@
      '</div>' +
      (hidePalette?'':paletteHtml(file,orderColor,compact)) +
      (!compact ? editHtml(file,expandEditor) : '') +
-     (!compact && !file.is_history && typeof openEconomicsForMaster==='function' && info.material_eur!=null && info.time_seconds!=null && info.filaments?.every(f=>f.filament_id&&f.grams>0) ? '<button type="button" class="secondary small" data-insight-calculator="'+esc(file.id)+'">Druckdaten in Preisrechner übernehmen</button>' : '')+
      '</section>';
  };
  window.masterSlicerButtonsMarkup = function(file) {
@@ -271,12 +270,6 @@
    if (typeof render === 'function') render();
  }
  document.addEventListener('click', async event => {
-   const calc=event.target.closest('[data-insight-calculator]');
-   if(calc){
-     const file=(printTools.files||[]).find(f=>String(f.id)===calc.dataset.insightCalculator);
-     if(file)await openEconomicsForMaster(file);
-     return;
-   }
    const add=event.target.closest('[data-insight-add]');
    if (add) {
      const rows=add.closest('form')?.querySelector('[data-insight-rows]');

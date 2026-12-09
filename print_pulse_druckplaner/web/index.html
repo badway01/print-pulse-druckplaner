@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Print &amp; Pulse · Lager</title><script src="homescreen-link.js?v=0.14.1"></script><link rel="stylesheet" href="style.css?v=0.14.52"><link rel="stylesheet" href="dashboard-order-cards.css?v=0.13.46"><script src="app.js?v=0.14.52" defer></script><script src="filament-quick-ui.js?v=0.13.55" defer></script><script src="filament-stats-ui.js?v=0.14.37" defer></script><script src="bambu-history-ui.js?v=0.14.38" defer></script><script src="farm-ui.js?v=0.14.52" defer></script><link rel="stylesheet" href="farm-ui.css?v=0.13.73"><script src="master-insights-ui.js?v=0.14.25" defer></script><script src="components-ui.js?v=0.13.61" defer></script><script src="catalog-3mf-info.js?v=0.14.52" defer></script><script src="priority-ui.js?v=0.13.72" defer></script><script src="production-pool-ui.js?v=0.13.75" defer></script><link rel="stylesheet" href="production-pool.css?v=0.13.75"><script src="economics-ui.js?v=0.14.52" defer></script><script src="import-ui.js" defer></script><script src="local-orders-ui.js?v=0.13.67" defer></script><script src="dialog-behavior.js?v=0.13.16" defer></script><script src="order-zoom-ui.js?v=0.13.72" defer></script><script src="stock-orders-ui.js?v=0.13.72" defer></script><script src="filament-planner-ui.js?v=0.14.38" defer></script><script src="filament-purchases-ui.js?v=0.13.32" defer></script><link rel="stylesheet" href="filament-purchases.css?v=0.13.43"><link rel="stylesheet" href="filament-planner.css?v=0.13.5"><script src="power-safety-ui.js?v=0.14.46" defer></script><script src="tablet-devices-ui.js?v=0.14.21" defer></script><link rel="stylesheet" href="power-safety-ui.css?v=0.13.84"><script src="test-management.js?v=0.14.50" defer></script><script src="room-climate-ui.js?v=0.14.49" defer></script></head>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Print &amp; Pulse · Lager</title><script src="homescreen-link.js?v=0.14.1"></script><link rel="stylesheet" href="style.css?v=0.14.52"><link rel="stylesheet" href="dashboard-order-cards.css?v=0.13.46"><script src="app.js?v=0.14.52-cleanup" defer></script><script src="filament-quick-ui.js?v=0.13.55" defer></script><script src="filament-stats-ui.js?v=0.14.37" defer></script><script src="bambu-history-ui.js?v=0.14.38" defer></script><script src="farm-ui.js?v=0.14.52" defer></script><link rel="stylesheet" href="farm-ui.css?v=0.13.73"><script src="master-insights-ui.js?v=0.14.52-cleanup" defer></script><script src="components-ui.js?v=0.14.52-cleanup" defer></script><script src="catalog-3mf-info.js?v=0.14.52" defer></script><script src="priority-ui.js?v=0.14.52-cleanup" defer></script><script src="production-pool-ui.js?v=0.13.75" defer></script><link rel="stylesheet" href="production-pool.css?v=0.13.75"><script src="import-ui.js" defer></script><script src="local-orders-ui.js?v=0.13.67" defer></script><script src="dialog-behavior.js?v=0.13.16" defer></script><script src="order-zoom-ui.js?v=0.13.72" defer></script><script src="stock-orders-ui.js?v=0.14.52-cleanup" defer></script><script src="filament-planner-ui.js?v=0.14.38" defer></script><script src="filament-purchases-ui.js?v=0.13.32" defer></script><link rel="stylesheet" href="filament-purchases.css?v=0.13.43"><link rel="stylesheet" href="filament-planner.css?v=0.13.5"><script src="power-safety-ui.js?v=0.14.46" defer></script><script src="tablet-devices-ui.js?v=0.14.21" defer></script><link rel="stylesheet" href="power-safety-ui.css?v=0.13.84"><script src="test-management.js?v=0.14.50" defer></script><script src="room-climate-ui.js?v=0.14.49" defer></script></head>
 <body>
 <header><a class="brand" href="./" aria-label="Print &amp; Pulse Startseite"><img class="brand-logo" src="brand.svg" width="190" height="98" alt="Print &amp; Pulse – Designs mit Herz"></a><div class="theme-switch" role="group" aria-label="Darstellung wählen">
  <button type="button" class="theme-option" data-theme-mode="light" aria-label="Heller Modus" title="Hell" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button>
@@ -162,99 +162,6 @@
 <section id="pp-models-shell" hidden aria-label="Modelle"><div class="pp-models-head"><div><h2>Meine Modelle</h2><p>Meistgedruckte Modelle, Druckdateien und eure Erfahrungswerte an einem Ort.</p></div><div class="pp-model-actions"><button type="button" class="secondary" id="pp-model-advanced">Bisherige Modellverwaltung</button><button type="button" class="primary" id="pp-model-add" hidden>+ Dateilink hinzufügen</button></div></div><div class="pp-model-toolbar"><input type="search" id="pp-model-search" placeholder="Modell suchen …" aria-label="Modell suchen"><div class="pp-model-filters"><label>Zeitraum <select id="pp-model-period"><option value="all">Gesamt</option><option value="30">30 Tage</option><option value="7">7 Tage</option></select></label><label>Sortierung <select id="pp-model-sort"><option value="popular">Meistgedruckt</option><option value="recent">Zuletzt gedruckt</option><option value="abc">Alphabetisch</option></select></label></div><span id="pp-model-count" class="hint"></span></div><div class="pp-model-history-status"><span id="pp-model-history-status" class="hint">Druckhistorie wird geladen …</span><button type="button" class="secondary small" id="pp-model-history-link">Cloud-Drucke zuordnen</button><button type="button" class="secondary small" id="pp-model-refresh">Aktualisieren</button></div><div id="pp-model-grid" class="pp-model-grid"><p class="hint">Modelle werden geladen …</p></div><dialog id="pp-model-detail-dialog"><div class="dialog-heading"><h2 id="pp-model-detail-title">Modell</h2><button type="button" class="icon-button" id="pp-model-detail-close" aria-label="Schließen">×</button></div><div id="pp-model-detail-content"></div></dialog><dialog id="pp-model-note-dialog"><div class="dialog-heading"><h2 id="pp-model-note-title">Druckerfahrung</h2><button type="button" id="pp-model-note-close" class="icon-button" aria-label="Schließen">×</button></div><form id="pp-model-note-form" class="pp-model-note-form"><label>Kategorie<select id="pp-model-note-category"><option value="proven">Bewährt</option><option value="problem">Problem</option><option value="improvement">Verbesserung</option><option value="general">Allgemein</option></select></label><label>Drucker (optional)<select id="pp-model-note-printer"></select></label><label>Erfahrung, Einstellungen oder Fehler<textarea id="pp-model-note-text" maxlength="4000" rows="5" required placeholder="Was hat gut funktioniert? Was sollte beim nächsten Druck anders sein?"></textarea></label><p class="hint" id="pp-model-note-message"></p><button class="primary" type="submit" id="pp-model-note-save">Speichern</button></form></dialog></section>
 <section id="catalog-shell" class="catalog-shell" hidden><div class="filament-head"><div><span class="eyebrow">PRODUKTE &amp; DRUCKDATEIEN</span><h2>Meine Modelle</h2><p>Produkte auswählen, Druckdateien ansehen und mit einem Klick im passenden Slicer öffnen.</p></div></div><div class="pp-catalog-toolbar"><label class="filament-search"><span>⌕</span><input id="catalog-search" type="search" placeholder="Produkt suchen" aria-label="Modelle suchen"></label><div class="pp-catalog-view-switch" role="group" aria-label="Produktansicht"><button type="button" data-catalog-view="grid" aria-pressed="true" title="Kartenansicht">▦ <span>Karten</span></button><button type="button" data-catalog-view="list" aria-pressed="false" title="Listenansicht">☷ <span>Liste</span></button></div></div><div id="catalog-rows" class="catalog-rows pp-catalog-grid"></div></section>
 
-<section id="calculator-shell" class="econ-shell" hidden aria-label="3D-Druck Kostenrechner und Investitionen">
- <div class="filament-head"><div><span class="eyebrow">PRINT &amp; PULSE · WIRTSCHAFTLICHKEIT</span><h2>Deine Rechner</h2>
- <p>Verknüpft mit Modellen, Filamentpreisen, Druckprofilen und Druckerfreigaben. Keine doppelten Stammdaten.</p></div></div>
- <div class="econ-tabbar" role="group" aria-label="Rechnertyp">
-  <button type="button" data-econ-tab="cost" class="selected" aria-pressed="true">3D-Druck Kostenrechner</button>
-  <button type="button" data-econ-tab="invest" aria-pressed="false">Investitionsrechner</button>
- </div>
- <p id="econ-message" role="status" class="hint">Kalkulationen werden beim Öffnen geladen.</p>
- <div id="econ-cost-pane">
-  <div class="econ-columns econ-v2-columns">
-   <form id="econ-form" class="econ-panel econ-v2-input">
-    <div class="econ-panel-head"><h3>3D-Druck kalkulieren</h3><small id="econ-record">Noch nicht geladen</small></div>
-    <div class="econ-fields econ-main-fields">
-     <label>Produkt<select id="econ-product"></select></label>
-     <label>Variante<select id="econ-variant"><option value="">Standard / alle Varianten</option></select></label>
-     <label>Drucker<select id="econ-printer"></select></label>
-     <label>Verkaufskanal<select id="econ-channel"><option value="etsy">Etsy</option><option value="direct">Direktverkauf</option></select></label>
-    </div>
-    <h4>Filament der gesamten Druckcharge</h4>
-    <p class="hint">Suche nach Lagernummer, Farbe, Marke oder Farbcode. Spulenpreis aus dem Lager.</p>
-    <div id="econ-materials"></div><button type="button" id="econ-add-material" class="secondary small">+ Weitere Farbe</button>
-    <div class="econ-fields econ-primary-fields">
-     <label>Gedruckte Stückzahl<input name="batch_units" type="number" value="1" min="1" max="1000" step="1" inputmode="numeric"></label>
-     <label>Druckzeit der gesamten Charge<span class="econ-duration"><span><input id="econ-hours" type="number" value="0" min="0" max="166" step="1" aria-label="Stunden"><small>Stunden</small></span><span><input id="econ-minutes" type="number" value="0" min="0" max="59" step="1" aria-label="Minuten"><small>Minuten</small></span></span></label>
-    </div>
-    <details id="econ-extras" class="econ-v2-details"><summary>Weitere Kosten &amp; Verkaufsdetails <span>optional</span></summary>
-     <div class="econ-fields">
-      <label>Aktueller Artikelpreis (€ / Stück)<input name="selling_eur" type="number" min="0" step=".01" value="0"></label>
-      <label>Verkaufte Stückzahl<input name="sales_units" type="number" min="1" max="1000" step="1" value="1"></label>
-      <label>Anzahl Bestellungen<input name="orders_count" type="number" min="1" max="1000" step="1" value="1"></label>
-      <label>Etsy-Rabatt (%)<input name="discount_percent" type="number" min="0" max="100" step=".1" value="0"></label>
-      <label>Kunde zahlt Versand (€ / Bestellung)<input name="shipping_paid_eur" type="number" min="0" step=".01" value="0"></label>
-      <label>Eigene Versandkosten (€ / Bestellung)<input name="shipping_cost_eur" type="number" min="0" step=".01" value="0"></label>
-      <label class="econ-inline-check"><input name="shipping_free" type="checkbox"> Versand für Kunden kostenfrei</label>
-      <label>Verpackung (€ / verkauftes Stück)<input name="packaging_eur" type="number" min="0" step=".01" value="0"></label>
-      <label>Arbeitszeit (Min. / Stück)<input name="labor_minutes" type="number" min="0" step=".1" value="0"></label>
-      <label>Zusatzteile / sonstige Kosten (€ / Stück)<input name="other_eur" type="number" min="0" step=".01" value="0"></label>
-      <label class="econ-etsy-only">Offsite Ads<select name="offsite_percent" id="econ-offsite"><option value="0">Keine</option><option value="15">15 %</option><option value="12">12 %</option></select></label>
-      <label class="econ-etsy-only">Weitere Etsy-Gebühren (€ / Stück)<input name="additional_fee_eur" type="number" min="0" step=".01" value="0"></label>
-      <label class="econ-inline-check"><input name="overhead_enabled" type="checkbox"> Monatliche Fixkosten anteilig einrechnen</label>
-     </div>
-     <div class="econ-fees-box econ-etsy-only"><div class="econ-fees-top"><div><b>Etsy-Gebühren Deutschland</b><small id="econ-fees-checked">Gebührenstand wird geladen</small></div><button type="button" id="econ-fees-refresh" class="secondary small">Gebühren online prüfen</button></div><div id="econ-fees-status" class="econ-fees-status"></div></div>
-    </details>
-    <input type="hidden" name="power_watts" value="120"><input type="hidden" name="energy_eur_kwh" value=".35">
-    <input type="hidden" name="machine_eur_hour" value="0"><input type="hidden" name="labor_eur_hour" value="0">
-    <input type="hidden" name="etsy_percent" value="10.5"><input type="hidden" name="etsy_fixed_eur" value=".30">
-    <input type="hidden" name="listing_fee_eur" value=".18"><input type="hidden" name="units_per_order" value="1">
-    <div class="econ-save-actions"><button id="econ-save" type="submit" class="primary">Kalkulation speichern</button><button id="econ-catalog-save" type="button" class="secondary">Preis im Katalog vormerken</button></div>
-    <details class="econ-v2-details econ-approvals"><summary>Druckerfreigaben separat verwalten</summary>
-     <div id="econ-printer-checklist" class="econ-printer-checklist"></div>
-     <div class="econ-verification"><label>Testergebnis<select name="status"><option value="untested">Noch nicht getestet</option><option value="approved">Erfolgreich getestet · freigegeben</option><option value="issue">Nachbessern</option></select></label><label>Notizen<textarea name="notes" rows="2" maxlength="1000"></textarea></label></div>
-     <button id="econ-approval-save" type="button" class="secondary">Freigabe ausdrücklich speichern</button>
-    </details>
-   </form>
-   <aside class="econ-aside econ-v2-aside"><div class="econ-panel econ-v2-output">
-    <div class="econ-output-head"><span>Empfohlener Standardpreis / Stück</span><button id="econ-settings-open" type="button" class="secondary small">⚙ Einstellungen</button></div>
-    <div id="econ-price-main" class="econ-price-main">—</div>
-    <div id="econ-prices" class="econ-price-tiers"></div>
-    <h3>Kostenaufstellung</h3><div id="econ-results" aria-live="polite"></div>
-   </div><details class="econ-panel econ-v2-details"><summary>Freigegebene Drucker vergleichen</summary><div id="econ-comparison"></div></details></aside>
-  </div>
- </div>
- <dialog id="econ-cost-settings" class="econ-settings-dialog"><form id="econ-settings-form">
-  <div class="dialog-heading"><h2>Kosten-Einstellungen</h2><button type="button" data-econ-settings-close class="icon-button" aria-label="Schließen">×</button></div>
-  <p class="hint">Zentrale Standards – historische Kalkulationen werden nicht rückwirkend überschrieben.</p>
-  <div id="econ-settings-fields" class="econ-fields"></div><h3>Drucker – Strom, Abschreibung, Wartung</h3>
-  <label>Drucker auswählen<select id="econ-settings-printer"></select></label>
-  <div id="econ-printer-settings-fields" class="econ-fields"></div>
-  <div class="econ-save-actions"><button class="primary" type="submit">Einstellungen speichern</button><button type="button" class="secondary" data-econ-settings-close>Schließen</button></div>
- </form></dialog>
- <div id="econ-invest-pane" hidden>
-  <div class="econ-columns">
-   <form id="econ-invest-form" class="econ-panel">
-    <div class="econ-panel-head"><h3>Investition berechnen</h3><small id="econ-invest-edit-status">Neues Investitionsszenario</small></div>
-    <div class="econ-fields">
-     <label>Name des Szenarios<input name="name" maxlength="100" required placeholder="z. B. Dritter P1S"></label>
-     <label>Drucker<select name="printer"><option value="">Drucker offen</option></select></label>
-     <label>Anschaffung (€)<input name="purchase_eur" type="number" min="0" step="0.01" value="0"></label>
-     <label>Einrichtung / Zubehör (€)<input name="setup_eur" type="number" min="0" step="0.01" value="0"></label>
-     <label>Zusätzlich verkaufte Stück/Monat<input name="monthly_units" type="number" min="0" step="1" value="0"></label>
-     <label>Deckungsbeitrag je zusätzlichem Stück (€)<input name="contribution_eur" type="number" min="0" step="0.01" value="0"></label>
-     <label>Zusätzliche laufende Kosten/Monat (€)<input name="monthly_extra_eur" type="number" min="0" step="0.01" value="0"></label>
-    </div>
-    <label>Notizen<textarea name="notes" rows="2" maxlength="1000" placeholder="Druckkapazität, Wechselzeiten, Bestelllage …"></textarea></label>
-    <div class="econ-actions"><button type="submit" id="econ-invest-save" class="primary">Investition speichern</button>
-     <button type="button" id="econ-invest-new" class="secondary">Neues Szenario</button></div>
-   </form>
-   <aside class="econ-aside"><div class="econ-panel"><h3>Amortisation</h3><div id="econ-invest-result"></div>
-    <p class="hint">Die Anzahl zusätzlicher Verkäufe nicht mit der reinen theoretischen Druckkapazität verwechseln. Druckplattenwechsel und Nachfrage einplanen.</p></div></aside>
-  </div>
-  <div class="econ-panel"><h3>Gespeicherte Investitionen</h3><div id="econ-invest-list"></div></div>
- </div>
-</section>
 <section id="filament-shell" class="filament-shell" hidden aria-label="Filamentlager und Einkaufsliste">
  <div class="filament-head"><div><span class="eyebrow">SPULEN IM BLICK</span><h2>Dein Filamentlager</h2><p>Farben, Preise und Einkaufslinks an einem Ort. Eine Spule leer? Direkt auf die Einkaufsliste setzen.</p></div><div class="filament-head-buttons"><button id="filament-quick-top" type="button" class="primary">+ Rollen erfassen</button><button id="filament-add" type="button" class="secondary">+ Neue Farbe</button></div></div>
  <section id="bambu-history" class="filament-stats-panel bh-hero" aria-label="Bambu-Druckhistorie">

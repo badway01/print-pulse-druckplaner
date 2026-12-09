@@ -223,7 +223,6 @@ function setModel(data,resort=false){
  modelEpoch++;
  model=data;
  window.ppTestManagement?.renderModels();
- if(typeof economyLoaded!=='undefined'&&economyLoaded&&!$('econ-product').value)econRefresh();
  if(resort||!order.length)order=data.products.map(p=>p.id);
  else{
   const freshIds=new Set(data.products.map(p=>p.id));
@@ -533,7 +532,6 @@ function orderCardWorkLine(line,controlsOnly=false){
 ${controlsOnly?'':`  <div class="order-card-work-name" title="${esc(line.title+(variation?' · '+variation:''))}">
    <strong>${qty} × ${esc(orderShortProductTitle(line.title))}</strong>
    ${variation?`<small>${esc(variation)}</small>`:''}
-   ${typeof economyLoaded!=='undefined'&&economyLoaded?`<small class="order-printer-status">${esc(economicsPrinterText(line.listing_id,line.item_id||''))}</small>`:''}
   </div>`}
   <div class="order-card-work-controls">
    <span class="order-card-work-status ${state}">${esc(label)}</span>${button}
@@ -1378,10 +1376,11 @@ async function filamentAction(data,trigger=null){
  }
 }
 function showWorkspace(value){
+ if(value==='calculator')value='test-management';
  workspace=value;
  document.body.classList.toggle('tm-workspace-active',value==='test-management');
  document.body.classList.toggle('pp-models-active',value==='models');
- document.body.classList.toggle('pp-simple-workspace',!['production','stock','orders','queue','catalog','calculator'].includes(value));
+ document.body.classList.toggle('pp-simple-workspace',!['production','stock','orders','queue','catalog'].includes(value));
  for(const b of document.querySelectorAll('[data-workspace]')){const chosen=b.dataset.workspace===value;b.classList.toggle('selected',chosen);b.setAttribute('aria-pressed',String(chosen));}
  // Keep the selected tab in view without scrolling the entire page vertically.
  if(window.matchMedia('(max-width:759px)').matches){
@@ -1415,8 +1414,6 @@ function showWorkspace(value){
  $('printers-shell').hidden=value!=='printers';
  $('farm-shell').hidden=value!=='farm';
  $('filament-statistics').hidden=value!=='filament'||filamentView!=='colors';
- $('calculator-shell').hidden=value!=='calculator';
- if(value==='calculator'){if(typeof economyLoaded!=='undefined'&&economyLoaded)econRefresh();else loadEconomics();}
  if(value==='catalog'){renderCatalog();loadPrintTools();}
  if(value==='filament'){loadFilaments();window.ppFilamentStats?.refresh?.();window.ppBambuHistory?.refresh?.();window.ppFilamentForecast?.refresh?.(true);}
  if(value!=='printers')closePrinterDetails();
@@ -1723,7 +1720,7 @@ function toolSummary(p){
  const files=printTools.files.filter(r=>!r.is_history&&r.listing_id===p.id);
  const preferred=profiles.find(r=>r.variant_id===(selectedVariants.get(p.id)||'')&&r.printer==='H2D No1')||profiles.find(r=>r.variant_id===''&&r.printer==='H2D No1')||profiles[0];
  const colors=preferred?.colors||[];
- return '<div class="master-card-row"><button type="button" class="secondary small" data-econ-open="'+esc(p.id)+'">€ Kalkulieren</button><button type="button" class="secondary small" data-master-open="'+esc(p.id)+'">▣ 3MF &amp; Farben'+(files.length?' · '+files.length:'')+'</button>'
+ return '<div class="master-card-row"><button type="button" class="secondary small" data-master-open="'+esc(p.id)+'">▣ 3MF &amp; Farben'+(files.length?' · '+files.length:'')+'</button>'
   +(colors.length?'<div class="master-card-colors" title="'+esc(preferred.printer)+'">'+colors.map(f=>'<span class="master-chip" title="'+esc(f.slot+' · '+f.brand+' '+f.color)+'"><span class="filament-swatch" style="background:'+esc(f.hex)+'"></span><b>'+esc(f.code||f.color)+'</b></span>').join('')+'</div>':'')+'</div>';
 }
 function renderCatalog(){
@@ -1736,8 +1733,8 @@ function renderCatalog(){
   const profiles=printTools.profiles.filter(f=>f.listing_id===p.id).length;
   const img=thumbnail(p.image);
   return '<article class="catalog-item" data-catalog-item="'+esc(p.id)+'">'+(img?'<img src="'+esc(img)+'" alt="" loading="lazy">':'<div class="catalog-placeholder">P+</div>')+
-   '<div><b>'+esc(p.title)+'</b><small>'+files+' Masterdatei(en) · '+profiles+' Druckprofil(e)</small><small>'+esc(typeof economicsPrinterText==='function'?economicsPrinterText(p.id):'Druckerfreigaben werden geladen')+'</small>'+
-    (typeof economicsCatalogPriceText==='function'&&economicsCatalogPriceText(p.id)?'<small class="econ-catalog-hint">'+esc(economicsCatalogPriceText(p.id))+'</small>':'')+'</div><button type="button" class="secondary small" data-econ-open="'+esc(p.id)+'">Kalkulieren</button><button type="button" class="secondary small" data-master-open="'+esc(p.id)+'">3MF &amp; Belegung</button></article>';
+   '<div><b>'+esc(p.title)+'</b><small>'+files+' Masterdatei(en) · '+profiles+' Druckprofil(e)</small>'+
+    '</div><button type="button" class="secondary small" data-master-open="'+esc(p.id)+'">3MF &amp; Belegung</button></article>';
  }).join(''):'<p class="hint">Kein aktives Produkt passt zur Suche.</p>');
 }
 let masterToolsLoading=false;
