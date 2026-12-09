@@ -307,7 +307,34 @@ function plannerCoverage(allocations,raw){
  const baseline=Math.max(raw,...allocations.map(a=>N(a.baseline)));
  return Math.max(0,total-Math.max(0,baseline-raw));
 }
-function centralPlan(snapshot,data,tools,queue,ignored={}){
+function allocationTransaction(row){
+ try{const id=JSON.parse(row.id);return JSON.stringify(id.slice(0,2));}catch{return row.id;}
+}
+function mergeEquivalentGroups(groups,pairs=[]){
+ const out=new Map(groups.map(g=>[g.key,g]));
+ for(const pair of pairs||[]){
+  const a=out.get(pair.left_key),b=out.get(pair.right_key);
+  const aOK=!a||colorName(a.color)===pair.left_color,bOK=!b||colorName(b.color)===pair.right_color;
+  if(!aOK||!bOK)continue;
+  const meta={equivalence:pair};
+  if(a&&b){
+   // Two components on the same Etsy position may both be necessary.
+   // Never silently deduplicate them or allocate one physical unit twice.
+   const positions=new Set(a.rows.map(allocationTransaction));
+   if(b.rows.some(r=>positions.has(allocationTransaction(r))))continue;
+   const rows=[...a.rows,...b.rows].sort((x,y)=>x.due-y.due);
+   out.set(a.key,{...a,...meta,title:pair.label,product:pair.label,color:a.color||b.color,
+    qty:a.qty+b.qty,raw:a.raw+b.raw,covered:a.covered+b.covered,due:Math.min(a.due,b.due),rows,
+    equivalentSources:[a,b]});
+   out.delete(b.key);
+  }else if(a||b){
+   const g=a||b;
+   out.set(g.key,{...g,...meta});
+  }
+ }
+ return [...out.values()].sort((a,b)=>a.due-b.due||a.title.localeCompare(b.title,'de'));
+}
+function centralPlan(snapshot,data,tools,queue,ignored={},equivalences=[]){
  const byKey=new Map();
  for(const group of data.groups){
   if(group.warning||!group.qty)continue;
@@ -322,7 +349,7 @@ function centralPlan(snapshot,data,tools,queue,ignored={}){
   }
   g.due=Math.min(g.due,group.due);
  }
- const urgent=[...byKey.values()].filter(g=>g.qty>0).sort((a,b)=>a.due-b.due||a.title.localeCompare(b.title,'de'));
+ const urgent=mergeEquivalentGroups([...byKey.values()].filter(g=>g.qty>0),equivalences);
  const forecast=salesCandidates(snapshot,tools,data.groups,{}, {},true).map(g=>({...g,key:recommendationKey(g),forecast:true,qty:Math.max(1,Math.min(50,Math.ceil(salesRank(g.sale)*2))),rows:[]}))
   .map(g=>({...g,qty:Math.max(0,g.qty-queue.filter(q=>q.group_key===g.key&&q.state==='have'&&!(q.allocations||[]).length&&q.ended>Date.now()/1000-86400).reduce((n,q)=>n+N(q.qty),0))}))
   .filter(g=>g.qty>0&&!ignored[g.key]&&!queue.some(q=>q.group_key===g.key&&(q.state==='active'||(!(q.allocations||[]).length&&q.state==='finished'&&q.ended>Date.now()/1000-86400))))
@@ -382,7 +409,7 @@ function sortModels(products,library,period,sort){
 }
 
 function orderPositions(lines,expanded=false){return {first:lines.slice(0,1),extra:expanded?lines.slice(1):[],remaining:Math.max(0,lines.length-1)};}
-if(typeof module!=='undefined'&&module.exports){module.exports={groupShippingCards,cloudFileName,cloudFilePrinter,matchingCloudFiles,haveAmount,modelPeriod,sortModels,centralPlan,plannerCoverage,plannerAllocations,setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink,cloudScopeKey,parseCloudKey,resolveCloudLink,cloudVariants};return;}
+if(typeof module!=='undefined'&&module.exports){module.exports={mergeEquivalentGroups,groupShippingCards,cloudFileName,cloudFilePrinter,matchingCloudFiles,haveAmount,modelPeriod,sortModels,centralPlan,plannerCoverage,plannerAllocations,setInfo,demand,options,makePlan,colorName,orderPositions,salesNumbers,salesRank,salesCandidates,addSalesJobs,simplePlan,recommendationKey,cloudKey,validCloudLink,cloudScopeKey,parseCloudKey,resolveCloudLink,cloudVariants};return;}
 const $t=id=>document.getElementById(id);
 let search='',orderFilter='all',orderSort='ship';
 let ignoredSales={};
@@ -435,7 +462,40 @@ function groupLabel(g){
  return title+(color&&!colorName(title).endsWith(colorName(color))?' '+color:'');
 }
 function candidateByKey(key){return [...(lastPlan?.urgent||[]),...(lastPlan?.forecast||[])].find(g=>g.key===key);}
-function groupFiles(g){return matchingCloudFiles(g,cloudStore||snapshot?.production_cloud_links||{},[...managerPrinters().map(p=>p.id),'P1S']);}
+function groupFiles(g){
+ const links=cloudStore||snapshot?.production_cloud_links||{},printers=[...managerPrinters().map(p=>p.id),'P1S'];
+ const sources=g.equivalentSources||[g],found=new Map();
+ if(g.equivalence&&sources.length===1){
+  const pair=g.equivalence,other=g.key===pair.left_key?pair.right_key:pair.left_key;
+  const [listingId,partId,variant]=JSON.parse(other);
+  sources.push({listingId,partId,color:partId?variant:'',variants:new Set([variant])});
+ }
+ for(const source of sources)for(const f of matchingCloudFiles(source,links,printers)){
+  if(!found.has(f.url))found.set(f.url,{url:f.url,printers:[],keys:[]});
+  const row=found.get(f.url);row.printers=[...new Set([...row.printers,...f.printers])];row.keys=[...new Set([...row.keys,...f.keys])];
+ }
+ return [...found.values()];
+}
+function equivalentCandidates(g){
+ const used=new Set((production?.equivalences||[]).flatMap(p=>[p.left_key,p.right_key]));
+ const tx=new Set(g.rows.map(allocationTransaction));
+ return (lastPlan?.urgent||[]).filter(x=>x.key!==g.key&&!used.has(x.key)&&!x.rows.some(r=>tx.has(allocationTransaction(r)))&&(!colorName(x.color)||!colorName(g.color)||colorName(x.color)===colorName(g.color)));
+}
+function openEquivalence(key){
+ const g=candidateByKey(key);if(!g||g.forecast)return;
+ const candidates=equivalentCandidates(g);
+ modal('Gleiches Druckmodell verknüpfen','<p><b>'+esc(groupLabel(g))+'</b></p><p class="hint">Nur identische physische Teile derselben Größe, Farbe und desselben Materials verknüpfen. Bei fehlender Farbangabe musst du die Übereinstimmung selbst prüfen. Die Bestellungen bleiben getrennt.</p>'+
+ (candidates.length?'<div class="pm-equivalence-list">'+candidates.map(x=>'<button type="button" class="secondary" data-pm-link-target="'+esc(x.key)+'" data-source="'+esc(g.key)+'">'+esc(groupLabel(x))+' · '+x.qty+' offen</button>').join('')+'</div>':'<p class="hint">Kein anderer passender offener Bedarf. Teile derselben Bestellposition werden nicht automatisch zusammengelegt.</p>'));
+}
+function confirmEquivalence(source,target){
+ const a=candidateByKey(source),b=candidateByKey(target);
+ if(!a||!b||!equivalentCandidates(a).some(x=>x.key===target))return;
+ modal('Verknüpfung bestätigen','<p>'+esc(groupLabel(a))+' + '+esc(groupLabel(b))+'</p>'+
+ '<label>Gemeinsamer Modellname<input id="pm-equivalence-label" maxlength="160" value="'+esc(b.title)+'"></label>'+
+ '<label class="pm-equivalence-check"><input type="checkbox" id="pm-equivalence-confirm"> Beide Ausführungen sind physisch identisch, einschließlich Größe, Farbe und Material.</label>'+
+ '<p class="hint">'+(a.qty+b.qty)+' Teile bleiben benötigt. Kein Druckauftrag und keine Lagerbuchung werden gelöscht.</p>'+
+ '<button type="button" class="tm-open" data-pm-link-save="'+esc(target)+'" data-source="'+esc(source)+'">Verknüpfen und speichern</button>');
+}
 function filePrinterLabel(files){
  const names=[...new Set(files.flatMap(f=>f.printers))];
  const family=names.includes('P1S Old')&&names.includes('P1S New');
@@ -452,6 +512,7 @@ function managerMore(key){
  modal(g.product||groupLabel(g),'<p>'+g.qty+' Stück '+(g.forecast?'empfohlen':'noch offen')+'</p>'+
  '<div class="tm-simple-job"><button type="button" class="secondary" data-pm-have-count="'+esc(key)+'"'+disabled+'>Vorhandene Menge eintragen (optional)</button>'+
  '<button type="button" class="secondary" data-pm-file="'+esc(key)+'">Druckdateien verwalten</button>'+
+ (!g.forecast?(g.equivalence?'<button type="button" class="secondary" data-pm-unlink="'+esc(g.equivalence.left_key)+'">Modellverknüpfung lösen</button>':'<button type="button" class="secondary" data-pm-link-model="'+esc(key)+'"'+disabled+'>Gleiches Druckmodell verknüpfen</button>'):'')+
  '<button type="button" class="secondary" data-pm-pick="'+esc(key)+'"'+disabled+'>Druckstart manuell melden</button></div>'+
  '<p class="hint">Das Öffnen einer Datei startet keinen Druck und reserviert keine Stückzahl.</p>');
 }
@@ -492,7 +553,7 @@ function managerCard(g,priority=null){
  '<div class="pm-card-meta"><small>'+esc(g.forecast?'Verkaufstrend':deadline(g.due))+'</small>'+(priority!==null?'<small>Priorität '+String(priority).padStart(2,'0')+'</small>':'<small>Empfehlung</small>')+'</div>'+
  '<div class="pm-card-title" title="'+esc(g.title||name)+'"><span class="pm-card-qty">'+g.qty+' ×</span><strong>'+esc(title)+'</strong></div>'+
  '<div class="pm-card-variant" title="'+esc(color)+'">'+(color?colorDot(color)+esc(color):'<span class="pm-card-neutral">Standard / ohne Farbangabe</span>')+'</div>'+
- '<p class="pm-card-info" title="'+esc(best?'Erfahrung: '+best[0]+' · '+best[1].success+' erfolgreiche Drucke':'')+'">'+esc(active?active+' in Produktion · '+g.qty+' offen':g.forecast?'Vorschlag für Nachproduktion':new Set(g.rows.map(r=>r.orderId)).size+' Bestellung(en) · '+(g.covered?g.covered+' bereits abgedeckt':'offener Bedarf'))+'</p>'+
+ '<p class="pm-card-info" title="'+esc(best?'Erfahrung: '+best[0]+' · '+best[1].success+' erfolgreiche Drucke':'')+'">'+esc(active?active+' in Produktion · '+g.qty+' offen':g.forecast?'Vorschlag für Nachproduktion':new Set(g.rows.map(r=>r.orderId)).size+' Bestellung(en) · '+(g.equivalentSources?'gemeinsames Druckmodell':g.covered?g.covered+' bereits abgedeckt':'offener Bedarf'))+'</p>'+
  '<div class="pm-card-files"><small title="'+esc(filePrinterLabel(files))+'">'+esc(files.length?filePrinterLabel(files)||'Druckdatei hinterlegt':'Noch keine passende iCloud-Datei')+'</small>'+managerFileAction(g,files)+'</div>'+
  '<div class="pm-card-actions"><button type="button" data-pm-have="'+esc(g.key)+'"'+disabled+'>Haben wir genug</button>'+(g.forecast?'<button type="button" data-pm-skip="'+esc(g.key)+'">Heute nicht</button>':'<button type="button" data-pm-details="'+esc(g.key)+'">Bestellung</button>')+'<button type="button" class="pm-more" data-pm-more="'+esc(g.key)+'" aria-label="Weitere Aktionen für '+esc(name)+'" title="Weitere Aktionen">⋯</button></div></article>';
 }
@@ -502,7 +563,7 @@ function render(){
  const data=demand(snapshot,settings,{});lastDemand=data;
  const queue=production?.queue||[];
  const ignored=Object.fromEntries(Object.entries(ignoredSales).filter(([,day])=>day===salesDay()));
- lastPlan=centralPlan(snapshot,data,tools||{},queue,ignored);
+ lastPlan=centralPlan(snapshot,data,tools||{},queue,ignored,production?.equivalences||[]);
  const fresh=Boolean(!errors.status&&snapshot.authorized&&snapshot.last_sync&&Date.now()/1000-Number(snapshot.last_sync)<3600&&!snapshot.sync?.error);
  const active=queue.filter(q=>q.state==='active'),closed=queue.filter(q=>q.state!=='active');
  const statusLine='<div class="tm-compact-status"><span>● Etsy '+(fresh?'aktuell':'Abgleich prüfen')+'</span><span>6 Farmdrucker + 2 Zusatzdrucker</span><span>'+lastPlan.urgent.reduce((n,g)=>n+g.qty,0)+' Teile offen</span><span>'+active.reduce((n,q)=>n+q.qty,0)+' in Produktion</span></div>';
@@ -615,6 +676,14 @@ async function saveCloud(printer,button){
 function handleClick(e){
  const b=e.target.closest('button');if(!b)return;
 
+ if(b.dataset.pmLinkModel!==undefined){openEquivalence(b.dataset.pmLinkModel);return;}
+ if(b.dataset.pmLinkTarget!==undefined){confirmEquivalence(b.dataset.source,b.dataset.pmLinkTarget);return;}
+ if(b.dataset.pmLinkSave!==undefined){
+  const a=candidateByKey(b.dataset.source),x=candidateByKey(b.dataset.pmLinkSave);
+  if(!a||!x||!equivalentCandidates(a).some(g=>g.key===x.key)||!$t('pm-equivalence-confirm')?.checked){flash('Bitte identische Ausführungen bestätigen.',true);return;}
+  managerWrite({action:'link-model',left_key:a.key,right_key:x.key,left_color:colorName(a.color),right_color:colorName(x.color),label:$t('pm-equivalence-label').value,confirmed:true},b);return;
+ }
+ if(b.dataset.pmUnlink!==undefined){if(confirm('Verknüpfung lösen? Bestellungen und bisherige Produktionsbestätigungen bleiben erhalten.'))managerWrite({action:'unlink-model',left_key:b.dataset.pmUnlink},b);return;}
  if(b.dataset.pmMore!==undefined){managerMore(b.dataset.pmMore);return;}
  if(b.dataset.pmPick!==undefined){picker(b.dataset.pmPick);return;}
  if(b.dataset.pmPrinter!==undefined){choosePrinter(b.dataset.pmPrinter);return;}
@@ -880,13 +949,38 @@ async function enterModels(){
  }catch(e){if(workspace==='models')flash('iCloud-Dateilinks: '+String(e.message||e),true);}
 }
 $t('pp-model-search').addEventListener('input',renderModels);
-$t('pp-model-period').addEventListener('change',renderModels);
-$t('pp-model-sort').addEventListener('change',renderModels);
+function setModelFilter(key,value,persist=true){
+ const choices={period:['all','30','7'],sort:['popular','recent','abc']};
+ if(!choices[key]?.includes(value))return;
+ $t('pp-model-'+key).value=value;
+ document.querySelectorAll('[data-model-filter="'+key+'"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.value===value)));
+ if(persist)try{localStorage.setItem('pp-model-'+key,value);}catch{}
+ renderModels();
+}
+for(const key of ['period','sort']){
+ let value=$t('pp-model-'+key).value;
+ try{value=localStorage.getItem('pp-model-'+key)||value;}catch{}
+ setModelFilter(key,value,false);
+}
+document.querySelectorAll('[data-model-filter]').forEach(b=>b.addEventListener('click',()=>setModelFilter(b.dataset.modelFilter,b.dataset.value)));
+$t('pp-model-period').addEventListener('change',()=>setModelFilter('period',$t('pp-model-period').value));
+$t('pp-model-sort').addEventListener('change',()=>setModelFilter('sort',$t('pp-model-sort').value));
 $t('pp-model-refresh').addEventListener('click',async ()=>{
- const b=$t('pp-model-refresh');if(b.disabled)return;b.disabled=true;
- try{const result=await api('bambu-history',{action:'sync'});if(result.message)flash(result.message,!result.ok);}
- catch(e){flash(String(e.message||e),true);}
- finally{b.disabled=false;enterModels();}
+ const b=$t('pp-model-refresh'),status=$t('pp-model-sync-result');
+ if(b.disabled)return;b.disabled=true;b.textContent='↻ Abgleich läuft …';status.textContent='Cloud-Historie wird aktualisiert.';
+ const before=modelLibrary;
+ const ctl=new AbortController(),timeout=setTimeout(()=>ctl.abort(),45000);
+ try{
+  const result=await api('bambu-history',{action:'sync'},ctl.signal);
+  if(result.ok===false)throw Error(result.message||'Cloud-Abgleich nicht abgeschlossen.');
+  const epoch=++modelLibraryEpoch;
+  const fresh=await api('model-library',undefined,ctl.signal);
+  if(epoch===modelLibraryEpoch){modelLibrary=fresh;modelLibraryError='';}
+  const total=d=>Object.values(d?.models||{}).reduce((n,m)=>n+(m.periods?.all?.success||0),0);
+  status.textContent='Abgleich abgeschlossen · '+total(fresh)+' zugeordnete Drucke'+(before?' · '+(total(fresh)-total(before)>=0?'+':'')+(total(fresh)-total(before))+' Änderung':'')+' · '+fresh.unmapped+' noch offen.';
+  renderModels();
+ }catch(e){status.textContent=e.name==='AbortError'?'Keine rechtzeitige Bestätigung. Erneut abgleichen.':String(e.message||e);flash(status.textContent,true);}
+ finally{clearTimeout(timeout);b.disabled=false;b.textContent='↻ Historie abgleichen';}
 });
 $t('pp-model-history-link').addEventListener('click',()=>{showHistory=true;showWorkspace('test-management');});
 $t('pp-model-grid').addEventListener('toggle',e=>{

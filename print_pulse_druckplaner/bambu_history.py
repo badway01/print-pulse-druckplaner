@@ -49,6 +49,9 @@ def schema(db):
         category TEXT NOT NULL, printer TEXT NOT NULL, text TEXT NOT NULL,
         created INTEGER NOT NULL, updated INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS pp_model_notes_listing ON pp_model_notes(listing_id);
+      CREATE TABLE IF NOT EXISTS pp_model_equivalences(
+        left_key TEXT PRIMARY KEY, right_key TEXT NOT NULL UNIQUE,
+        left_color TEXT NOT NULL, right_color TEXT NOT NULL, label TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS pp_production_learning(
         title TEXT NOT NULL, cloud_printer TEXT NOT NULL, signature TEXT NOT NULL,
         group_key TEXT NOT NULL, printer TEXT NOT NULL, units INTEGER NOT NULL,
@@ -615,6 +618,43 @@ def production_history(db,connected=False):
             'unmapped':sum(1 for g in groups.values() if not g['mapping'] and g['success']),
             'history_limited':len(groups)>300}
 
+def model_equivalences(db):
+    return [dict(r) for r in db.execute("SELECT * FROM pp_model_equivalences ORDER BY left_key")]
+
+
+def mutate_equivalence(db,data):
+    action=data.get("action")
+    left=production_key(data.get("left_key"))
+    if action=="unlink-model":
+        db.execute("DELETE FROM pp_model_equivalences WHERE left_key=? OR right_key=?",(left,left))
+        return
+    right=production_key(data.get("right_key"))
+    if json.loads(left)==json.loads(right) or data.get("confirmed") is not True:
+        raise ValueError("Gleiche Ausführung, Größe, Farbe und Material ausdrücklich bestätigen.")
+    # Exact scopes only. A scope cannot participate in two pairs or chains.
+    for key in (left,right):
+        lid,part,variant=json.loads(key)
+        if variant=="*":raise ValueError("Bitte eine konkrete Ausführung wählen.")
+        if not db.execute("SELECT 1 FROM stock_listings WHERE id=?",(lid,)).fetchone():
+            raise ValueError("Modell nicht mehr vorhanden.")
+        if part:
+            valid=db.execute("SELECT 1 FROM pp_components WHERE id=? AND listing_id=?",(part,lid)).fetchone()
+        else:
+            valid=db.execute("SELECT 1 FROM stock_items WHERE id=? AND listing_id=?",(variant,lid)).fetchone()
+        if not valid:raise ValueError("Ausführung nicht mehr vorhanden.")
+        if db.execute("SELECT 1 FROM pp_model_equivalences WHERE left_key=? OR right_key=?",(key,key)).fetchone():
+            raise ValueError("Ausführung ist bereits verknüpft. Zuerst bisherige Verknüpfung lösen.")
+    colors=[data.get(k) for k in ("left_color","right_color")]
+    if any(not isinstance(c,str) or len(c)>120 for c in colors):
+        raise ValueError("Ungültige Farbe.")
+    if all(colors) and colors[0]!=colors[1]:
+        raise ValueError("Unterschiedliche Farben bleiben getrennt.")
+    label=data.get("label")
+    if not isinstance(label,str) or not label.strip() or len(label)>160:
+        raise ValueError("Gemeinsamen Modellnamen eingeben.")
+    db.execute("INSERT INTO pp_model_equivalences VALUES(?,?,?,?,?)",(left,right,*colors,label.strip()))
+
+
 def production_overview(db,connected=False):
     queue=production_queue(db)
     try:
@@ -623,10 +663,12 @@ def production_overview(db,connected=False):
         logging.getLogger(__name__).exception("Optionale Produktionshistorie konnte nicht gelesen werden")
         history={'connected':connected,'sync':{},'learned':{},'history':[],
                  'unmapped':None,'history_error':'Druckhistorie momentan nicht verfügbar.'}
-    return {'queue':queue,**history}
+    return {'queue':queue,'equivalences':model_equivalences(db),**history}
 
 def production_mutate(db,data):
     action=data.get('action')
+    if action in ('link-model','unlink-model'):
+        return mutate_equivalence(db,data)
     if action=='map':
         job=db.execute('SELECT * FROM pp_bambu_jobs WHERE id=?',(str(data.get('job_id','')),)).fetchone()
         if not job or job['status']!=2:raise ValueError('Erfolgreichen Cloud-Druck auswählen.')

@@ -151,3 +151,17 @@ assert.equal(cloudFilePrinter(sample+'ExampleX2D'),'X2D');
  assert.deepEqual(sortModels(models,lib,'all','recent').map(p=>p.id),['a','b','c']);
  assert.deepEqual(sortModels(models,lib,'7','recent').map(p=>p.id),['b','c','a']);
 }
+
+{
+ const {mergeEquivalentGroups,plannerAllocations}=require('../print_pulse_druckplaner/web/test-management.js');
+ const a={key:'a',title:'Schale',color:'Beige',qty:1,raw:1,covered:0,due:1,rows:[{id:'["o1","t1","a","beige"]',qty:1,baseline:1,due:1}]};
+ const b={key:'b',title:'Halter',color:'',qty:1,raw:1,covered:0,due:2,rows:[{id:'["o2","t2","",""]',qty:1,baseline:1,due:2}]};
+ const pair={left_key:'a',right_key:'b',left_color:'beige',right_color:'',label:'Scrunchie-Schale'};
+ const result=mergeEquivalentGroups([a,b],[pair]);
+ assert.equal(result.length,1);assert.equal(result[0].qty,2);
+ assert.equal(result[0].due,1);assert.equal(plannerAllocations(result[0],2).length,2);
+ assert.equal(mergeEquivalentGroups([a,{...b,color:'Schwarz'}],[pair]).length,2);
+ assert.equal(mergeEquivalentGroups([a,{...b,rows:[{id:'["o1","t1","b",""]'}]}],[pair]).length,2);
+ assert.equal(mergeEquivalentGroups([b],[pair])[0].equivalence.label,pair.label);
+ assert.equal(a.qty,1);
+}

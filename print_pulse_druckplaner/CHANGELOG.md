@@ -1,3 +1,10 @@
+## Nächstes Update – Moderne Modellfilter und gemeinsame Druckmodelle
+
+- Zeitraum und Sortierung über direkte Auswahlbuttons, sofortige Umsortierung und gespeicherte Auswahl pro Browser.
+- Sichtbarer Historienabgleich mit Fortschrittsanzeige, bestätigtem Ergebnis und Anzahl zugeordneter/offener Drucke.
+- Identische konkrete Modellausführungen aus verschiedenen Bestellungen lassen sich im Druckmanager ausdrücklich verknüpfen und wieder trennen. Beide Mengen und ursprüngliche Bestellpositionen bleiben erhalten; gemeinsame iCloud-Dateien werden angeboten. Unterschiedliche bekannte Farben und Teile derselben Bestellposition werden nicht automatisch zusammengeführt.
+- Keine automatische rückwirkende Zusammenlegung von Druckstatistik, Materialprofilen oder Lagerbeständen. Vorgefertigtes ARM64-Image und vollständige Sicherheitsprüfung bleiben unverändert.
+
 ## 0.14.55 – Automatische Modellzuordnung und Änderungsprotokoll
 
 - Modellstatistik gleicht erfolgreiche Cloud-Drucke zusätzlich mit gespeicherten Masterdateien und eindeutigen Modellnamen ab, auch wenn noch kein iCloud-Link hinterlegt ist.

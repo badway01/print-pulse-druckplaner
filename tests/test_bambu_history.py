@@ -16,6 +16,27 @@ class CloudHistory(unittest.TestCase):
         INSERT INTO filament_spools VALUES(1,'Bambu','PLA Basic','Weiß','#FFFFFF',2,1,1000,0);""")
         cloud.schema(self.db)
         self.now=int(dt.datetime(2026,12,5,tzinfo=dt.timezone.utc).timestamp())
+    def test_equivalent_models_persist_and_unlink_without_touching_queue(self):
+        self.db.executescript("""
+        CREATE TABLE stock_listings(id TEXT PRIMARY KEY);
+        CREATE TABLE stock_items(id TEXT,listing_id TEXT);
+        CREATE TABLE pp_components(id TEXT,listing_id TEXT);
+        INSERT INTO stock_listings VALUES('a'),('b');
+        INSERT INTO pp_components VALUES('part','a');
+        INSERT INTO stock_items VALUES('variant','b');
+        """)
+        data={"action":"link-model","left_key":'["a","part","beige"]',
+              "right_key":'["b","","variant"]',"left_color":"beige","right_color":"",
+              "label":"Schale","confirmed":True}
+        with self.assertRaises(ValueError):
+            cloud.production_mutate(self.db,dict(data,right_color="schwarz"))
+        cloud.production_mutate(self.db,data)
+        self.assertEqual(len(cloud.model_equivalences(self.db)),1)
+        with self.assertRaises(ValueError):cloud.production_mutate(self.db,data)
+        self.assertEqual(cloud.production_queue(self.db),[])
+        cloud.production_mutate(self.db,{"action":"unlink-model","left_key":data["right_key"]})
+        self.assertEqual(cloud.model_equivalences(self.db),[])
+
     def tearDown(self):
         self.db.close()
     def task(self,id=1,status=2):

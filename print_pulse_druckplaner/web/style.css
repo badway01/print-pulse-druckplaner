@@ -4224,3 +4224,18 @@ html[data-theme=dark] #pp-cloud-detection.detected{color:#9fe0b0}
 #pp-test-shell .pm-card-actions button:disabled{opacity:.5}
 #pp-test-shell .pm-card-actions .pm-more{font-size:22px;line-height:1;padding:0}
 @media(max-width:650px){#pp-test-shell .pm-demand-grid{grid-template-columns:1fr}}
+
+/* Model library filters, no native dropdowns. */
+.pp-model-filters{gap:12px;flex-wrap:wrap}
+.pp-model-segment{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pp-model-segment>span{font-size:11px;color:var(--muted);font-weight:650}
+.pp-model-segment-buttons{display:flex;align-items:stretch;gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px;flex-wrap:wrap}
+#pp-models-shell .pp-model-segment-buttons button{border:0;border-radius:7px;padding:8px 11px;background:transparent;color:var(--ink);font-size:12px;font-weight:650;min-height:34px}
+#pp-models-shell .pp-model-segment-buttons button[aria-pressed="true"]{background:#204e40;color:#fff}
+#pp-models-shell #pp-model-refresh{background:#204e40;color:#fff;border-color:#204e40}
+#pp-models-shell #pp-model-refresh:disabled{opacity:.7}
+#pp-model-sync-result{flex-basis:100%;margin:0}
+.pm-equivalence-list{display:grid;gap:8px}
+.pm-equivalence-check{display:flex;align-items:flex-start;gap:8px;margin:12px 0}
+.pm-equivalence-check input{width:auto;flex:none}
+@media(max-width:650px){.pp-model-toolbar,.pp-model-filters{align-items:flex-start;flex-direction:column}.pp-model-segment-buttons{flex-wrap:wrap}}
