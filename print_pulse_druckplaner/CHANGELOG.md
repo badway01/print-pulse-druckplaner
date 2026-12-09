@@ -1,4 +1,4 @@
-## Nächstes Update – Automatische Modellzuordnung und Änderungsprotokoll
+## 0.14.55 – Automatische Modellzuordnung und Änderungsprotokoll
 
 - Modellstatistik gleicht erfolgreiche Cloud-Drucke zusätzlich mit gespeicherten Masterdateien und eindeutigen Modellnamen ab, auch wenn noch kein iCloud-Link hinterlegt ist.
 - Namensbasierte Treffer werden separat gekennzeichnet und dienen ausschließlich der Modellstatistik; keine automatische Stückzahl, Materialbuchung oder Auftragsänderung. Mehrdeutige Namen bleiben offen.
