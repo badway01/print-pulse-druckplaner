@@ -1803,6 +1803,58 @@ def filament_barcode_bind(db,raw,fid):
     if old and old['filament_id']!=fid: raise ValueError('Barcode ist bereits einer anderen Farbe zugeordnet.')
     db.execute('INSERT OR IGNORE INTO pp_filament_barcodes(code,filament_id) VALUES(?,?)',(code,fid))
 
+def next_internal_filament_code(db):
+    seq=db.execute('SELECT last_number FROM pp_internal_filament_sequence WHERE id=1').fetchone()
+    numbers=[int(m.group(1)) for row in db.execute('SELECT internal_code FROM filament_spools') if (m:=re.fullmatch(r'I-([0-9]{3,})',row['internal_code'] or ''))]
+    return 'I-%03d'%(max([seq[0] if seq else 0,*numbers])+1)
+
+def filament_detail(fid,period):
+    with connect() as db:
+        spool=db.execute('SELECT * FROM filament_spools WHERE id=?',(fid,)).fetchone()
+        if not spool: raise ValueError('Filament nicht gefunden.')
+        now=int(time.time())
+        since=bambu_history.calendar_since(int(period),now) if period!='all' else 0
+        all_spools=bambu_history.inventory(db)
+        mappings=bambu_history.saved_mappings(db)
+        overrides=bambu_history.job_mappings(db)
+        jobs={}
+        for jid,ended,c,m,g in bambu_history.usage_rows(db,since,now,with_job=True):
+            f,_=bambu_history.resolve(jid,c,m,all_spools,mappings,overrides)
+            if f and f['id']==fid:
+                jobs[jid]=jobs.get(jid,0)+g
+        models={};printers={}
+        for jid,g in jobs.items():
+            j=db.execute('SELECT title,printer FROM pp_bambu_jobs WHERE id=?',(jid,)).fetchone()
+            for group,key in ((models,j['title'] or 'Unbenannt'),(printers,j['printer'] or 'Unbekannt')):
+                item=group.setdefault(key,{'name':key,'jobs':0,'grams':0})
+                item['jobs']+=1;item['grams']+=g
+        history=[dict(r) for r in db.execute("""SELECT q.quantity,q.unit_price_cents AS cents,
+          COALESCE(q.total_price_cents,q.quantity*q.unit_price_cents) AS total_cents,q.created,
+          COALESCE(NULLIF(q.vendor,''),l.vendor,'') AS vendor,l.ordered_on,l.reference
+          FROM pp_filament_quick_receipts q LEFT JOIN pp_mail_purchase_receipts mr ON mr.request_key=q.request_key
+          LEFT JOIN pp_mail_purchase_lines l ON l.id=mr.line_id WHERE q.filament_id=?
+          UNION ALL SELECT h.quantity,CAST(ROUND(1.0*h.cost_cents/h.quantity) AS INTEGER),
+          h.cost_cents,h.created,COALESCE(o.vendor,''),o.ordered_on,o.reference
+          FROM pp_filament_cost_history h LEFT JOIN pp_filament_order_lines ol ON ol.id=h.line_id
+          LEFT JOIN pp_filament_orders o ON o.id=ol.order_id WHERE h.filament_id=? AND h.cost_cents IS NOT NULL AND h.quantity>0
+          ORDER BY created DESC""",(fid,fid))]
+        prices=[h for h in history if h['created']>=since]
+        vendors={}
+        for h in prices:
+            v=h['vendor'] or 'Nicht erfasst'
+            entry=vendors.setdefault(v,{'vendor':v,'quantity':0,'total_cents':0})
+            entry['quantity']+=h['quantity'];entry['total_cents']+=h['total_cents']
+        for v in vendors.values():v['average_cents']=round(v['total_cents']/v['quantity'])
+        for group in (models,printers):
+            for item in group.values():item['grams']=round(item['grams'],1)
+        return {'filament':dict(spool),'period':period,'grams':round(sum(jobs.values()),1),'jobs':len(jobs),
+            'models':sorted(models.values(),key=lambda x:-x['jobs'])[:15],'printers':sorted(printers.values(),key=lambda x:-x['grams']),
+            'history':prices[:250],'history_count':len(prices),'vendors':sorted(vendors.values(),key=lambda x:x['average_cents']),
+            'price_min_cents':min((h['cents'] for h in prices),default=None),'price_max_cents':max((h['cents'] for h in prices),default=None),
+            'price_last_cents':prices[0]['cents'] if prices else None,
+            'price_average_cents':round(sum(h['total_cents'] for h in prices)/sum(h['quantity'] for h in prices)) if prices else None,
+            'history_start':db.execute('SELECT MIN(ended) FROM pp_bambu_jobs WHERE status=2').fetchone()[0]}
+
 def filament_overview():
     """Manual filament register and local shopping list, independent of Etsy."""
     with connect() as db:
@@ -1841,8 +1893,9 @@ def filament_overview():
             if grams and oldest is not None and oldest<=since and row['spool_g'] and row['spool_g']>0:
                 stock_g=(row['stock_qty']+.5*row['open_qty'])*row['spool_g']
                 row['bambu_reach_days']=round(stock_g*7/grams,1)
+        next_code=next_internal_filament_code(db)
     selected=[row for row in rows if row['cart_qty']>0]
-    return {'filaments':rows,'cart_count':sum(row['cart_qty'] for row in selected),
+    return {'filaments':rows,'next_internal_code':next_code,'cart_count':sum(row['cart_qty'] for row in selected),
             'cart_known_total_cents':sum(row['cart_qty']*row['price_cents'] for row in selected if row['price_cents'] is not None),
             'cart_missing_prices':sum(row['cart_qty'] for row in selected if row['price_cents'] is None)}
 
@@ -3980,6 +4033,12 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/theme': return self.send(200,theme_sun_state())
         if path=='/api/versions': return self.send(200,version_history())
         if path=='/api/filaments': return self.send(200,filament_overview())
+        if path=='/api/filament-detail':
+            args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            fid=(args.get('id') or [''])[0];period=(args.get('period') or ['all'])[0]
+            if not re.fullmatch(r'[1-9][0-9]{0,8}',fid) or period not in ('7','30','90','all'):return self.send(400,{'error':'Ungültige Filamentstatistik.'})
+            try:return self.send(200,filament_detail(int(fid),period))
+            except ValueError as exc:return self.send(404,{'error':str(exc)})
         if path=='/api/filament-label-qr':
             args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             fid=(args.get('id') or [''])[0]
