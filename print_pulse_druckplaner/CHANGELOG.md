@@ -1,3 +1,7 @@
+## 0.14.62 – Materialbestand: vier klare Unterreiter und kompakte Farbkarten
+
+- Änderungen: Materialbestand: vier klare Unterreiter und kompakte Farbkarten.
+
 ## 0.14.61 – Materialbestand: kompakter Wareneingang und direkt sichtbare Farbfilter
 
 - Änderungen: Materialbestand: kompakter Wareneingang und direkt sichtbare Farbfilter.
