@@ -175,7 +175,7 @@
     resumeNewColor=true;dlg.close();openFilamentEditor(null);
     const f=$('filament-form'),p=result.product;
     for(const k of ['brand','material','color','manufacturer_code','purchase_url','color_hex','spool_g']){
-     if(p[k]!=null&&f.elements[k])f.elements[k].value=p[k];
+     if(p[k]!=null&&f.elements[k]&&(k!=='purchase_url'||p[k].includes('?variant=')))f.elements[k].value=p[k];
     }
     f.elements.color_type.value='internal';updateProductionType();updateFilamentDuplicate();
    }else if(result.code.startsWith('PP-FILAMENT:')){
