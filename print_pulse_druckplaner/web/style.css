@@ -4369,3 +4369,9 @@ html[data-theme="dark"] .material-detail-hint{color:#87d8a4!important}
 #filament-shell .filament-line-actions.is-colors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;justify-content:stretch}
 #filament-shell .filament-line-actions.is-colors>*{min-height:44px;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2}
 #filament-shell .filament-line-actions.is-colors .filament-shop-placeholder{display:block;visibility:hidden}
+
+#filament-shell>.filament-head-buttons{display:flex;gap:8px;margin:0 0 16px}
+#filament-shell>.filament-head-buttons #filament-quick-top{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px}
+#filament-shell>.filament-head-buttons #filament-add{flex:0 0 auto;min-height:44px}
+#filament-quick-top svg,.material-nav svg{width:18px;height:18px;flex:none}
+@media(max-width:760px){.material-nav button{gap:4px}.material-nav svg{width:19px;height:19px}.material-nav small{line-height:1}.material-nav button{min-height:62px}#filament-shell>.filament-head-buttons{margin-bottom:12px}}
