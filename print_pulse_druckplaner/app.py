@@ -1746,24 +1746,38 @@ def bambu_shop_variants(handle):
             _shop_cache[handle]=(time.time(),variants)
             return variants
     except (OSError,ValueError,TypeError,AttributeError): pass
+    _shop_cache[handle]=(time.time()-3540,[])
     return []
 
 def filament_shop_link(row,online=False):
     if row['purchase_url']: return {'url':row['purchase_url'],'source':'manual'}
     if filament_key(row['brand'])!='bambulab': return {'url':'','source':'none'}
     handle=BAMBU_HANDLES.get(filament_material_key(row['material']))
-    if not handle: return {'url':BAMBU_SHOP+'/collections/bambu-lab-3d-printer-filament','source':'collection'}
+    # A missing material mapping is not a successful shop match.
+    if not handle: return {'url':'','source':'none'}
     base=BAMBU_SHOP+'/products/'+handle
-    if online:
-        code=str(row['manufacturer_code'] or '').strip()
-        match=[]
-        for v in bambu_shop_variants(handle):
-            title=str(v.get('title',''))
-            if (code and re.search(r'(?<!\d)'+re.escape(code)+r'(?!\d)',title)) or (row['color'] and filament_key(row['color'])==filament_key(re.sub(r'\s*\(\d+\).*','',str(v.get('option1',''))))):
-                match.append(v)
-        if len(match)==1 and str(match[0].get('id','')).isdigit():
-            return {'url':base+'?variant='+str(match[0]['id']),'source':'variant'}
-    return {'url':base,'source':'product'}
+    if not online: return {'url':base,'source':'product'}
+    code=str(row['manufacturer_code'] or '').strip()
+    identity=filament_identity(row['brand'],row['material'],row['color'])
+    matches=[]
+    for v in bambu_shop_variants(handle):
+        if not isinstance(v,dict) or not str(v.get('id','')).isdigit():continue
+        options=[str(v.get(k) or '') for k in ('option1','option2','option3')]
+        title=str(v.get('title') or '')
+        combined=' / '.join([title,*options])
+        if code:
+            matched=bool(re.search(r'(?<!\d)'+re.escape(code)+r'(?!\d)',combined))
+        else:
+            matched=any(filament_identity(row['brand'],row['material'],re.sub(r'\s*\(\d{5}\)\s*$','',opt).strip())==identity for opt in options if opt)
+        if not matched:continue
+        weight=re.search(r'(?<!\d)(\d+(?:[.,]\d+)?)\s*(kg|g)\b',combined,re.I)
+        if weight and round(float(weight.group(1).replace(',','.'))*(1000 if weight.group(2).lower()=='kg' else 1))!=int(row['spool_g'] or 1000):continue
+        kind='Refill' if re.search(r'\brefill\b|nachfüll',combined,re.I) else 'Mit Spule' if re.search(r'with spool|mit spule',combined,re.I) else 'Variante'
+        if any(m['id']==str(v['id']) for m in matches):continue
+        matches.append({'id':str(v['id']),'url':base+'?variant='+str(v['id']),'label':kind,'available':v.get('available') if isinstance(v.get('available'),bool) else None})
+    if len(matches)==1:return {'url':matches[0]['url'],'source':'variant','variants':matches}
+    if matches:return {'url':base,'source':'choices','variants':sorted(matches,key=lambda m:(m['label']!='Refill',m['id']))}
+    return {'url':base,'source':'product','variants':[]}
 
 def filament_barcode_lookup(db,raw,online=True):
     code=barcode_value(raw)
