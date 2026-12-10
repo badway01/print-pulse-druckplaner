@@ -5,7 +5,7 @@
  const dlg=$('filament-quick-dialog'),form=$('filament-quick-form');
  if(!dlg||!form)return;
  const filaments=()=>filamentData?.filaments||[];
- let submitting=false,requestKey='',resumeNewColor=false,returnToRoll=null,scanCode='',scanReader=null,scanGeneration=0,scanLibrary=null,scanBusy=false;
+ let submitting=false,requestKey='',resumeNewColor=false,returnToRoll=null,scanCode='',scanReader=null,scanGeneration=0,scanLibrary=null,scanBusy=false,scanExpectedId=null;
 
  const money=c=>c==null?'Preis unbekannt':(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
  function euroCents(raw){
@@ -62,7 +62,7 @@
   box.innerHTML=html;
  }
  function open(preferredId=null){
-  scanCode='';stopScan();$('material-scan-status').textContent='';
+  scanCode='';scanExpectedId=null;stopScan();$('material-scan-status').textContent='';
   if($('filament-rolls')?.open){
    returnToRoll=Number($('filament-rolls').dataset.filamentId);
    $('filament-rolls').close();
@@ -89,7 +89,7 @@
   open(Number($('filament-rolls').dataset.filamentId));
  });
  for(const name of ['filament-quick-id','filament-quick-quantity','filament-quick-price']){
-  $(name).addEventListener(name==='filament-quick-id'?'change':'input',preview);
+  $(name).addEventListener(name==='filament-quick-id'?'change':'input',()=>{if(name==='filament-quick-id'&&scanExpectedId!=null&&Number($(name).value)!==scanExpectedId){scanCode='';scanExpectedId=null;scanStatus('Andere Farbe ausgewählt. Barcode-Zuordnung aufgehoben.');}preview();});
  }
  $('filament-quick-new-color').addEventListener('click',()=>{
   if(submitting)return;
@@ -158,7 +158,7 @@
  }
  async function recognize(code){
   if(scanBusy||submitting||!dlg.open)return;
-  scanBusy=true;stopScan();scanCode='';
+  scanBusy=true;stopScan();scanCode='';scanExpectedId=null;
   scanStatus('Barcode wird erkannt …');viewError('');
   try{
    const result=await api('filament-barcode',{code});
@@ -166,6 +166,7 @@
    scanCode=result.code;
    $('material-scan-code').value=result.code;
    if(result.filament_id){
+    scanExpectedId=result.filament_id;
     refillOptions(result.filament_id);
     $('filament-quick-id').value=String(result.filament_id);
     scanStatus('Erkannt: '+(current()?.color||'Filament')+' · Barcode wird bei Buchung gespeichert.');
@@ -229,7 +230,7 @@
    if(!resumeNewColor)return;
    resumeNewColor=false;
    const previousScan=scanCode;
-   open(id);scanCode=previousScan;
+   open(id);scanCode=previousScan;scanExpectedId=scanCode?id:null;
    if(scanCode)$('material-scan-status').textContent='Barcode wird bei Buchung gespeichert.';
   }
  };
