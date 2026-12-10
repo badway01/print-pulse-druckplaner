@@ -1234,9 +1234,11 @@ function filamentLine(f,inCart){
   (inCart?'':`<span class="filament-shop filament-shop-placeholder" aria-hidden="true"></span>`);
  const opened=Number(f.open_qty)||0;
  const fullGrams=Number(f.stock_qty||0)*Number(f.spool_g||1000);
+ const low=Number(f.minimum_g)>0&&fullGrams<Number(f.minimum_g);
+ const alternatives=(f.alternative_ids||[]).map(id=>(filamentData?.filaments||[]).find(x=>x.id===id)).filter(Boolean);
  const purchaseHistory=(f.purchase_history||[]).length?`<details class="filament-price-history"><summary>Preishistorie (${f.purchase_history.length})</summary>${f.purchase_history.map(p=>`<small>${new Date(p.created*1000).toLocaleDateString("de-DE")} · ${Number(p.quantity)} Rollen · ${filamentMoney(p.cents)} je Rolle</small>`).join("")}</details>`:"";
  return `<article class="filament-line" data-filament-line="${f.id}">
-   ${intro}<div class="filament-meta"><span>${inCart?`<b>${f.cart_qty} Sp.</b> auf Liste`:`<b>${f.stock_qty}</b> voll · <b>${opened}</b> angebrochen`}</span><span>${filamentMoney(f.price_cents)} / ${f.gl_d_active?"GLD":"bisheriger Preis"} je Spule</span>${!inCart?`<span><b>${(fullGrams/1000).toLocaleString("de-DE",{maximumFractionDigits:2})} kg</b> volle Rollen${opened?" + offene Rollen":""}</span>${purchaseHistory}`:""}${f.bambu_7_g!=null?`<span>Bambu · 7 Tage: <b>${Number(f.bambu_7_g).toLocaleString("de-DE",{maximumFractionDigits:1})} g</b> (geschätzt)</span>`:""}${!inCart&&f.bambu_reach_days!=null?`<span>Reichweite: ca. <b>${Number(f.bambu_reach_days).toLocaleString("de-DE",{maximumFractionDigits:1})} Tage</b> (offene Rollen zu 50 %)</span>`:""}</div>
+   ${intro}<div class="filament-meta"><span>${inCart?`<b>${f.cart_qty} Sp.</b> auf Liste`:`<b>${f.stock_qty}</b> voll · <b>${opened}</b> angebrochen`}</span><span>${filamentMoney(f.price_cents)} / ${f.gl_d_active?"GLD":"bisheriger Preis"} je Spule</span>${!inCart?`<span><b>${(fullGrams/1000).toLocaleString("de-DE",{maximumFractionDigits:2})} kg</b> volle Rollen${opened?" + offene Rollen":""}</span>${low?`<span class="material-low">Unter Mindestbestand (${Number(f.minimum_g).toLocaleString("de-DE")} g)</span>`:""}${alternatives.length?`<small>Alternativen: ${alternatives.map(x=>esc(x.internal_code||x.color)+" · "+esc(x.color)).join(", ")}</small>`:""}${purchaseHistory}`:""}${f.bambu_7_g!=null?`<span>Bambu · 7 Tage: <b>${Number(f.bambu_7_g).toLocaleString("de-DE",{maximumFractionDigits:1})} g</b> (geschätzt)</span>`:""}${!inCart&&f.bambu_reach_days!=null?`<span>Reichweite: ca. <b>${Number(f.bambu_reach_days).toLocaleString("de-DE",{maximumFractionDigits:1})} Tage</b> (offene Rollen zu 50 %)</span>`:""}</div>
    <div class="filament-line-actions ${inCart?'is-cart':'is-colors'}">${shop}${inCart?
      `<button type="button" class="filament-step" data-filament-delta="-1" data-filament-id="${f.id}" aria-label="Eine Spule von der Einkaufsliste nehmen">−</button><b class="filament-cart-qty">${f.cart_qty}</b><button type="button" class="filament-step" data-filament-delta="1" data-filament-id="${f.id}" aria-label="Eine weitere Spule vormerken">+</button><button type="button" class="secondary filament-receive" data-filament-receive="${f.id}">Einbuchen</button>`:
      `<button type="button" class="filament-cart-button" data-filament-cart="${f.id}" aria-label="${name} zur Einkaufsliste hinzufügen">${filamentSpoolCart}<span>Auf Liste ${f.cart_qty? `(${f.cart_qty})`:''}</span></button><button type="button" class="filament-roll-button" data-filament-rolls="${f.id}" aria-label="Volle und angebrochene Rollen für ${name} verwalten">Rollen</button><button type="button" class="filament-edit" data-filament-edit="${f.id}">Bearbeiten</button><button type="button" class="filament-edit" data-filament-label="${f.id}">Etikett</button>`}
@@ -1461,6 +1463,11 @@ function openFilamentEditor(id){
  }
  form.elements.color_type.value=f&&isProductionFilament(f)?'internal':'catalog';
  updateProductionType(false);
+ form.elements.spool_g.value=f?.spool_g||1000;
+ form.elements.minimum_g.value=f?.minimum_g||0;
+ chosenFilamentAlternatives=new Set(f?.alternative_ids||[]);
+ $('filament-alternative-search').value='';
+ renderFilamentAlternatives();
  if(f&&!f.manufacturer_code)form.elements.manufacturer_code.value=filamentManufacturerCode(f);
  form.elements.price.value=f&&f.price_cents!==null?(f.price_cents/100).toFixed(2).replace('.',','):'';
  $('filament-title').textContent=f?'Filament bearbeiten':'Filament anlegen';
@@ -1709,7 +1716,7 @@ $('filament-form').addEventListener('submit',async event=>{
  if($('filament-save').disabled)return;
  const values=Object.fromEntries(new FormData(event.target).entries());
  if(values.color_type==='internal'&&!/^I-\d+$/.test(values.internal_code))values.internal_code='I-AUTO';
- const payload={action:'save',id:values.id?Number(values.id):null,brand:values.brand,color:values.color,material:values.material,color_hex:values.color_hex,stock_qty:Number(values.stock_qty),open_qty:Number(values.open_qty),price:values.price.trim(),purchase_url:values.purchase_url,internal_code:values.internal_code,manufacturer_code:values.manufacturer_code,notes:values.notes};
+ const payload={action:'save',id:values.id?Number(values.id):null,brand:values.brand,color:values.color,material:values.material,color_hex:values.color_hex,stock_qty:Number(values.stock_qty),open_qty:Number(values.open_qty),price:values.price.trim(),purchase_url:values.purchase_url,internal_code:values.internal_code,manufacturer_code:values.manufacturer_code,notes:values.notes,spool_g:Number(values.spool_g),minimum_g:Number(values.minimum_g),alternative_ids:[...chosenFilamentAlternatives]};
  // Keep the editor visible on network errors so the entered values are not lost.
  const saved=await filamentAction(payload,$('filament-save'));
  if(saved){
@@ -1718,6 +1725,20 @@ $('filament-form').addEventListener('submit',async event=>{
    filamentUniqueIdentity(f.brand,f.material,f.color)===filamentUniqueIdentity(payload.brand,payload.material,payload.color));
   if(color)window.ppFilamentQuick?.resumeAfterColor?.(color.id);
  }
+});
+
+
+let chosenFilamentAlternatives=new Set();
+function renderFilamentAlternatives(){
+ const query=$('filament-alternative-search').value.trim().toLocaleLowerCase('de');
+ const current=Number($('filament-id').value);
+ const rows=(filamentData?.filaments||[]).filter(f=>f.id!==current&&(!query||[f.internal_code,f.color,f.brand,f.material].join(' ').toLocaleLowerCase('de').includes(query)));
+ $('filament-alternative-options').innerHTML=rows.map(f=>'<label class="filament-alternative-option"><input type="checkbox" data-alternative-id="'+f.id+'" '+(chosenFilamentAlternatives.has(f.id)?'checked':'')+'><span>'+esc([f.internal_code,f.color,f.brand,f.material].filter(Boolean).join(' · '))+'</span></label>').join('')||'<small>Keine passende Farbe.</small>';
+}
+$('filament-alternative-search').addEventListener('input',renderFilamentAlternatives);
+$('filament-alternative-options').addEventListener('change',event=>{
+ const id=Number(event.target.dataset.alternativeId);if(!id)return;
+ if(event.target.checked)chosenFilamentAlternatives.add(id);else chosenFilamentAlternatives.delete(id);
 });
 
 function updateProductionType(changed=true){
