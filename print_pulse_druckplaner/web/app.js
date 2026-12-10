@@ -1230,7 +1230,7 @@ function filamentLine(f,inCart){
  const aliases=(f.bambu_aliases||[]).map(x=>esc(x.color_hex)).join(", ");
  const aliasHtml=aliases?`<small class="filament-identity-codes">Bambu-Farbcodes: ${aliases}</small>`:"";
  const intro=`<div class="filament-identity">${swatch}<div><strong>${esc(f.color)}${f.internal_code?` <em class="filament-internal-code">${isProductionFilament(f)?"":"Intern "}${esc(f.internal_code)}</em>`:""}</strong><small>${esc(f.brand)} · ${esc(f.material)} · ${isProductionFilament(f)?"Nur intern":"Sortiment"}</small><small class="filament-identity-codes">HEX ${esc((f.color_hex||'').toUpperCase())}${code?` · Hersteller ${esc(code)}`:''} </small>${aliasHtml}${f.notes?`<small title="${esc(f.notes)}">Notiz: ${esc(f.notes)}</small>`:""}</div></div>`;
- const shopUrl=f.purchase_url||f.shop_auto?.url;
+ const shopUrl=f.purchase_url||(f.shop_auto?.source!=='manual'?f.shop_auto?.url:'');
  const shop=shopUrl?`<a class="filament-shop" href="${esc(shopUrl)}" ${!f.purchase_url?`data-auto-shop="${f.id}" title="Automatischer Bambu-Shoplink"`:""} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Shop ↗</a>`:
   (inCart?'':`<span class="filament-shop filament-shop-placeholder" aria-hidden="true"></span>`);
  const opened=Number(f.open_qty)||0;
