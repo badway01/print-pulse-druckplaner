@@ -374,7 +374,8 @@
  <p id="filament-duplicate" class="filament-duplicate" role="alert" hidden></p>
  <button type="button" id="filament-existing" class="secondary filament-existing" hidden>Vorhandenen Eintrag bearbeiten</button>
  
- <label>Eigene Notizen<textarea name="notes" maxlength="1500" rows="2" placeholder="z. B. interne Hinweise zur Farbe"></textarea></label>
+ <div class="filament-label-size"><label>Gewicht je voller Rolle (g)<input name="spool_g" type="number" min="1" max="100000" step="1" value="1000" required></label><label>Mindestbestand (g)<input name="minimum_g" type="number" min="0" max="10000000" step="1" value="0" required><small>0 = aus; nur volle Rollen zählen.</small></label></div><details class="filament-alternatives"><summary>Alternative Filamente (optional)</summary><input id="filament-alternative-search" type="search" placeholder="Farbe oder Nummer suchen" autocomplete="off"><div id="filament-alternative-options"></div><small>Nur Vorschläge, kein automatischer Austausch.</small></details>
+ <label>Eigene Notizen &amp; Druckerfahrungen<textarea name="notes" maxlength="1500" rows="2" placeholder="z. B. H2D: gutes Ergebnis mit 220 °C"></textarea></label>
  <label>Einkaufslink (https://)<input name="purchase_url" type="url" maxlength="1000" placeholder="https://…" autocomplete="off"></label>
  <p class="hint">Angebrochene Spulen werden nur gezählt, nicht gewogen und nicht im Euro-Gesamtwert geschätzt. Die Einkaufsliste ist eine Merkliste. Es wird nichts automatisch gekauft.</p>
  <div class="filament-form-actions"><button type="button" id="filament-delete" class="text-button" hidden>Filament löschen</button><button type="submit" id="filament-save" class="primary">Filament speichern</button></div>
