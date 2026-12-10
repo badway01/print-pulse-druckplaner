@@ -4285,3 +4285,5 @@ html[data-theme="dark"] .material-detail-hint{color:#87d8a4!important}
 #material-invoice-entry{display:grid;gap:8px;margin:8px 0}
 #material-invoice-entry label{display:grid;gap:4px}
 #filament-quick-vendor-other-wrap[hidden]{display:none}
+
+.material-gmail-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.material-gmail-bar small{width:100%;color:var(--muted)}.material-gmail-bar small:empty{display:none}.material-gmail-dialog{width:min(600px,calc(100% - 24px));max-height:88dvh;overflow:auto}.material-gmail-dialog form{display:grid;gap:12px}.material-gmail-dialog label{display:grid;gap:4px}.material-gmail-dialog details{font-size:12px;line-height:1.55}.material-gmail-dialog li{margin:4px 0}.material-gmail-dialog a{overflow-wrap:anywhere}#material-invoice-extract{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:var(--panel);padding:10px;font-size:11px}#material-invoice-image{max-width:100%;max-height:300px;object-fit:contain}#material-invoice-extract[hidden],#material-invoice-image[hidden]{display:none}
