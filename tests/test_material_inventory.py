@@ -110,5 +110,31 @@ class MaterialV2Tests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT SUM(paid_cents) FROM pp_mail_purchase_receipts').fetchone()[0],3602)
             self.assertTrue(p.mail_import(db,data)['duplicate'])
 
+
+    def test_vendor_history_and_confirmed_invoice(self):
+        f=self.save('Testrot','I-AUTO',material='PLA Silk+',manufacturer_code='13205',stock_qty=0)
+        p=app.filament_purchases
+        with app.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            data={'vendor':'Amazon','reference':'TEST-INVOICE','ordered_on':'2026-01-01','filament_id':f['id'],'quantity':2,'paid_cents':4420}
+            self.assertEqual(p.mail_import_position(db,data)['imported'],1)
+            self.assertTrue(p.mail_import_position(db,data)['duplicate'])
+            line=p.mail_offers(db,f['id'])[0]
+            p.mail_quick_book(db,{'filament_id':f['id'],'quantity':1,'mail_line_id':line['id'],'mail_expected_received':0,'total_price_cents':2210,'request_key':'vendor-test-receipt-1'})
+        d=app.filament_detail(f['id'],'all')
+        self.assertEqual(d['vendors'][0]['vendor'],'Amazon')
+        self.assertEqual(d['price_average_cents'],2210)
+        self.assertEqual(d['filament']['stock_qty'],1)
+        self.assertEqual(app.filament_overview()['next_internal_code'],'I-002')
+
+    def test_bambu_confirmation_exact_prices(self):
+        p=app.filament_purchases
+        body='Bestellübersicht\n\nPLA Basic x 4\n\nSchwarz (10101) / Nachfüllung / 1 kg\n\nFilament-Großverkauf -€31.94 EUR\n\n€36.02 EUR\n\n€67.96 EUR\n\nZubehör x 1\n\n€10.00 EUR\n\nZwischensumme €46.02 EUR\n\nCredit verwenden -0.00\n\nVersand €4.00 EUR'
+        order=p.parse_bambu_mail('Ihre Bestellung EN'+'1'*18+' wurde bestätigt',body,'2026-01-01')
+        self.assertIsNotNone(order)
+        self.assertEqual(order['lines'][0]['paid_cents'],3602)
+        self.assertEqual(order['lines'][0]['quantity'],4)
+        self.assertIsNone(p.parse_bambu_mail('Ihre Bestellung EN'+'1'*18+' wurde bestätigt',body.replace('46.02','47.02'),'2026-01-01'))
+
 if __name__=='__main__':
     unittest.main()
