@@ -4631,7 +4631,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/filament-mail-import':
                 with connect() as db:
                     db.execute('BEGIN IMMEDIATE')
-                    result=filament_purchases.mail_import(db,data)
+                    result=filament_purchases.mail_import_position(db,data) if data.get('action')=='position' else filament_purchases.mail_import(db,data)
                 return self.send(200,result)
             if path=='/api/filament-mail-offers':
                 with connect() as db:
