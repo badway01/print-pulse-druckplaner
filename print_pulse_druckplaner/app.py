@@ -3985,7 +3985,7 @@ class Handler(BaseHTTPRequestHandler):
             fid=(args.get('id') or [''])[0]
             if not re.fullmatch(r'[1-9][0-9]{0,8}',fid): return self.send(400,{'error':'Ungültige Kennung.'})
             from reportlab.graphics.barcode.qrencoder import QRCode, QRErrorCorrectLevel
-            qr=QRCode(0,QRErrorCorrectLevel.M); qr.addData('PP-FILAMENT:'+fid); qr.make()
+            qr=QRCode(2,QRErrorCorrectLevel.M); qr.addData('PP-FILAMENT:'+fid); qr.make()
             return self.send(200,{'matrix':qr.modules})
         if path=='/api/bambu-history':
             args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
