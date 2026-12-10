@@ -1,3 +1,7 @@
+## 0.14.59 – Materialdetails, Händlerhistorie, Gmail-Preisabgleich und schnellere Fotoerkennung
+
+- Änderungen: Materialdetails, Händlerhistorie, Gmail-Preisabgleich und schnellere Fotoerkennung.
+
 ## 0.14.58 – Wareneingang: automatische Einkaufspreise und sichere Teillieferungen
 
 - Änderungen: Wareneingang: automatische Einkaufspreise und sichere Teillieferungen.
