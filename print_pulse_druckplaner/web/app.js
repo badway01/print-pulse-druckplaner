@@ -1229,7 +1229,7 @@ function filamentLine(f,inCart){
  const code=filamentManufacturerCode(f);
  const aliases=(f.bambu_aliases||[]).map(x=>esc(x.color_hex)).join(", ");
  const aliasHtml=aliases?`<small class="filament-identity-codes">Bambu-Farbcodes: ${aliases}</small>`:"";
- const intro=`<div class="filament-identity">${swatch}<div><strong>${esc(f.color)}${f.internal_code?` <em class="filament-internal-code">${esc(f.internal_code)}</em>`:""}</strong><small>${esc(f.brand)} · ${esc(f.material)} · ${isProductionFilament(f)?"Nur intern":"Sortiment"}</small><small class="filament-identity-codes">HEX ${esc((f.color_hex||'').toUpperCase())}${code?` · Hersteller ${esc(code)}`:''} </small>${aliasHtml}${f.notes?`<small title="${esc(f.notes)}">Notiz: ${esc(f.notes)}</small>`:""}</div></div>`;
+ const intro=`<div class="filament-identity">${swatch}<div><strong>${esc(f.color)}${f.internal_code?` <em class="filament-internal-code">${isProductionFilament(f)?"":"Intern "}${esc(f.internal_code)}</em>`:""}</strong><small>${esc(f.brand)} · ${esc(f.material)} · ${isProductionFilament(f)?"Nur intern":"Sortiment"}</small><small class="filament-identity-codes">HEX ${esc((f.color_hex||'').toUpperCase())}${code?` · Hersteller ${esc(code)}`:''} </small>${aliasHtml}${f.notes?`<small title="${esc(f.notes)}">Notiz: ${esc(f.notes)}</small>`:""}</div></div>`;
  const shop=f.purchase_url?`<a class="filament-shop" href="${esc(f.purchase_url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Shop ↗</a>`:
   (inCart?'':`<span class="filament-shop filament-shop-placeholder" aria-hidden="true"></span>`);
  const opened=Number(f.open_qty)||0;
@@ -1238,10 +1238,10 @@ function filamentLine(f,inCart){
  const alternatives=(f.alternative_ids||[]).map(id=>(filamentData?.filaments||[]).find(x=>x.id===id)).filter(Boolean);
  const purchaseHistory=(f.purchase_history||[]).length?`<details class="filament-price-history"><summary>Preishistorie (${f.purchase_history.length})</summary>${f.purchase_history.map(p=>`<small>${new Date(p.created*1000).toLocaleDateString("de-DE")} · ${Number(p.quantity)} Rollen · ${filamentMoney(p.cents)} je Rolle</small>`).join("")}</details>`:"";
  return `<article class="filament-line" data-filament-line="${f.id}">
-   ${intro}<div class="filament-meta"><span>${inCart?`<b>${f.cart_qty} Sp.</b> auf Liste`:`<b>${f.stock_qty}</b> voll · <b>${opened}</b> angebrochen`}</span><span>${filamentMoney(f.price_cents)} / ${f.gl_d_active?"GLD":"bisheriger Preis"} je Spule</span>${!inCart?`<span><b>${(fullGrams/1000).toLocaleString("de-DE",{maximumFractionDigits:2})} kg</b> volle Rollen${opened?" + offene Rollen":""}</span>${low?`<span class="material-low">Unter Mindestbestand (${Number(f.minimum_g).toLocaleString("de-DE")} g)</span>`:""}${alternatives.length?`<small>Alternativen: ${alternatives.map(x=>esc(x.internal_code||x.color)+" · "+esc(x.color)).join(", ")}</small>`:""}${purchaseHistory}`:""}${f.bambu_7_g!=null?`<span>Bambu · 7 Tage: <b>${Number(f.bambu_7_g).toLocaleString("de-DE",{maximumFractionDigits:1})} g</b> (geschätzt)</span>`:""}${!inCart&&f.bambu_reach_days!=null?`<span>Reichweite: ca. <b>${Number(f.bambu_reach_days).toLocaleString("de-DE",{maximumFractionDigits:1})} Tage</b> (offene Rollen zu 50 %)</span>`:""}</div>
+   ${intro}<div class="filament-meta"><span>${inCart?`<b>${f.cart_qty} Sp.</b> auf Liste`:`<b>${f.stock_qty}</b> voll · <b>${opened}</b> angebrochen`}</span><span>${filamentMoney(f.price_cents)} / ${f.gl_d_active?"GLD":"bisheriger Preis"} je Spule</span>${!inCart?`<span><b>${(fullGrams/1000).toLocaleString("de-DE",{maximumFractionDigits:2})} kg</b> volle Rollen${opened?" + offene Rollen":""}</span>${low?`<span class="material-low">Unter Mindestbestand (${Number(f.minimum_g).toLocaleString("de-DE")} g)</span>`:""}${alternatives.length?`<small>Alternativen: ${alternatives.map(x=>esc(x.internal_code||x.color)+" · "+esc(x.color)).join(", ")}</small>`:""}${purchaseHistory}<button type="button" class="secondary small filament-label-button" data-filament-label="${f.id}">Etikett</button>`:""}${f.bambu_7_g!=null?`<span>Bambu · 7 Tage: <b>${Number(f.bambu_7_g).toLocaleString("de-DE",{maximumFractionDigits:1})} g</b> (geschätzt)</span>`:""}${!inCart&&f.bambu_reach_days!=null?`<span>Reichweite: ca. <b>${Number(f.bambu_reach_days).toLocaleString("de-DE",{maximumFractionDigits:1})} Tage</b> (offene Rollen zu 50 %)</span>`:""}</div>
    <div class="filament-line-actions ${inCart?'is-cart':'is-colors'}">${shop}${inCart?
      `<button type="button" class="filament-step" data-filament-delta="-1" data-filament-id="${f.id}" aria-label="Eine Spule von der Einkaufsliste nehmen">−</button><b class="filament-cart-qty">${f.cart_qty}</b><button type="button" class="filament-step" data-filament-delta="1" data-filament-id="${f.id}" aria-label="Eine weitere Spule vormerken">+</button><button type="button" class="secondary filament-receive" data-filament-receive="${f.id}">Einbuchen</button>`:
-     `<button type="button" class="filament-cart-button" data-filament-cart="${f.id}" aria-label="${name} zur Einkaufsliste hinzufügen">${filamentSpoolCart}<span>Auf Liste ${f.cart_qty? `(${f.cart_qty})`:''}</span></button><button type="button" class="filament-roll-button" data-filament-rolls="${f.id}" aria-label="Volle und angebrochene Rollen für ${name} verwalten">Rollen</button><button type="button" class="filament-edit" data-filament-edit="${f.id}">Bearbeiten</button><button type="button" class="filament-edit" data-filament-label="${f.id}">Etikett</button>`}
+     `<button type="button" class="filament-cart-button" data-filament-cart="${f.id}" aria-label="${name} zur Einkaufsliste hinzufügen">${filamentSpoolCart}<span>Auf Liste ${f.cart_qty? `(${f.cart_qty})`:''}</span></button><button type="button" class="filament-roll-button" data-filament-rolls="${f.id}" aria-label="Volle und angebrochene Rollen für ${name} verwalten">Rollen</button><button type="button" class="filament-edit" data-filament-edit="${f.id}">Bearbeiten</button>`}
    </div></article>`;
 }
 // Hierarchical, integer-based identifiers rather than decimal numbers:
@@ -1747,10 +1747,12 @@ function updateProductionType(changed=true){
  if(internal){
   if(!/^I-\d+$/.test(input.value))input.value='I-AUTO';
   input.readOnly=true;
+  input.inputMode='text';input.removeAttribute('pattern');
   $('filament-code-hint').textContent='Automatische interne Nummer beim Speichern.';
  }else{
   if(input.value.startsWith('I-'))input.value='';
   input.readOnly=false;
+  input.inputMode='decimal';input.setAttribute('pattern','[0-9]+([.,][0-9]+)?');
   $('filament-code-hint').textContent='Bestehende Nummern bleiben unverändert. Neue Sortimentsnummer selbst vergeben.';
  }
  if(changed)filamentHexPreview();
