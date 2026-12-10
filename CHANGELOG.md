@@ -1,5 +1,9 @@
 ## 0.14.57 – Materialbestand und Barcode-Wareneingang
 
+- Bestelldaten als bestätigte Positionsliste importieren; automatische Preisübernahme bei eindeutig passender Farbe im Barcode-Wareneingang.
+- Teillieferungen bleiben bis zur tatsächlichen Buchung offen. Exakte anteilige Centbeträge, Schutz vor doppelten Importen und Buchungen, manuelle Eingabe bleibt möglich.
+- Direkter Gmail-Abgleich benötigt noch eine eigene autorisierte Verbindung; der lokale Datenimport speichert keine E-Mail-Texte.
+
 - Rollen mit iPhone-Kamera, Foto oder manueller EAN erfassen. Lokale Barcode-Zuordnung lernt beim bestätigten Wareneingang; Candy Red ist als verifiziertes Produkt hinterlegt.
 - Gesamtpreis für alle Rollen eingeben; Einzelpreis und gleitender Durchschnitt werden intern berechnet, ohne doppelte Buchungen.
 - Bambu-Shoplink automatisch ableiten und eindeutige Varianten bei erreichbarem Katalog auflösen; manuelle Links haben Vorrang.

@@ -57,9 +57,91 @@ def schema(db):
     CREATE INDEX IF NOT EXISTS pp_fq_filament_date
       ON pp_filament_quick_receipts(filament_id,created);
     """)
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS pp_mail_purchase_lines (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, vendor TEXT NOT NULL, reference TEXT NOT NULL,
+      ordered_on TEXT NOT NULL, line_no INTEGER NOT NULL, brand TEXT NOT NULL,
+      material TEXT NOT NULL, color TEXT NOT NULL, manufacturer_code TEXT NOT NULL,
+      packaging TEXT NOT NULL, grams INTEGER NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0),
+      paid_cents INTEGER NOT NULL CHECK(paid_cents>=0), received INTEGER NOT NULL DEFAULT 0 CHECK(received>=0 AND received<=quantity),
+      UNIQUE(vendor,reference,line_no));
+    CREATE TABLE IF NOT EXISTS pp_mail_purchase_receipts (
+      request_key TEXT PRIMARY KEY, line_id INTEGER NOT NULL REFERENCES pp_mail_purchase_lines(id),
+      quantity INTEGER NOT NULL, paid_cents INTEGER NOT NULL);
+    """)
     if 'total_price_cents' not in {r[1] for r in db.execute('PRAGMA table_info(pp_filament_quick_receipts)')}:
         db.execute('ALTER TABLE pp_filament_quick_receipts ADD COLUMN total_price_cents INTEGER')
 
+
+
+def mail_import(db,data):
+    """Import confirmed line totals only. Never book stock or store mail bodies."""
+    if not isinstance(data,dict): raise ValueError('Ungültiger Bestellimport.')
+    vendor=label(data.get('vendor',''),100,'Händler',True)
+    reference=label(data.get('reference',''),100,'Bestellnummer',True)
+    ordered_on=label(data.get('ordered_on',''),10,'Datum',True)
+    try: dt.date.fromisoformat(ordered_on)
+    except ValueError: raise ValueError('Ungültiges Bestelldatum.')
+    lines=data.get('lines')
+    if not isinstance(lines,list) or not 1<=len(lines)<=100: raise ValueError('1 bis 100 Bestellpositionen erforderlich.')
+    clean=[]
+    for i,line in enumerate(lines,1):
+        if not isinstance(line,dict): raise ValueError('Ungültige Position.')
+        brand=label(line.get('brand',vendor),70,'Hersteller',True)
+        material=label(line.get('material',''),45,'Material',True)
+        color=label(line.get('color',''),70,'Farbe',True)
+        code=label(line.get('manufacturer_code',''),24,'Herstellercode')
+        packaging=label(line.get('packaging','unknown'),12,'Verpackung')
+        if packaging not in ('refill','spool','unknown'): raise ValueError('Ungültige Verpackung.')
+        grams=num(line.get('grams',1000),1,100000,'Spulengewicht')
+        qty=num(line.get('quantity'),1,500,'Menge')
+        paid=num(line.get('paid_cents'),0,500000*qty,'Positionspreis')
+        clean.append((vendor,reference,ordered_on,i,brand,material,color,code,packaging,grams,qty,paid))
+    prior=list(db.execute('SELECT vendor,reference,ordered_on,line_no,brand,material,color,manufacturer_code,packaging,grams,quantity,paid_cents FROM pp_mail_purchase_lines WHERE vendor=? AND reference=? ORDER BY line_no',(vendor,reference)))
+    if prior:
+        if [tuple(r) for r in prior]!=clean: raise ValueError('Bestellung bereits importiert, Daten weichen ab. Keine automatische Änderung.')
+        return {'imported':0,'duplicate':True,'quantity':sum(r[-2] for r in clean)}
+    db.executemany('INSERT INTO pp_mail_purchase_lines(vendor,reference,ordered_on,line_no,brand,material,color,manufacturer_code,packaging,grams,quantity,paid_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',clean)
+    return {'imported':len(clean),'duplicate':False,'quantity':sum(r[-2] for r in clean)}
+
+def mail_matches(line,spool):
+    if brand_key(line['brand'])!=brand_key(spool['brand']) or material_key(line['material'])!=material_key(spool['material']): return False
+    if line['grams']!=spool['spool_g']: return False
+    if line['manufacturer_code'] and spool['manufacturer_code']:
+        return line['manufacturer_code'].casefold()==spool['manufacturer_code'].casefold()
+    return key(line['color'])==key(spool['color'])
+
+def mail_offers(db,filament_id):
+    spool=db.execute('SELECT * FROM filament_spools WHERE id=?',(filament_id,)).fetchone()
+    if not spool: return []
+    return [dict(r) for r in db.execute('SELECT * FROM pp_mail_purchase_lines WHERE received<quantity ORDER BY ordered_on DESC,id DESC') if mail_matches(r,spool)]
+
+def mail_part_cost(line,qty):
+    # Cumulative integer rounding ensures every cent is allocated once.
+    total,n,old=line['paid_cents'],line['quantity'],line['received']
+    return (total*(old+qty)+n//2)//n-(total*old+n//2)//n
+
+def mail_quick_book(db,data):
+    request_key=label(data.get('request_key',''),120,'Buchungskennung',True)
+    line_id=num(data.get('mail_line_id'),1,999999999,'Bestellposition')
+    fid=num(data.get('filament_id'),1,999999999,'Filament')
+    qty=num(data.get('quantity'),1,500,'Menge')
+    before=num(data.get('mail_expected_received'),0,500,'Empfangene Menge')
+    prior=db.execute('SELECT * FROM pp_mail_purchase_receipts WHERE request_key=?',(request_key,)).fetchone()
+    if prior:
+        if prior['line_id']!=line_id or prior['quantity']!=qty: raise ValueError('Buchungskennung bereits verwendet.')
+        return quick_book(db,{**data,'total_price_cents':prior['paid_cents']})
+    if db.execute('SELECT 1 FROM pp_filament_quick_receipts WHERE request_key=?',(request_key,)).fetchone(): raise ValueError('Buchungskennung bereits verwendet.')
+    line=db.execute('SELECT * FROM pp_mail_purchase_lines WHERE id=?',(line_id,)).fetchone()
+    spool=db.execute('SELECT * FROM filament_spools WHERE id=?',(fid,)).fetchone()
+    if not line or not spool or not mail_matches(line,spool): raise ValueError('Bestellposition passt nicht zur Farbe.')
+    if line['received']!=before or qty>line['quantity']-before: raise ValueError('Offene Bestellmenge wurde geändert. Bitte neu auswählen.')
+    cost=mail_part_cost(line,qty)
+    if data.get('total_price_cents')!=cost: raise ValueError('Preis stimmt nicht mit Bestellposition überein.')
+    result=quick_book(db,{**data,'total_price_cents':cost})
+    db.execute('UPDATE pp_mail_purchase_lines SET received=received+? WHERE id=?',(qty,line_id))
+    db.execute('INSERT INTO pp_mail_purchase_receipts VALUES(?,?,?,?)',(request_key,line_id,qty,cost))
+    return result
 
 def quick_book(db, data):
     """Book actually received rolls immediately and update weighted moving average.
