@@ -1,4 +1,4 @@
-## Nächstes Update – Etsy-Abfragen entlasten
+## 0.14.63 – Etsy-Abfragen entlasten
 
 - Neue und geänderte Bestellungen alle 3 Minuten mit überlappendem Änderungszeitfenster; offene Bestellungen alle 15 Minuten kontrollieren, vollständiger Bestell- und Katalogabgleich täglich.
 - Etsy-Verfügbarkeit alle 30 Minuten, Varianten stündlich in Gruppen, Verkaufszähler stündlich. Manuelle Aktualisierung löst keine vollständige Variantenabfrage aus.
