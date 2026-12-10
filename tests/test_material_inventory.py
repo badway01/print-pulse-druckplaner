@@ -78,7 +78,7 @@ class MaterialV2Tests(unittest.TestCase):
             self.assertEqual(receipt['gld_cents'],1594)
             self.assertTrue(app.filament_purchases.quick_book(db,{'filament_id':f['id'],'quantity':3,'total_price_cents':3991,'request_key':'material-scan-test-1234'})['replayed'])
         row=next(x for x in app.filament_overview()['filaments'] if x['id']==f['id'])
-        self.assertIn(code,row['barcodes'])
+        self.assertIn(app.barcode_value(code),row['barcodes'])
         self.assertEqual(row['purchase_url'],'https://example.com/filament')
         self.assertEqual(row['shop_auto']['source'],'manual')
         from reportlab.graphics.barcode.qrencoder import QRCode,QRErrorCorrectLevel
