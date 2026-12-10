@@ -26,6 +26,8 @@
  }
  function render(d){
   currentData=d;
+  $('material-usage').textContent=fmt(d.grams/1000)+' kg';
+  $('material-jobs').textContent=d.finished+' Drucke · Bambu';
   $('bh-status').textContent=(d.connected?'Verbunden':'Nicht verbunden')+(d.checked?' · Letzter Abruf: '+new Date(d.checked*1000).toLocaleString('de-DE'):'')+(d.error?' · '+d.error:'')+(d.limited?' · Historie möglicherweise unvollständig.':'');
   if(!d.connected&&!d.checked)$('bh-settings').open=true;
   const m=d.mapping||{rows:[],choices:[],open_count:0,open_grams:0,unknown_grams:0};
@@ -156,7 +158,7 @@
  $('bh-email-form').addEventListener('submit',e=>{e.preventDefault();act('request-code',{email:$('bh-email').value.trim()});});
  $('bh-code-form').addEventListener('submit',e=>{e.preventDefault();const email=$('bh-email').value.trim();const code=$('bh-code').value.trim();$('bh-code').value='';act('verify-code',{email,code});});
  $('bh-disconnect').addEventListener('click',()=>{if(confirm('Cloud-Verbindung trennen? Gespeicherte Druckhistorie bleibt erhalten.'))act('disconnect');});
- window.ppBambuHistory={refresh,openMappings(){ $('bh-mapping').open=true;root.scrollIntoView({block:'start'}); }};
+ window.ppBambuHistory={refresh,openMappings(){ window.ppSetMaterialView?.('connections');$('bh-mapping').open=true;root.scrollIntoView({block:'start'}); }};
  if(!root.closest('[hidden]'))refresh();
 })();
 

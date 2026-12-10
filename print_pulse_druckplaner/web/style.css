@@ -4319,3 +4319,59 @@ html[data-theme="dark"] .material-detail-hint{color:#87d8a4!important}
 .quick-purchase-options[open]>summary{margin-bottom:8px}
 .quick-purchase-options>label,.quick-purchase-options>.material-gmail-bar{margin-bottom:8px!important}
 #filament-rows{scroll-margin-top:12px}
+
+/* Material dashboard: four separate views, quiet stock cards, mobile-first hierarchy. */
+#filament-shell{padding:18px;background:var(--panel);border-radius:16px}
+#filament-shell [hidden]{display:none!important}
+#filament-shell .filament-head{gap:12px;margin-bottom:16px;align-items:center}
+#filament-shell .filament-head h2{font-family:inherit;font-size:23px;letter-spacing:-.03em;margin:0}
+#filament-shell .filament-head p{margin:4px 0 0}
+#filament-shell .filament-head-buttons{display:flex;gap:8px;align-items:center}
+.material-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.material-kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:5px;min-width:0}
+.material-kpi small,.material-kpi span{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.material-kpi strong{font-size:24px;line-height:1.15;letter-spacing:-.025em;white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.material-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 16px}
+.material-nav button{background:transparent;color:inherit;border:0;border-radius:8px;min-height:44px;padding:8px 4px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:650}
+.material-nav button.selected{background:#3f695c;color:#fff}
+.material-nav small{font-size:11px;opacity:.8}
+#material-color-tools{margin:0 0 10px}
+#material-color-tools .filament-toolbar-tools{width:100%;justify-content:space-between}
+#filament-category-filter{margin-bottom:10px}
+#filament-stock-summary{padding:9px 12px;margin:0 0 10px}
+#filament-stock-summary #filament-stock-value{font-size:18px}
+#filament-shell .filament-note{font-size:11px;margin:5px 0 10px}
+#filament-shell .filament-rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+#filament-shell .filament-rows .filament-line{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:15px;align-content:start;min-height:0;border-radius:13px;box-shadow:none}
+#filament-shell .filament-line .filament-identity{grid-column:1/-1;display:flex;align-items:center;gap:10px;justify-content:flex-start;text-align:left;width:100%;min-height:50px}
+#filament-shell .filament-identity>div{flex:1;min-width:0}
+#filament-shell .filament-identity strong{font-size:15px}
+#filament-shell .filament-identity small{font-size:12px;line-height:1.4;margin-top:3px}
+#filament-shell .filament-identity .filament-spool-art{width:48px;height:48px;flex-basis:48px}
+.material-card-chevron{font-size:23px;color:var(--muted);font-weight:400}
+#filament-shell .filament-line .material-card-metrics{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:left;gap:8px;align-items:start}
+.material-card-metrics>span{display:grid;gap:4px;min-width:0}
+.material-card-metrics small{font-size:11px;color:var(--muted)}
+#filament-shell .material-card-metrics b{font-size:18px;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#filament-shell .material-card-metrics .material-zero{color:#c04c45}
+#filament-shell .material-card-metrics .material-low{grid-column:1/-1;color:#b5772b}
+#filament-shell .filament-line-actions.is-colors{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
+#filament-shell .filament-line-actions.is-colors>*{flex:1 1 auto;min-width:0;min-height:35px;font-size:11px;padding:5px 8px;box-shadow:none}
+#filament-shell .filament-line-actions.is-colors .filament-shop-placeholder{display:none}
+#filament-shell .filament-line-actions.is-colors .filament-cart-button{background:transparent;color:var(--ink);border:1px solid var(--line)}
+#material-buy-panel,#material-stats-panel,#material-connections-panel{display:grid;gap:12px}
+#filament-shell #filament-statistics{margin:0}
+.material-connection-card{border:1px solid var(--line);border-radius:12px;padding:14px}
+.material-connection-card h3{margin:0 0 6px}
+.material-detail-heading svg.material-detail-swatch{border:0;box-shadow:none;background:none;flex:none;width:52px;height:52px}
+@media(max-width:760px){#filament-shell{padding:12px}.material-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.material-kpi{padding:12px}.material-kpi strong{font-size:22px}.material-nav{margin-bottom:12px}.material-nav button{font-size:11px;gap:3px;flex-direction:column}.material-nav small{font-size:10px}.material-nav button.selected{color:white}#filament-shell .filament-head-buttons{width:100%}#filament-shell .filament-head-buttons button{flex:1}#filament-shell .filament-rows{grid-template-columns:minmax(0,1fr)}}
+
+#filament-shell .filament-line-actions.is-colors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;justify-content:stretch}
+#filament-shell .filament-line-actions.is-colors>*{min-height:44px;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+#filament-shell .filament-line-actions.is-colors .filament-shop-placeholder{display:block;visibility:hidden}
+
+#filament-shell>.filament-head-buttons{display:flex;gap:8px;margin:0 0 16px}
+#filament-shell>.filament-head-buttons #filament-quick-top{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px}
+#filament-shell>.filament-head-buttons #filament-add{flex:0 0 auto;min-height:44px}
+#filament-quick-top svg,.material-nav svg{width:18px;height:18px;flex:none}
+@media(max-width:760px){.material-nav button{gap:4px}.material-nav svg{width:19px;height:19px}.material-nav small{line-height:1}.material-nav button{min-height:62px}#filament-shell>.filament-head-buttons{margin-bottom:12px}}

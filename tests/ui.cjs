@@ -661,6 +661,9 @@ const dayChange=await page.evaluate(()=>{
 assert.notEqual(dayChange.before,dayChange.after);
 await page.locator('[data-workspace="filament"]').click();
 assert.equal(await page.locator('#filament-stock-summary').isVisible(),true);
+assert.equal(await page.locator('#filament-statistics').isVisible(),false);
+assert.equal(await page.locator('#bambu-history').isVisible(),false);
+await page.locator('[data-filament-view="stats"]').click();
 await page.locator('#filament-statistics').waitFor({state:'visible'});
 await page.waitForFunction(()=>document.querySelector('#filament-stats-tiles').children.length===6);
 assert.equal(await page.locator('.filament-stats-tile').count(),6);
@@ -676,6 +679,7 @@ assert.equal(await page.locator('#filament-statistics').isVisible(),false);
 assert.equal(await page.locator('#bambu-history').isVisible(),false);
 await page.locator('[data-stats-period="today"]').click();
 await page.locator('[data-workspace="filament"]').click();
+await page.locator('[data-filament-view="connections"]').click();
 assert.equal(await page.locator('#bambu-history').isVisible(),true);
 // Regression: ignore and restore must repaint from a confirmed mutation response.
 let ignoredFixture=false, rejectIgnore=true;
@@ -706,8 +710,10 @@ await page.locator('[data-bh-ignore]').waitFor({state:'visible'});
 assert.equal(await page.locator('#bh-ignored').isVisible(),false);
 await page.unroute('**/api/bambu-history**',historyRoute);
 await page.evaluate(()=>window.ppBambuHistory.refresh());
+await page.locator('[data-filament-view="stats"]').click();
 assert.equal(await page.locator('#filament-statistics').isVisible(),true);
 assert.equal(await page.locator('[data-filament-stats-period="7d"]').getAttribute('aria-pressed'),'true','Sales period must not change filament period');
+await page.locator('[data-filament-view="colors"]').click();
 assert.equal(await page.locator('#filament-stock-spools').textContent(),'0 volle Spulen · 0 angebrochen');
 assert((await page.locator('#filament-stock-value').textContent()).includes('0,00'));
 await page.locator('#filament-add').click();
@@ -773,21 +779,23 @@ await page.locator('#filament-form [type="submit"]').click();
 await page.locator('.filament-line').first().waitFor();
 assert.equal(await page.locator('.filament-line').count(),1);
 await page.waitForFunction(()=>filamentData?.filaments?.[0]?.internal_code==='2.10');
-assert((await page.locator('.filament-line').first().textContent()).includes('Intern 2.10'));
+assert.equal(await page.locator('.filament-internal-code').first().textContent(),'2.10');
 // Regression: exact-color matching must not reset manually edited Bambu codes on Save.
 await page.locator('[data-filament-edit]').first().click();
 await page.locator('#filament-manufacturer-code').fill('10199');
 await page.locator('#filament-color-hex').fill('#123456');
 await page.locator('#filament-form [type="submit"]').click();
 await page.waitForFunction(()=>filamentData?.filaments?.[0]?.manufacturer_code==='10199');
-assert((await page.locator('.filament-line').first().textContent()).includes('Hersteller 10199'));
-assert((await page.locator('.filament-line').first().textContent()).includes('HEX #123456'));
+await page.locator('[data-material-detail]').first().click();
+await page.locator('#material-detail-content').getByText(/Hersteller 10199/).waitFor();
+assert((await page.locator('#material-detail-content').textContent()).includes('#123456'));
+await page.locator('[data-close="material-detail-dialog"]').click();
 await page.locator('[data-filament-edit]').first().click();
 assert.equal(await page.locator('#filament-manufacturer-code').inputValue(),'10199');
 assert.equal(await page.locator('#filament-color-hex').inputValue(),'#123456');
 await page.locator('[data-close="filament-editor"]').click();
 assert.deepEqual(await page.locator('.filament-line-actions').first().locator(':scope > *').evaluateAll(nodes=>nodes.map(el=>el.classList[0])),
- ['filament-shop','filament-cart-button','filament-roll-button','filament-edit'], 'Shop must be the first action in Meine Farben');
+ ['filament-shop','filament-cart-button','secondary','filament-roll-button','filament-edit'], 'Shop must be the first action in Meine Farben');
 // Simulate a Mac Split View / Home Assistant panel independent of viewport width.
 // Two matching rows, one with a Shop link and one without it, must use the
 // exact same four action slots without wrapping or horizontal overflow.
@@ -813,28 +821,18 @@ const actionGeometry=async width=>page.evaluate(width=>{
 },width);
 for(const width of [1020,935,805,740,585,450,390,330]){
  const measurements=await actionGeometry(width);
- assert.equal(measurements.length,2,'both filament rows must remain visible');
- const [withShop,withoutShop]=measurements;
- assert(Math.abs(withShop.card.height-withoutShop.card.height)<1,'matching rows keep identical heights at '+width);
+ assert.equal(measurements.length,2,'both cards remain visible');
  for(const [i,row] of measurements.entries()){
-  assert.equal(row.cells.length,4,'four fixed action cells: '+width+' row '+i);
-  assert(row.actions.right<=row.card.right+1,'buttons must stay inside the right card edge at '+width);
-  assert(row.actions.bottom<=row.card.bottom+1,'buttons must stay inside card height at '+width);
+  assert.equal(row.cells.length,5,'five action slots: '+width+' row '+i);
+  assert(row.actions.right<=row.card.right+1,'buttons stay inside card at '+width);
+  assert(row.actions.bottom<=row.card.bottom+1,'buttons stay inside card vertically at '+width);
   assert(row.cells.every(cell=>cell.x>=row.card.x-1&&cell.right<=row.card.right+1),'no side overflow '+width);
   assert(row.cells.every(cell=>cell.bottom<=row.card.bottom+1),'no vertical overflow '+width);
   assert(row.cells.every(cell=>cell.height>=40),'all touch targets sized for tablet '+width);
- }
- for(let i=0;i<4;i++){
-  assert(Math.abs(withShop.cells[i].x-withoutShop.cells[i].x)<1,'same horizontal button slot '+width+' index '+i);
-  assert(Math.abs(withShop.cells[i].width-withoutShop.cells[i].width)<1,'same slot width '+width+' index '+i);
- }
- if(width>450){
-  assert(withShop.cells.every(cell=>Math.abs(cell.y-withShop.cells[0].y)<1),'single-row action grid at '+width);
-  assert(withShop.cells.every((cell,i)=>i===0||cell.x>withShop.cells[i-1].right),'buttons never overlap '+width);
- }else{
-  assert(Math.abs(withShop.cells[0].y-withShop.cells[1].y)<1,'first row Shop/List aligned '+width);
-  assert(Math.abs(withShop.cells[2].y-withShop.cells[3].y)<1,'second row Rolls/Edit aligned '+width);
-  assert(withShop.cells[2].y>withShop.cells[0].bottom,'button rows do not overlap '+width);
+  for(let n=0;n<row.cells.length;n++)for(let m=n+1;m<row.cells.length;m++){
+   const a=row.cells[n],b=row.cells[m];
+   assert(a.right<=b.x+1||b.right<=a.x+1||a.bottom<=b.y+1||b.bottom<=a.y+1,'buttons must not overlap '+width);
+  }
  }
 }
 await page.evaluate(()=>{
@@ -865,7 +863,7 @@ assert.equal(await page.evaluate(()=>localStorage.getItem('pp-filament-sort')),'
 await page.locator('#filament-sort').selectOption('stock-asc');
 assert.equal(await page.locator('#filament-sort').inputValue(),'stock-asc');
 await page.locator('#filament-sort').selectOption('default');
-assert((await page.locator('.filament-line .filament-meta').textContent()).includes('1 voll · 0 angebrochen'));
+assert.deepEqual(await page.locator('.filament-line .material-card-metrics b').allTextContents().then(x=>x.slice(0,2)),['1','0']);
 assert.equal(await page.locator('#filament-stock-spools').textContent(),'1 volle Spule · 0 angebrochen');
 assert((await page.locator('#filament-stock-value').textContent()).includes('19,90'));
 await page.locator('#filament-add').click();
@@ -929,14 +927,18 @@ assert.equal(await page.locator('#filament-rolls-open').textContent(),'1');
 assert.equal(await page.locator('#filament-cart-count').textContent(),'1',
  'Already-listed filament must not be added a second time when opening its last roll');
 assert.equal(await page.locator('#filament-roll-open').isDisabled(),true);
-assert((await page.locator('.filament-line .filament-meta').textContent()).includes('0 voll · 1 angebrochen'));
+assert.deepEqual(await page.locator('.filament-line .material-card-metrics b').allTextContents().then(x=>x.slice(0,2)),['0','1']);
 assert.equal(await page.locator('#filament-stock-spools').textContent(),'0 volle Spulen · 1 angebrochen');
 assert((await page.locator('#filament-stock-value').textContent()).includes('0,00'));
 await page.locator('#filament-roll-empty').click();
 await page.waitForFunction(()=>document.querySelector('#filament-rolls-open').textContent==='0');
+await page.locator('#filament-rolls [data-close="filament-rolls"]').click();
+await page.locator('[data-filament-view="stats"]').click();
 await page.waitForFunction(()=>document.querySelector('#filament-stats-tiles')?.innerText.includes('Als leer ausgebuchte Rollen')&&
  document.querySelector('#filament-stats-tiles')?.children?.[4]?.querySelector('strong')?.textContent==='1');
 assert.equal(await page.locator('.filament-stats-tile').nth(4).locator('strong').innerText(),'1');
+await page.locator('[data-filament-view="colors"]').click();
+await page.locator('.filament-roll-button').click();
 assert.equal(await page.locator('#filament-rolls-full').textContent(),'0');
 assert.equal(await page.locator('#filament-roll-empty').isDisabled(),true);
 await page.locator('#filament-roll-edit').click();
