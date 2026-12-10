@@ -1736,16 +1736,37 @@ def bambu_shop_variants(handle):
     if handle not in BAMBU_HANDLES.values(): return []
     cached=_shop_cache.get(handle)
     if cached and time.time()-cached[0]<3600: return cached[1]
-    try:
-        req=urllib.request.Request(BAMBU_SHOP+'/products/'+handle+'.js',headers={'User-Agent':'PrintPulse Material Catalog','Accept':'application/json'})
+    hosts=('bambulab-eu.myshopify.com','eu.store.bambulab.com')
+    def fetch_catalog(url):
+        req=urllib.request.Request(url,headers={'User-Agent':'PrintPulse Material Catalog','Accept':'application/json'})
         with urllib.request.urlopen(req,timeout=4) as res:
-            if urllib.parse.urlsplit(res.geturl()).hostname not in ('bambulab-eu.myshopify.com','eu.store.bambulab.com'): return []
-            obj=json.loads(res.read(2000000))
-        variants=obj.get('variants',[])
-        if isinstance(variants,list): 
+            if urllib.parse.urlsplit(res.geturl()).hostname not in hosts:return {}
+            obj=json.loads(res.read(8000000))
+        return obj if isinstance(obj,dict) else {}
+    try:
+        obj=fetch_catalog(BAMBU_SHOP+'/products/'+handle+'.js')
+        variants=obj.get('variants')
+        if isinstance(variants,list) and variants:
             _shop_cache[handle]=(time.time(),variants)
             return variants
-    except (OSError,ValueError,TypeError,AttributeError): pass
+    except (OSError,ValueError,TypeError,AttributeError):pass
+    # Public EU collection feed, shared across material families.
+    collection=_shop_cache.get('_collection')
+    if not collection or time.time()-collection[0]>=3600:
+        try:
+            obj=fetch_catalog('https://eu.store.bambulab.com/collections/bambu-lab-3d-printer-filament/products.json?limit=250')
+            products=obj.get('products',[])
+            if not isinstance(products,list):products=[]
+            collection=(time.time() if products else time.time()-3540,products)
+        except (OSError,ValueError,TypeError,AttributeError):
+            collection=(time.time()-3540,[])
+        _shop_cache['_collection']=collection
+    for product in collection[1]:
+        if isinstance(product,dict) and product.get('handle')==handle and isinstance(product.get('variants'),list):
+            variants=product['variants']
+            if variants:
+                _shop_cache[handle]=(time.time(),variants)
+                return variants
     _shop_cache[handle]=(time.time()-3540,[])
     return []
 
