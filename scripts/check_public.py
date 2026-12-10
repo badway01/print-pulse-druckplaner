@@ -27,6 +27,7 @@ errors=[]
 allowed.update({'print_pulse_druckplaner/web/room-climate-ui.js','tests/test_room_climate.py'})
 allowed.add('tests/room_climate_rating.cjs')
 allowed.add('.github/workflows/prebuilt-image.yml')
+allowed.update({'.github/workflows/materialbestand-check.yml','tests/test_material_inventory.py'})
 if files!=allowed:
  errors.append(f'Unexpected/missing files: {sorted(files^allowed)}')
 for name in sorted(files):
