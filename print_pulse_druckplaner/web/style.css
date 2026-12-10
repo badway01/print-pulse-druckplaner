@@ -4319,3 +4319,5 @@ html[data-theme="dark"] .material-detail-hint{color:#87d8a4!important}
 .quick-purchase-options[open]>summary{margin-bottom:8px}
 .quick-purchase-options>label,.quick-purchase-options>.material-gmail-bar{margin-bottom:8px!important}
 #filament-rows{scroll-margin-top:12px}
+
+.material-shop-dialog{width:min(480px,calc(100% - 24px));max-height:85dvh;overflow:auto}.material-shop-option{display:grid;grid-template-columns:1fr auto;gap:8px;margin:10px 0;align-items:center}.material-shop-option input{grid-column:1/-1;width:100%;min-width:0}.material-shop-external{display:flex;align-items:center;justify-content:center;text-decoration:none;min-height:44px;border-radius:10px;padding:8px 12px}.material-shop-dialog p{margin:8px 0}.material-shop-dialog .hint{font-size:12px}

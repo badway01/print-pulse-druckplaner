@@ -1803,10 +1803,50 @@ document.addEventListener('click',e=>{
 });
 
 let labelFilament=null,labelMatrix=null;
+let shopLookupGeneration=0;
+function shopHttps(url){
+ try{const u=new URL(url);return u.protocol==='https:'&&!u.username&&!u.password?u.href:'';}catch{return '';}
+}
+function shopOption(root,url,label){
+ const safe=shopHttps(url);if(!safe)return;
+ const row=document.createElement('div');row.className='material-shop-option';
+ const link=document.createElement('a');link.href=safe;link.target='_blank';link.rel='noopener noreferrer';link.referrerPolicy='no-referrer';link.className='primary material-shop-external';link.textContent=label+' ↗';
+ const copy=document.createElement('button');copy.type='button';copy.className='secondary';copy.textContent='Link kopieren';
+ copy.addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(safe);copy.textContent='Kopiert';}
+  catch{
+   const input=document.createElement('input');input.type='text';input.readOnly=true;input.value=safe;row.append(input);input.focus();input.select();input.setSelectionRange(0,input.value.length);
+   try{if(document.execCommand('copy')){copy.textContent='Kopiert';input.remove();}else copy.textContent='Link markiert';}catch{copy.textContent='Link markiert';}
+  }
+ });
+ row.append(link,copy);root.append(row);
+}
 document.addEventListener('click',async event=>{
  const a=event.target.closest('a[data-auto-shop]');if(!a||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
- event.preventDefault();const win=window.open('about:blank','_blank');if(!win){location.href=a.href;return;}
- try{win.opener=null;const result=await api('filament-shop-link',{id:Number(a.dataset.autoShop)});win.location.href=result.url||a.href;}catch{win.location.href=a.href;}
+ event.preventDefault();
+ const f=(filamentData?.filaments||[]).find(x=>x.id===Number(a.dataset.autoShop));
+ const gen=++shopLookupGeneration,dlg=$('material-shop-dialog'),root=$('material-shop-options'),status=$('material-shop-status');
+ $('material-shop-title').textContent=f?f.color+' · Shop':'Filament-Shop';
+ $('material-shop-subtitle').textContent=f?[f.brand,f.material,filamentManufacturerCode(f)].filter(Boolean).join(' · '):'';
+ root.replaceChildren();status.textContent='Passende Farbe wird gesucht …';
+ if(!dlg.open)dlg.showModal();
+ try{
+  const result=await api('filament-shop-link',{id:Number(a.dataset.autoShop)});
+  if(gen!==shopLookupGeneration||!dlg.open)return;
+  if(result.source==='variant'||result.source==='choices'){
+   status.textContent='Passende Farbe gefunden. Öffne die gewünschte Variante im Browser.';
+   for(const v of result.variants||[])shopOption(root,v.url,v.label+(v.available===false?' (nicht verfügbar)':''));
+  }else if(result.source==='manual'){
+   status.textContent='Hinterlegter Einkaufslink.';shopOption(root,result.url,'Shop öffnen');
+  }else{
+   status.textContent='Exakte Variante konnte nicht ermittelt werden. Bitte Farbe auf der Produktseite auswählen.';
+   shopOption(root,result.url||a.href,'Produktseite öffnen');
+  }
+ }catch(e){
+  if(gen!==shopLookupGeneration||!dlg.open)return;
+  status.textContent='Online-Abgleich nicht verfügbar. Die Produktseite kann trotzdem geöffnet werden.';
+  shopOption(root,a.href,'Produktseite öffnen');
+ }
 });
 function renderMaterialLabel(){
  if(!labelFilament)return;
