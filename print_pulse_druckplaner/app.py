@@ -112,7 +112,13 @@ STATUS = {"running": False, "error": None, "message": ""}
 HISTORY_LOCK = threading.Lock()
 HISTORY_STATUS = {'running': False, 'message':'', 'error': None}
 CATALOG_INTERVAL = 24 * 3600
-RECEIPT_INTERVAL = 15 * 60
+RECEIPT_INTERVAL = 3 * 60
+OPEN_RECEIPT_INTERVAL = 15 * 60
+RECEIPT_RECONCILE_INTERVAL = 24 * 3600
+AVAILABILITY_INTERVAL = 30 * 60
+VARIANT_INTERVAL = 60 * 60
+SHOP_COUNTER_INTERVAL = 60 * 60
+RECEIPT_OVERLAP = 120
 
 class EtsyRateLimited(RuntimeError):
     """An Etsy quota response or local cooldown, never silently ignored."""
@@ -282,6 +288,25 @@ def safe_etsy_image_url(value):
     except (ValueError, TypeError):
         return ""
 
+def etsy_api_day():
+    return dt.datetime.now(ZoneInfo('Europe/Berlin')).date().isoformat()
+
+
+def count_etsy_request():
+    """Count actual outgoing read attempts from this add-on, not other clients."""
+    def persist():
+        day=etsy_api_day()
+        with connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            count=int(cfg(db,'etsy_api_count','0')) if cfg(db,'etsy_api_count_day')==day else 0
+            put_cfg(db,'etsy_api_count_day',day)
+            put_cfg(db,'etsy_api_count',count+1)
+    try:
+        retry_db(persist)
+    except Exception as exc:
+        log.warning('Etsy-Anfragenzähler nicht verfügbar: %s',type(exc).__name__)
+
+
 def api_request(endpoint, params=None, method="GET", body=None, retry=True):
     if method != "GET" or body is not None:
         raise ValueError("Etsy wird nur gelesen.")
@@ -304,7 +329,9 @@ def api_request(endpoint, params=None, method="GET", body=None, retry=True):
         url += "?" + urllib.parse.urlencode(params)
     headers = {"x-api-key": f"{key}:{secret}", "Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "PrintPulseLager/0.1"}
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    time.sleep(.26)  # Stay below Etsy's default request rate.
+    # Receipt endpoints may have stricter limits than the generic API.
+    time.sleep(1.05 if '/receipts' in endpoint else .26)
+    count_etsy_request()
     try:
         with urllib.request.urlopen(req, timeout=35) as res:
             data=json.load(res)
@@ -759,30 +786,35 @@ def record_sales_amounts(db,receipt,transactions):
                 DO UPDATE SET amount_eur=excluded.amount_eur""",(tid,price*qty))
 
 
-def fetch_receipts(shop, include_orders=False):
+def fetch_receipts(shop, include_orders=False, modified_since=None, reconcile_open=True):
     # A calendar month may have 31 days (and a DST change).
     now=int(time.time())
     today=dt.datetime.fromtimestamp(now,ZoneInfo('Europe/Berlin'))
     since=min(now-30*86400,int(today.replace(day=1,hour=0,minute=0,second=0,microsecond=0).timestamp()))
     base=f'/application/shops/{shop}/receipts'
-    recent=pages(base,{'min_created':since,'was_paid':'true'})
-    opened=pages(base,{'was_paid':'true','was_shipped':'false'})
+    full=modified_since is None
+    if full:
+        recent=pages(base,{'min_created':since,'was_paid':'true'})
+    else:
+        recent=pages(base,{'min_last_modified':max(946684800,int(modified_since)-RECEIPT_OVERLAP),
+                           'was_paid':'true','sort_on':'updated','sort_order':'asc'})
+    opened=pages(base,{'was_paid':'true','was_shipped':'false'}) if full or reconcile_open else []
     receipts={str(r['receipt_id']):r for r in recent+opened}
-    # An absent open receipt may have shipped OR been canceled. Verify explicitly.
-    with connect() as db:
-        # The same local SQLite tables also contain manually created orders.
-        # Never ask Etsy for a LOK- receipt, or for any non-Etsy identifier.
-        tracked={str(r[0]) for r in db.execute("""
-            SELECT DISTINCT t.receipt_id FROM stock_transactions t
-            LEFT JOIN pp_local_orders local ON local.id=t.receipt_id
-            WHERE t.status='open' AND local.id IS NULL""")}
-        tracked.update(str(r[0]) for r in db.execute("""
-            SELECT receipts.id FROM stock_receipts receipts
-            LEFT JOIN pp_local_orders local ON local.id=receipts.id
-            WHERE local.id IS NULL"""))
-    for rid in (rid for rid in tracked-receipts.keys() if rid.isdecimal()):
-        receipts[rid]=api_request(base+'/'+rid)
-        time.sleep(.3)
+    # Missing from a delta is not a cancellation. Only reconcile tracked open
+    # receipts against a complete open-order read, then verify missing IDs.
+    if full or reconcile_open:
+        with connect() as db:
+            tracked={str(r[0]) for r in db.execute("""
+                SELECT DISTINCT t.receipt_id FROM stock_transactions t
+                LEFT JOIN pp_local_orders local ON local.id=t.receipt_id
+                WHERE t.status='open' AND local.id IS NULL""")}
+            tracked.update(str(r[0]) for r in db.execute("""
+                SELECT receipts.id FROM stock_receipts receipts
+                LEFT JOIN pp_local_orders local ON local.id=receipts.id
+                WHERE local.id IS NULL"""))
+        for rid in (rid for rid in tracked-receipts.keys() if rid.isdecimal()):
+            receipts[rid]=api_request(base+'/'+rid)
+            time.sleep(.3)
     result=[]
     amounts=[]
     orders=[]
@@ -929,15 +961,14 @@ def apply_snapshot(catalog, transactions, receipt_ids, warning='', orders=None, 
             put_cfg(db,'stock_warning',warning)
 
 
-def refresh_shop_availability(shop, transactions, force=False):
-    """Update Etsy quantities every order poll, without a costly full catalog import.
-
-    Listing states/quantities are checked each poll. Variants are checked after
-    new orders and in a rolling batch. A manual sync checks every known variant.
+def refresh_shop_availability(shop, transactions, force=False, scan_variants=True):
+    """Refresh listing quantities, optionally scanning a bounded rolling variant batch.
+    Explicit full variant checks remain available to internal callers.
     Physical stock, reservations and customer orders are never overwritten.
     """
     with STATUS_LOCK:
         STATUS['message']='Etsy-Verfügbarkeit prüfen …'
+    fallback=False
     try:
         active=pages(f'/application/shops/{shop}/listings',{'state':'active'})
         sold_out=pages(f'/application/shops/{shop}/listings',{'state':'sold_out'})
@@ -946,6 +977,7 @@ def refresh_shop_availability(shop, transactions, force=False):
             raise
         active=pages(f'/application/shops/{shop}/listings/active')
         sold_out=[]
+        fallback=True
     summaries={str(row.get('listing_id') or ''):row for row in active+sold_out
                if str(row.get('listing_id') or '').isdigit()}
     with connect() as db:
@@ -954,7 +986,7 @@ def refresh_shop_availability(shop, transactions, force=False):
         cursor=max(0,int(cfg(db,'stock_availability_cursor','0')))
     # If the Etsy token permits only the /active endpoint, confirm missing
     # formerly active listings directly rather than silently treating them as OK.
-    if not sold_out:
+    if fallback:
         missing=[lid for lid,state in known.items()
                  if state=='active' and lid not in summaries]
         for lid in missing[:24]:
@@ -971,8 +1003,9 @@ def refresh_shop_availability(shop, transactions, force=False):
     changed={str(lid) for tid,rid,lid,pid,sig,qty,created,status in transactions
              if str(tid) not in previous_tx and status in ('open','shipped')}
     batch=ids[cursor % len(ids):] + ids[:cursor % len(ids)] if ids else []
-    selected=set(ids if force else batch[:12])
-    selected.update(changed.intersection(ids))
+    selected=set(ids if force else batch[:12]) if scan_variants or force else set()
+    if scan_variants or force:
+        selected.update(changed.intersection(ids))
     to_scan=[summaries[lid] for lid in ids if lid in selected]
     if to_scan:
         with STATUS_LOCK:
@@ -1010,47 +1043,88 @@ def refresh_shop_availability(shop, transactions, force=False):
             # ignore a sold-out Etsy listing just because it is not in the catalog.
             put_cfg(db,'stock_untracked_availability',json.dumps(untracked,ensure_ascii=False))
             put_cfg(db,'stock_last_availability_sync',now)
-            put_cfg(db,'stock_availability_cursor',
-                    0 if not ids or force else (cursor+min(12,len(ids)))%len(ids))
+            if scan_variants or force:
+                put_cfg(db,'stock_availability_cursor',
+                        0 if not ids or force else (cursor+min(12,len(ids)))%len(ids))
+                put_cfg(db,'stock_last_variant_sync',now)
     retry_db(persist_availability)
 
 
 def synchronize(force_availability=False):
+    started=int(time.time())
     with connect() as db:
         shop=cfg(db,'shop_id')
         existing=db.execute('SELECT COUNT(*) FROM stock_listings').fetchone()[0]
         catalog_at=int(cfg(db,'stock_last_catalog_sync',cfg(db,'stock_last_sync','0')))
+        cursor=int(cfg(db,'stock_receipt_cursor','0'))
+        full_at=int(cfg(db,'stock_last_receipt_reconcile','0'))
+        open_at=int(cfg(db,'stock_last_open_reconcile','0'))
+        availability_at=int(cfg(db,'stock_last_availability_sync','0'))
+        variant_at=int(cfg(db,'stock_last_variant_sync','0'))
+        counter_at=int(cfg(db,'stock_last_shop_counter','0'))
     if not shop.isdigit(): raise ValueError('Bitte Etsy unter Einstellungen verbinden.')
-    with STATUS_LOCK: STATUS['message']='Offene Bestellungen abrufen …'
-    transactions,receipts,orders=fetch_receipts(shop,include_orders=True)
-    # Etsy's own lifetime counter (not an estimate from recent receipts).
-    try:
-        shop_data=api_request('/application/shops/'+shop)
-        sold=shop_data.get('transaction_sold_count')
-        if type(sold) is int and sold>=0:
+    full=not cursor or not full_at or started-full_at>=RECEIPT_RECONCILE_INTERVAL
+    reconcile_open=full or force_availability or started-open_at>=OPEN_RECEIPT_INTERVAL
+    with STATUS_LOCK: STATUS['message']='Neue und geänderte Etsy-Bestellungen abrufen …'
+    if full:
+        transactions,receipts,orders=fetch_receipts(shop,include_orders=True)
+    else:
+        transactions,receipts,orders=fetch_receipts(shop,include_orders=True,
+                            modified_since=cursor,reconcile_open=reconcile_open)
+
+    def store_orders(catalog=None,warning='',candidates=None):
+        # Persist only confirmed receipts. Advance the watermark only after
+        # the database snapshot succeeds, with overlap for boundary updates.
+        apply_snapshot(catalog,transactions,receipts,warning,orders,candidates)
+        def save_watermark():
+            with connect() as db:
+                db.execute('BEGIN IMMEDIATE')
+                put_cfg(db,'stock_receipt_cursor',started)
+                if reconcile_open: put_cfg(db,'stock_last_open_reconcile',started)
+                if full: put_cfg(db,'stock_last_receipt_reconcile',started)
+                if catalog is not None: put_cfg(db,'stock_last_variant_sync',started)
+        retry_db(save_watermark)
+
+    due=not catalog_at or started-catalog_at>=CATALOG_INTERVAL
+    if due:
+        with STATUS_LOCK: STATUS['message']='Täglichen Produktkatalog abrufen …'
+        try:
+            catalog,warning,candidates=fetch_catalog(shop)
+        except Exception:
+            store_orders()
+            raise
+        store_orders(catalog,warning,candidates)
+    else:
+        # Manual refresh reads listing summaries, not every variant. A scheduled
+        # variant scan is at most hourly; unchanged listings are rotated.
+        availability_due=force_availability or not availability_at or started-availability_at>=AVAILABILITY_INTERVAL
+        variants_due=not variant_at or started-variant_at>=VARIANT_INTERVAL
+        if availability_due or variants_due:
+            try:
+                refresh_shop_availability(shop,transactions,scan_variants=variants_due)
+            except Exception:
+                store_orders()
+                raise
+        store_orders()
+
+    # Lifetime sales counter is independent of the three-minute order poll.
+    if not counter_at or started-counter_at>=SHOP_COUNTER_INTERVAL:
+        try:
+            shop_data=api_request('/application/shops/'+shop)
+            sold=shop_data.get('transaction_sold_count')
             def save_sales_counter():
                 with connect() as db:
-                    put_cfg(db,'etsy_sales_total',str(sold))
+                    if type(sold) is int and sold>=0:
+                        put_cfg(db,'etsy_sales_total',str(sold))
+                    put_cfg(db,'stock_last_shop_counter',started)
             retry_db(save_sales_counter)
-    except Exception as exc:
-        log.warning('Etsy-Verkaufszähler derzeit nicht verfügbar: %s',type(exc).__name__)
-    due=not existing or not catalog_at or time.time()-catalog_at>=CATALOG_INTERVAL
-    if not due:
-        try:
-            refresh_shop_availability(shop,transactions,force=force_availability)
-        except Exception:
-            # Freshness remains unchanged on failure. Never lose verified orders.
-            apply_snapshot(None,transactions,receipts,orders=orders)
+        except EtsyRateLimited:
             raise
-        apply_snapshot(None,transactions,receipts,orders=orders)
-        return
-    with STATUS_LOCK: STATUS['message']='Täglichen Produktkatalog abrufen …'
-    try:
-        catalog,warning,candidates=fetch_catalog(shop)
-    except Exception:
-        apply_snapshot(None,transactions,receipts,orders=orders)
-        raise
-    apply_snapshot(catalog,transactions,receipts,warning,orders,candidates)
+        except Exception as exc:
+            log.warning('Etsy-Verkaufszähler derzeit nicht verfügbar: %s',type(exc).__name__)
+            def defer_counter():
+                with connect() as db: put_cfg(db,'stock_last_shop_counter',started)
+            retry_db(defer_counter)
 
 
 def run_sync(force_availability=False):
@@ -1278,6 +1352,8 @@ def overview():
         catalog_at=int(cfg(db,'stock_last_catalog_sync',cfg(db,'stock_last_sync','0')))
         availability_at=int(cfg(db,'stock_last_availability_sync',str(catalog_at)))
         cooldown=int(cfg(db,'etsy_rate_limit_until','0'))
+        api_day=etsy_api_day()
+        api_count=int(cfg(db,'etsy_api_count','0')) if cfg(db,'etsy_api_count_day')==api_day else 0
         action=db.execute('SELECT * FROM stock_actions WHERE undone=0 ORDER BY created DESC,rowid DESC LIMIT 1').fetchone()
         undo=None
         priority_dismissed=[r['key'] for r in db.execute(
@@ -1398,7 +1474,7 @@ def overview():
         components.snapshot(db,listings,orders)
         local_orders.enrich(db,orders)
     with STATUS_LOCK: status=dict(STATUS)
-    return {'production_cloud_links':production_cloud_links,'production_cloud_profiles':cloud_profiles,'orders':orders,'order_counts':order_counts,'etsy_sales_total':int(sales_total) if sales_total.isdigit() else None,'products':listings,'days':days,'last_sync':sync_at,'last_catalog_sync':catalog_at,'last_availability_sync':availability_at,'etsy_alert_percent':etsy_percent,'etsy_stock_alerts':low_etsy,'cooldown_until':cooldown,'sync':status,'configured':configured,'authorized':authorized,'warning':warning,'undo':undo,'priority_dismissed':priority_dismissed,'version':'0.1'}
+    return {'production_cloud_links':production_cloud_links,'production_cloud_profiles':cloud_profiles,'orders':orders,'order_counts':order_counts,'etsy_sales_total':int(sales_total) if sales_total.isdigit() else None,'products':listings,'days':days,'last_sync':sync_at,'last_catalog_sync':catalog_at,'last_availability_sync':availability_at,'etsy_alert_percent':etsy_percent,'etsy_stock_alerts':low_etsy,'cooldown_until':cooldown,'etsy_api_calls_today':api_count,'etsy_api_count_day':api_day,'sync':status,'configured':configured,'authorized':authorized,'warning':warning,'undo':undo,'priority_dismissed':priority_dismissed,'version':'0.1'}
 
 
 def mutate_stock(data):
@@ -1667,11 +1743,11 @@ def filament_history_status():
 def filament_history_import():
     """Explicit full read-only Etsy backfill; runs separately from normal sync."""
     check_cooldown()
-    if IMPORT_LOCK.locked():
-        raise ValueError('Bitte zuerst den laufenden Etsy-Abgleich abwarten.')
     with HISTORY_LOCK:
         if HISTORY_STATUS['running']:
             return dict(HISTORY_STATUS)
+        if not IMPORT_LOCK.acquire(blocking=False):
+            raise ValueError('Bitte zuerst den laufenden Etsy-Abgleich abwarten.')
         HISTORY_STATUS.update(running=True,message='Etsy-Verkäufe seit Juli 2025 lesen …',error=None)
     def job():
         try:
@@ -1711,7 +1787,15 @@ def filament_history_import():
             log.warning('Historischer Etsy-Import fehlgeschlagen: %s',type(exc).__name__)
             with HISTORY_LOCK:
                 HISTORY_STATUS.update(running=False,message='',error=str(exc)[:220])
-    threading.Thread(target=job,daemon=True).start()
+        finally:
+            IMPORT_LOCK.release()
+    try:
+        threading.Thread(target=job,daemon=True).start()
+    except Exception:
+        IMPORT_LOCK.release()
+        with HISTORY_LOCK:
+            HISTORY_STATUS.update(running=False,message='',error='Historienimport konnte nicht gestartet werden.')
+        raise
     return filament_history_status()
 
 

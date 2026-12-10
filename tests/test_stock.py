@@ -426,6 +426,47 @@ class StockTests(unittest.TestCase):
         self.assertEqual(self.item()['on_hand'],6)
         self.assertEqual(self.item()['reserved'],2)
 
+    def test_incremental_receipts_do_not_remove_unchanged_open_orders(self):
+        order=('401',int(time.time())-120,0,'Musterkunde',json.dumps([{'listing_id':'101','quantity':2,'title':'Testprodukt'}]))
+        app.apply_snapshot(catalog(),[transaction()],{'401'},orders=[order])
+        cursor=int(time.time())
+        with patch.object(app,'pages',return_value=[]) as paged, patch.object(app,'api_request') as single:
+            txs,ids,orders=app.fetch_receipts('501',include_orders=True,modified_since=cursor,reconcile_open=False)
+        paged.assert_called_once()
+        self.assertEqual(paged.call_args.args[1]['min_last_modified'],cursor-app.RECEIPT_OVERLAP)
+        single.assert_not_called()
+        app.apply_snapshot(None,txs,ids,orders=orders)
+        self.assertEqual(app.overview()['orders'][0]['id'],'401')
+
+    def test_regular_delta_skips_catalog_variants_and_shop_counter(self):
+        now=int(time.time())
+        with app.connect() as db:
+            app.put_cfg(db,'shop_id','501')
+            for key in ('stock_last_catalog_sync','stock_receipt_cursor','stock_last_receipt_reconcile',
+                        'stock_last_open_reconcile','stock_last_availability_sync','stock_last_variant_sync',
+                        'stock_last_shop_counter'):
+                app.put_cfg(db,key,now)
+        with patch.object(app,'fetch_receipts',return_value=([],set(),[])) as receipts, \
+             patch.object(app,'refresh_shop_availability') as availability, \
+             patch.object(app,'fetch_catalog') as catalog_fetch, patch.object(app,'api_request') as request:
+            app.synchronize()
+        receipts.assert_called_once_with('501',include_orders=True,modified_since=now,reconcile_open=False)
+        availability.assert_not_called()
+        catalog_fetch.assert_not_called()
+        request.assert_not_called()
+        with app.connect() as db:
+            self.assertGreaterEqual(int(app.cfg(db,'stock_receipt_cursor')),now)
+
+    def test_daily_counter_is_local_and_counts_attempts(self):
+        with patch.object(app,'etsy_api_day',return_value='2026-01-01'):
+            app.count_etsy_request()
+            app.count_etsy_request()
+            self.assertEqual(app.overview()['etsy_api_calls_today'],2)
+        with patch.object(app,'etsy_api_day',return_value='2026-01-02'):
+            self.assertEqual(app.overview()['etsy_api_calls_today'],0)
+            app.count_etsy_request()
+            self.assertEqual(app.overview()['etsy_api_calls_today'],1)
+
     def test_catalog_failure_still_keeps_confirmed_orders_and_counted_stock(self):
         self.act('set',8)
         with app.connect() as db:
