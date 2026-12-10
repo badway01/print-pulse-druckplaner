@@ -142,11 +142,11 @@
   open(Number($('filament-rolls').dataset.filamentId));
  });
  for(const name of ['filament-quick-id','filament-quick-quantity','filament-quick-price']){
-  $(name).addEventListener(name==='filament-quick-id'?'change':'input',()=>{if(name==='filament-quick-id'&&scanExpectedId!=null&&Number($(name).value)!==scanExpectedId){scanCode='';scanExpectedId=null;scanStatus('Andere Farbe ausgewählt. Barcode-Zuordnung aufgehoben.');}if(name==='filament-quick-id'){newProduct=false;$('quick-new-product').hidden=true;refreshMailOffers();}preview();});
+  $(name).addEventListener(name==='filament-quick-id'?'change':'input',()=>{if(name==='filament-quick-id'&&scanExpectedId!=null&&Number($(name).value)!==scanExpectedId){scanCode='';scanExpectedId=null;scanStatus('Andere Farbe ausgewählt. Barcode-Zuordnung aufgehoben.');}if(name==='filament-quick-id'){newProduct=false;$('quick-new-product').hidden=true;$('filament-quick-price').value='';refreshMailOffers();searchMaterialGmail(false);}preview();});
  }
  $('filament-quick-new-color').addEventListener('click',()=>{
   if(submitting)return;
-  stopScan();if(scanExpectedId!=null){scanCode='';scanExpectedId=null;}productMode({});$('quick-new-color').focus();
+  stopScan();if(scanExpectedId!=null){scanCode='';scanExpectedId=null;}$('filament-quick-price').value='';productMode({});$('quick-new-color').focus();
  });
  form.addEventListener('submit',async event=>{
   event.preventDefault();
@@ -364,6 +364,7 @@
  async function recognize(code){
   if(scanBusy||submitting||!dlg.open)return;
   scanBusy=true;stopScan();scanCode='';scanExpectedId=null;
+  resetMailOffers();$('filament-quick-price').value='';
   scanStatus('Barcode gelesen. Filament wird zugeordnet …');viewError('');
   try{
    const result=await api('filament-barcode',{code});
