@@ -94,6 +94,24 @@ const assert=require('node:assert/strict');
   assert.equal(await page.locator('[data-filament-line="'+newColor.id+'"]').count(),0);
   await page.locator('[data-filament-line="'+target.id+'"]').waitFor();
   await page.locator('[data-filament-category="all"]').click();
+  assert.equal(await page.locator('#material-full').isVisible(),true);
+  assert.equal(await page.locator('#bambu-history').isVisible(),false);
+  assert.equal(await page.locator('#filament-forecast').isVisible(),false);
+  await page.screenshot({path:'/tmp/lager-material-mobile.png',fullPage:false});
+  await page.setViewportSize({width:1280,height:900});
+  await page.screenshot({path:'/tmp/lager-material-desktop.png',fullPage:false});
+  await page.locator('[data-filament-view="stats"]').click();
+  await page.locator('#filament-stats-tiles .filament-stats-tile').first().waitFor();
+  assert.equal(await page.locator('#filament-rows').isVisible(),false);
+  await page.screenshot({path:'/tmp/lager-material-statistik.png',fullPage:false});
+  await page.locator('[data-filament-view="cart"]').click();
+  assert.equal(await page.locator('#filament-forecast').isVisible(),true);
+  assert.equal(await page.locator('#filament-statistics').isVisible(),false);
+  await page.locator('[data-filament-view="connections"]').click();
+  assert.equal(await page.locator('#bambu-history').isVisible(),true);
+  assert.equal(await page.locator('#filament-rows').isVisible(),false);
+  await page.locator('[data-filament-view="colors"]').click();
+
   await page.evaluate(()=>showWorkspace('production'));
   const cardCheck=await page.evaluate(()=>{
    if(!model.orders?.length)return null;
