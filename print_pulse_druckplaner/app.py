@@ -1717,7 +1717,7 @@ def filament_history_import():
 
 # Local barcode registry: product identifiers only, never order/customer data.
 BAMBU_SHOP='https://bambulab-eu.myshopify.com'
-BAMBU_HANDLES={'plabasic':'pla-basic-filament','plamatte':'pla-matte','plasilkplus':'pla-silk-upgrade','petghf':'petg-hf','abs':'abs','asa':'asa'}
+BAMBU_HANDLES={'plabasic':'pla-basic-filament','plamatte':'pla-matte','plasilkplus':'pla-silk-upgrade','petghf':'petg-hf','abs':'abs-filament','asa':'asa-filament'}
 # Public manufacturer product barcode verified against independent retailer catalogues.
 BAMBU_KNOWN_BARCODE='6977252427401'
 BAMBU_KNOWN={'brand':'Bambu Lab','material':'PLA Silk+','color':'Candy Red','manufacturer_code':'13205','color_hex':'#BD1735','spool_g':1000,'sku':'A06-R0-1.75-1000-SPL','purchase_url':BAMBU_SHOP+'/products/pla-silk-upgrade'}
