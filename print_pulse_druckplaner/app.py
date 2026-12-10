@@ -1729,7 +1729,7 @@ def barcode_value(raw):
     if value.isdigit():
         if len(value) not in (8,12,13,14) or sum(int(c)*(3 if i%2==0 else 1) for i,c in enumerate(reversed(value[:-1])))%10 != (10-int(value[-1]))%10:
             raise ValueError('Barcode-Prüfziffer ungültig. Bitte erneut scannen.')
-        value=value.lstrip('0')
+        value=value.zfill(14)
     return value
 
 def bambu_shop_variants(handle):
@@ -1772,13 +1772,13 @@ def filament_barcode_lookup(db,raw,online=True):
         return {'code':code,'filament_id':row['id'] if row else None}
     row=db.execute('SELECT filament_id FROM pp_filament_barcodes WHERE code=?',(code,)).fetchone()
     if row: return {'code':code,'filament_id':row['filament_id']}
-    product=dict(BAMBU_KNOWN) if code==BAMBU_KNOWN_BARCODE else None
+    product=dict(BAMBU_KNOWN) if code==BAMBU_KNOWN_BARCODE.zfill(14) else None
     if not product and online:
         # Only send requests to the fixed manufacturer's catalogue, never arbitrary scan URLs.
         # Cap remote work to the three common PLA families.
         for material,handle in [('PLA Basic',BAMBU_HANDLES['plabasic']),('PLA Matte',BAMBU_HANDLES['plamatte']),('PLA Silk+',BAMBU_HANDLES['plasilkplus'])]:
             for v in bambu_shop_variants(handle):
-                if str(v.get('barcode','')).lstrip('0')!=code: continue
+                if str(v.get('barcode','')).zfill(14)!=code: continue
                 title=str(v.get('option1') or v.get('title') or '')
                 m=re.search(r'\((\d{5})\)',title)
                 color=re.sub(r'\s*\(\d{5}\).*','',title).split(' / ')[0].strip()
