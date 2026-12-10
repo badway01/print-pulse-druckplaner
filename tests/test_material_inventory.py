@@ -136,5 +136,26 @@ class MaterialV2Tests(unittest.TestCase):
         self.assertEqual(order['lines'][0]['quantity'],4)
         self.assertIsNone(p.parse_bambu_mail('Ihre Bestellung EN'+'1'*18+' wurde bestätigt',body.replace('46.02','47.02'),'2026-01-01'))
 
+
+    def test_shop_resolves_color_code_and_packaging(self):
+        from unittest.mock import patch
+        row={'brand':'Bambu Lab','material':'PLA Basic','color':'Blau','manufacturer_code':'10601','spool_g':1000,'purchase_url':''}
+        variants=[
+            {'id':11,'title':'Blue (10601) / Refill / 1 kg','option1':'Blue (10601)','available':True},
+            {'id':12,'title':'Blue (10601) / Filament with spool / 1 kg','option1':'Blue (10601)','available':True},
+            {'id':13,'title':'Red (10200) / Refill / 1 kg','option1':'Red (10200)'},
+            {'id':14,'title':'Blue (10601) / Refill / 0.5 kg','option1':'Blue (10601)'}
+        ]
+        with patch.object(app,'bambu_shop_variants',return_value=variants):
+            result=app.filament_shop_link(row,True)
+            self.assertEqual(result['source'],'choices')
+            self.assertEqual([x['id'] for x in result['variants']],['11','12'])
+            self.assertTrue(result['variants'][0]['url'].endswith('?variant=11'))
+        with patch.object(app,'bambu_shop_variants',return_value=[variants[1]]):
+            self.assertEqual(app.filament_shop_link(row,True)['source'],'variant')
+        with patch.object(app,'bambu_shop_variants',return_value=[variants[2]]):
+            self.assertEqual(app.filament_shop_link(row,True)['source'],'product')
+        self.assertEqual(app.filament_shop_link({**row,'purchase_url':'https://example.com/filament'},True)['source'],'manual')
+
 if __name__=='__main__':
     unittest.main()
