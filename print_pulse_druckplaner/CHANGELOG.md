@@ -1,3 +1,7 @@
+## 0.14.61 – Materialbestand: kompakter Wareneingang und direkt sichtbare Farbfilter
+
+- Änderungen: Materialbestand: kompakter Wareneingang und direkt sichtbare Farbfilter.
+
 ## 0.14.60 – Schnellere automatische Veröffentlichung: parallele Prüfungen und stabilere Image-Schichten
 
 - Änderungen: Schnellere automatische Veröffentlichung: parallele Prüfungen und stabilere Image-Schichten.
