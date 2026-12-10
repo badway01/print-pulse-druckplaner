@@ -1824,7 +1824,7 @@ def filament_mutate(data):
         internal_code=internal_code.strip().replace(',','.')
         internal_code=internal_code.upper()
         if internal_code and not re.fullmatch(r'(?:[0-9]+(?:\.[0-9]+)?|I-[0-9]{3,}|I-AUTO)',internal_code):
-            raise ValueError('Farbnummer: z. B. 2, 2.10 oder interne Nummer I-001.')
+            raise ValueError('Interner Farbcode: z. B. 2, 2.10 oder interne Nummer I-001.')
         if not isinstance(manufacturer_code,str) or len(manufacturer_code.strip())>24 or (manufacturer_code.strip() and not re.fullmatch(r'[A-Za-z0-9._/-]+',manufacturer_code.strip())):
             raise ValueError('Hersteller-Farbnummer darf maximal 24 Zeichen aus Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich oder Schrägstrich haben.')
         if not isinstance(notes,str) or len(notes.strip())>1500:
