@@ -1285,11 +1285,15 @@ function renderFilaments(){
  const cart=rows.filter(f=>f.cart_qty>0);
  const categoryRows=rows.filter(f=>filamentCategory==='all'||isProductionFilament(f)===(filamentCategory==='internal'));
  const inventory=filamentStockValue(categoryRows);
+ const total=filamentStockValue(rows);
+ $('material-full').textContent=total.spools;
+ $('material-open').textContent=rows.reduce((n,f)=>n+Math.max(0,Number(f.open_qty)||0),0)+' angebrochen';
+ $('material-value').textContent=filamentMoney(total.known_total_cents);
+ $('material-value-note').textContent=total.missing_qty?'Nur volle Rollen · '+total.missing_qty+' ohne Preis':'Nur volle Rollen';
+ $('material-cart').textContent=filamentData.cart_count+' Rollen';
  const opened=categoryRows.reduce((sum,f)=>sum+Math.max(0,Number(f.open_qty)||0),0);
  $('filament-stock-summary').hidden=filamentView!=='colors';
- $('filament-statistics').hidden=workspace!=='filament'||filamentView!=='colors'||filamentCategory!=='all';
- $('fp-panel').hidden=filamentView!=='cart';
- if(workspace==='filament'&&filamentView==='colors'&&filamentCategory==='all')window.ppFilamentStats?.refresh?.();
+ updateMaterialPanels();
  $('filament-stock-title').textContent=filamentCategory==='all'?'Filament-Gesamtwert':filamentCategory==='internal'?'Interner Materialwert':'Sortimentswert';
  $('filament-stock-spools').textContent=inventory.spools+' '+(inventory.spools===1?'volle Spule':'volle Spulen')+' · '+opened+' angebrochen';
  $('filament-stock-value').textContent=filamentMoney(inventory.known_total_cents);
@@ -1301,11 +1305,11 @@ function renderFilaments(){
  $('filament-tab-count').textContent=filamentData.cart_count;
  $('filament-tab-count').hidden=!filamentData.cart_count;
  document.querySelectorAll('[data-filament-view]').forEach(b=>{const selected=b.dataset.filamentView===filamentView;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));});
- $('filament-search-wrap').hidden=filamentView==='cart';
- $('filament-sort-wrap').hidden=filamentView==='cart';
+ $('filament-search-wrap').hidden=filamentView!=='colors';
+ $('filament-sort-wrap').hidden=filamentView!=='colors';
  $('filament-sort').value=filamentSort;
  const query=$('filament-search').value.trim().toLocaleLowerCase('de');
- $('filament-category-filter').hidden=filamentView==='cart';
+ $('filament-category-filter').hidden=filamentView!=='colors';
  document.querySelectorAll('[data-filament-category]').forEach(b=>{const selected=b.dataset.filamentCategory===filamentCategory;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));const k=b.dataset.filamentCategory;const count=k==='all'?rows.length:rows.filter(f=>isProductionFilament(f)===(k==='internal')).length;b.textContent=(k==='all'?'Alle Farben':k==='internal'?'Intern':'Sortiment')+' · '+count;});
  const visible=filamentView==='cart'?cart:sortFilamentRows(categoryRows.filter(f=>(f.brand+' '+f.color+' '+f.material+' '+(f.internal_code||'')+' '+filamentManufacturerCode(f)+' '+(f.color_hex||'')+' '+(f.notes||'')).toLocaleLowerCase('de').includes(query)));
 
@@ -1430,7 +1434,7 @@ function showWorkspace(value){
  if(value==='models'){window.ppTestManagement?.enterModels();loadPrintTools();}
  $('printers-shell').hidden=value!=='printers';
  $('farm-shell').hidden=value!=='farm';
- $('filament-statistics').hidden=value!=='filament'||filamentView!=='colors'||filamentCategory!=='all';
+ updateMaterialPanels();
  if(value==='catalog'){renderCatalog();loadPrintTools();}
  if(value==='filament'){loadFilaments();window.ppFilamentStats?.refresh?.();window.ppBambuHistory?.refresh?.();window.ppFilamentForecast?.refresh?.(true);}
  if(value!=='printers')closePrinterDetails();
@@ -1640,7 +1644,28 @@ $('finish-form').addEventListener('submit',async event=>{event.preventDefault();
 
 for(const b of document.querySelectorAll('[data-workspace]'))b.addEventListener('click',()=>showWorkspace(b.dataset.workspace));
 for(const b of document.querySelectorAll('[data-filament-category]'))b.addEventListener('click',()=>{filamentCategory=b.dataset.filamentCategory;try{localStorage.setItem('pp-filament-category',filamentCategory);}catch{}renderFilaments();});
-for(const b of document.querySelectorAll('[data-filament-view]'))b.addEventListener('click',()=>{filamentView=b.dataset.filamentView;renderFilaments();});
+function updateMaterialPanels(){
+ const active=workspace==='filament',colors=filamentView==='colors',cart=filamentView==='cart',stats=filamentView==='stats',connections=filamentView==='connections';
+ for(const id of ['filament-message','filament-rows'])$(id).hidden=!(colors||cart);
+ $('material-color-tools').hidden=!colors;
+ $('material-buy-panel').hidden=!cart;
+ $('fp-panel').hidden=!cart;
+ $('material-stats-panel').hidden=!stats;
+ $('filament-statistics').hidden=!active||!stats;
+ $('material-connections-panel').hidden=!connections;
+}
+function setMaterialView(value){
+ if(!['colors','cart','stats','connections'].includes(value))return;
+ filamentView=value;
+ updateMaterialPanels();
+ renderFilaments();
+ if(value==='stats')window.ppFilamentStats?.refresh?.();
+ if(value==='cart')window.ppFilamentForecast?.refresh?.(true);
+ if(value==='connections')window.ppBambuHistory?.refresh?.();
+}
+window.ppSetMaterialView=setMaterialView;
+for(const b of document.querySelectorAll('[data-filament-view]'))b.addEventListener('click',()=>setMaterialView(b.dataset.filamentView));
+$('material-gmail-settings-open').addEventListener('click',()=>$('material-gmail-open').click());
 $('filament-sort').addEventListener('change',event=>{filamentSort=event.target.value;try{localStorage.setItem('pp-filament-sort',filamentSort);}catch{}renderFilaments();});
 $('filament-add').addEventListener('click',()=>openFilamentEditor(null));
 $('filament-search').addEventListener('input',renderFilaments);
