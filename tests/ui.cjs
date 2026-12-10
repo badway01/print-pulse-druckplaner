@@ -661,6 +661,9 @@ const dayChange=await page.evaluate(()=>{
 assert.notEqual(dayChange.before,dayChange.after);
 await page.locator('[data-workspace="filament"]').click();
 assert.equal(await page.locator('#filament-stock-summary').isVisible(),true);
+assert.equal(await page.locator('#filament-statistics').isVisible(),false);
+assert.equal(await page.locator('#bambu-history').isVisible(),false);
+await page.locator('[data-filament-view="stats"]').click();
 await page.locator('#filament-statistics').waitFor({state:'visible'});
 await page.waitForFunction(()=>document.querySelector('#filament-stats-tiles').children.length===6);
 assert.equal(await page.locator('.filament-stats-tile').count(),6);
@@ -676,6 +679,7 @@ assert.equal(await page.locator('#filament-statistics').isVisible(),false);
 assert.equal(await page.locator('#bambu-history').isVisible(),false);
 await page.locator('[data-stats-period="today"]').click();
 await page.locator('[data-workspace="filament"]').click();
+await page.locator('[data-filament-view="connections"]').click();
 assert.equal(await page.locator('#bambu-history').isVisible(),true);
 // Regression: ignore and restore must repaint from a confirmed mutation response.
 let ignoredFixture=false, rejectIgnore=true;
@@ -706,8 +710,10 @@ await page.locator('[data-bh-ignore]').waitFor({state:'visible'});
 assert.equal(await page.locator('#bh-ignored').isVisible(),false);
 await page.unroute('**/api/bambu-history**',historyRoute);
 await page.evaluate(()=>window.ppBambuHistory.refresh());
+await page.locator('[data-filament-view="stats"]').click();
 assert.equal(await page.locator('#filament-statistics').isVisible(),true);
 assert.equal(await page.locator('[data-filament-stats-period="7d"]').getAttribute('aria-pressed'),'true','Sales period must not change filament period');
+await page.locator('[data-filament-view="colors"]').click();
 assert.equal(await page.locator('#filament-stock-spools').textContent(),'0 volle Spulen · 0 angebrochen');
 assert((await page.locator('#filament-stock-value').textContent()).includes('0,00'));
 await page.locator('#filament-add').click();
