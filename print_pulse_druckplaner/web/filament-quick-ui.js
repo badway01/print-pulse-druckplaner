@@ -44,6 +44,11 @@
   }
   if(options.some(f=>f.id===selected))chooser.value=String(selected);
  }
+ function chosenVendor(){
+  const value=$('filament-quick-vendor').value;
+  return value==='Andere'?$('filament-quick-vendor-other').value.trim():value;
+ }
+ function showVendor(){ $('filament-quick-vendor-other-wrap').hidden=$('filament-quick-vendor').value!=='Andere'; }
  function preview(){
   applyMailPrice();
   const f=current();
@@ -70,7 +75,7 @@
    $('filament-rolls').close();
   }else returnToRoll=null;
   refillOptions(preferredId);
-  form.reset();
+  form.reset();showVendor();$('material-invoice-status').textContent='';
   $('filament-quick-quantity').value='1';
   $('filament-quick-price').value='';
   if(preferredId!=null)$('filament-quick-id').value=String(preferredId);
@@ -118,7 +123,7 @@
   btn.disabled=true;btn.textContent='Rollen werden eingebucht …';
   try{
    const booked=await api('filament-quick-book',{
-    filament_id:f.id,quantity:qty,total_price_cents:price,request_key:requestKey,...(scanCode?{barcode:scanCode}:{}),...(mailSelected?{mail_line_id:mailSelected.id,mail_expected_received:mailSelected.received}:{})
+    filament_id:f.id,quantity:qty,total_price_cents:price,vendor:chosenVendor(),request_key:requestKey,...(scanCode?{barcode:scanCode}:{}),...(mailSelected?{mail_line_id:mailSelected.id,mail_expected_received:mailSelected.received}:{})
    });
    filamentData=await api('filaments');
    renderFilaments();
@@ -150,6 +155,7 @@
  function applyMailPrice(){
   const price=$('filament-quick-price');
   price.readOnly=!!mailSelected;
+  if(mailSelected){const vendor=$('filament-quick-vendor');vendor.value=[...vendor.options].some(o=>o.value===mailSelected.vendor)?mailSelected.vendor:'Andere';if(vendor.value==='Andere')$('filament-quick-vendor-other').value=mailSelected.vendor;showVendor();}
   if(!mailSelected)return;
   const n=Number($('filament-quick-quantity').value),line=mailSelected,remaining=line.quantity-line.received;
   if(!Number.isInteger(n)||n<1||n>remaining){price.value='';$('mail-offer-status').textContent=remaining+' Rollen offen. Bitte Menge anpassen.';return;}
@@ -181,6 +187,28 @@
   mailSelected=mailOffers.find(o=>o.id===selected)||null;
   if(!mailSelected){$('filament-quick-price').value='';$('mail-offer-status').textContent='Manuelle Buchung ohne Bestellabgleich.';}
   preview();
+ });
+ $('filament-quick-vendor').addEventListener('change',()=>{
+  showVendor();
+  if(mailSelected&&chosenVendor()!==mailSelected.vendor){
+   mailSelected=null;$('mail-offer-select').value='';$('filament-quick-price').value='';preview();
+  }
+ });
+ $('material-invoice-save').addEventListener('click',async()=>{
+  const b=$('material-invoice-save'),status=$('material-invoice-status'),f=current();
+  if(!f){status.textContent='Bitte zuerst die Filamentfarbe auswählen.';return;}
+  const vendor=chosenVendor(),reference=$('material-invoice-reference').value.trim(),ordered_on=$('material-invoice-date').value;
+  const quantity=Number($('material-invoice-qty').value),paid_cents=euroCents($('material-invoice-price').value);
+  if(!vendor||!reference||!ordered_on||!Number.isInteger(quantity)||quantity<1||quantity>500||!Number.isInteger(paid_cents)||paid_cents<0){status.textContent='Händler, Bestellnummer, Datum, Menge und bestätigten Positionspreis eingeben.';return;}
+  b.disabled=true;
+  try{
+   const result=await api('filament-mail-import',{action:'position',vendor,reference,ordered_on,filament_id:f.id,quantity,paid_cents});
+   status.textContent=result.duplicate?'Position bereits vorhanden.':'Bestellposition übernommen. Bestand unverändert.';
+   $('filament-quick-price').value='';await refreshMailOffers();
+   const match=mailOffers.find(o=>o.vendor===vendor&&o.reference===reference);
+   if(match){$('mail-offer-select').value=String(match.id);mailSelected=match;preview();}
+  }catch(e){status.textContent=e.message||'Bestellposition nicht übernommen.';}
+  finally{b.disabled=false;}
  });
  $('mail-import-button').addEventListener('click',async()=>{
   const button=$('mail-import-button'),status=$('mail-import-status');
