@@ -106,6 +106,32 @@ def mail_import(db,data):
     db.executemany('INSERT INTO pp_mail_purchase_lines(vendor,reference,ordered_on,line_no,brand,material,color,manufacturer_code,packaging,grams,quantity,paid_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',clean)
     return {'imported':len(clean),'duplicate':False,'quantity':sum(r[-2] for r in clean)}
 
+
+def mail_import_position(db,data):
+    """Confirmed single invoice line, extend an order without duplicating a product."""
+    if not isinstance(data,dict):raise ValueError('Ungültige Bestellposition.')
+    vendor=label(data.get('vendor',''),100,'Händler',True)
+    reference=label(data.get('reference',''),100,'Bestellnummer',True)
+    ordered_on=label(data.get('ordered_on',''),10,'Datum',True)
+    try:dt.date.fromisoformat(ordered_on)
+    except ValueError:raise ValueError('Ungültiges Bestelldatum.')
+    fid=num(data.get('filament_id'),1,999999999,'Filament')
+    spool=db.execute('SELECT * FROM filament_spools WHERE id=?',(fid,)).fetchone()
+    if not spool:raise ValueError('Filament nicht gefunden.')
+    quantity=num(data.get('quantity'),1,500,'Menge')
+    paid=num(data.get('paid_cents'),0,500000*quantity,'Positionspreis')
+    prior=list(db.execute('SELECT * FROM pp_mail_purchase_lines WHERE vendor=? AND reference=? ORDER BY line_no',(vendor,reference)))
+    if any(r['ordered_on']!=ordered_on for r in prior):raise ValueError('Bestelldatum weicht von vorhandenem Import ab.')
+    matches=[r for r in prior if mail_matches(r,spool)]
+    if matches:
+        if len(matches)==1 and matches[0]['quantity']==quantity and matches[0]['paid_cents']==paid:
+            return {'imported':0,'duplicate':True,'quantity':quantity}
+        raise ValueError('Diese Farbe ist in der Bestellung bereits enthalten. Bitte vorhandene Position verwenden.')
+    line_no=max((r['line_no'] for r in prior),default=0)+1
+    db.execute('INSERT INTO pp_mail_purchase_lines(vendor,reference,ordered_on,line_no,brand,material,color,manufacturer_code,packaging,grams,quantity,paid_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      (vendor,reference,ordered_on,line_no,spool['brand'],spool['material'],spool['color'],spool['manufacturer_code'],'unknown',int(spool['spool_g']),quantity,paid))
+    return {'imported':1,'duplicate':False,'quantity':quantity}
+
 def mail_matches(line,spool):
     if brand_key(line['brand'])!=brand_key(spool['brand']) or material_key(line['material'])!=material_key(spool['material']): return False
     if line['grams']!=spool['spool_g']: return False
