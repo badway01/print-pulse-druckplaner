@@ -1,9 +1,7 @@
 name: Vorgefertigtes ARM64-Image
 
 on:
-  workflow_run:
-    workflows: ["Print & Pulse Sicherheitspruefung"]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
 
@@ -15,8 +13,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/validate.yml
+    permissions:
+      contents: read
+
   image:
-    if: github.repository == 'badway01/print-pulse-druckplaner' && ((github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    if: github.repository == 'badway01/print-pulse-druckplaner' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
@@ -29,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Quellcode und Kandidatenversion festlegen
@@ -103,11 +106,10 @@ jobs:
         run: docker push "$CANDIDATE"
 
   release:
-    needs: image
+    needs: [verify, image]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     permissions:
-      actions: read
       contents: write
       packages: write
     env:
@@ -116,18 +118,6 @@ jobs:
       CANDIDATE: ${{ needs.image.outputs.candidate }}
       IMAGE: ghcr.io/badway01/print-pulse-druckplaner
     steps:
-      - name: Vollständige erfolgreiche Prüfung exakt dieses Commits verlangen
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/validate.yml/runs?head_sha=$SOURCE&branch=main&event=push&status=success" --jq '.total_count')"
-          if [ "$count" -lt 1 ]; then
-            echo 'Keine vollständig bestandene Prüfung. Nur Kandidat gespeichert; Home Assistant erhält kein Update.' >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.image.outputs.source }}
