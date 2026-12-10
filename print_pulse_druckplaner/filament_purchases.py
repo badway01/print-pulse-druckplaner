@@ -71,6 +71,8 @@ def schema(db):
     """)
     if 'total_price_cents' not in {r[1] for r in db.execute('PRAGMA table_info(pp_filament_quick_receipts)')}:
         db.execute('ALTER TABLE pp_filament_quick_receipts ADD COLUMN total_price_cents INTEGER')
+    if 'vendor' not in {r[1] for r in db.execute('PRAGMA table_info(pp_filament_quick_receipts)')}:
+        db.execute("ALTER TABLE pp_filament_quick_receipts ADD COLUMN vendor TEXT NOT NULL DEFAULT ''")
 
 
 
@@ -138,7 +140,7 @@ def mail_quick_book(db,data):
     if line['received']!=before or qty>line['quantity']-before: raise ValueError('Offene Bestellmenge wurde geändert. Bitte neu auswählen.')
     cost=mail_part_cost(line,qty)
     if data.get('total_price_cents')!=cost: raise ValueError('Preis stimmt nicht mit Bestellposition überein.')
-    result=quick_book(db,{**data,'total_price_cents':cost})
+    result=quick_book(db,{**data,'total_price_cents':cost,'vendor':line['vendor']})
     db.execute('UPDATE pp_mail_purchase_lines SET received=received+? WHERE id=?',(qty,line_id))
     db.execute('INSERT INTO pp_mail_purchase_receipts VALUES(?,?,?,?)',(request_key,line_id,qty,cost))
     return result
@@ -160,6 +162,7 @@ def quick_book(db, data):
     else:
         unit_price=num(data.get('unit_price_cents'),0,500000,'Preis je Rolle')
         total_price=unit_price*quantity
+    vendor=label(data.get('vendor',''),100,'Händler')
     request_key=label(data.get('request_key',''),120,'Buchungskennung',True)
     if not re.fullmatch(r'[a-zA-Z0-9_-]{16,120}',request_key):
         raise ValueError('Buchungskennung ungültig. Bitte erneut versuchen.')
@@ -196,10 +199,10 @@ def quick_book(db, data):
     if changed.rowcount!=1:raise ValueError('Lagerbestand wurde verändert. Bitte erneut öffnen.')
     db.execute("""INSERT INTO pp_filament_quick_receipts
         (request_key,filament_id,quantity,unit_price_cents,previous_full_qty,
-         previous_gld_cents,new_full_qty,new_gld_cents,created,total_price_cents)
-        VALUES (?,?,?,?,?,?,?,?,?,?)""",
+         previous_gld_cents,new_full_qty,new_gld_cents,created,total_price_cents,vendor)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (request_key,filament_id,quantity,unit_price,before,previous,
-         before+quantity,new_avg,now,total_price))
+         before+quantity,new_avg,now,total_price,vendor))
     return {
         'filament_id':filament_id,'quantity':quantity,'before_stock':before,
         'stock_qty':before+quantity,'before_gld_cents':previous,'gld_cents':new_avg,
