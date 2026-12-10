@@ -4027,7 +4027,7 @@ def max_ingress_post_body(path):
         return MAX_MASTER_SIZE
     if path=='/api/master-upload-chunk':
         return MASTER_CHUNK_SIZE
-    if path=='/api/filament-import-file':
+    if path in ('/api/filament-import-file','/api/filament-invoice-pdf'):
         return 12*1024*1024
     if path=='/api/filament-import-text':
         return 128000
@@ -4599,6 +4599,26 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 log.exception('Fehler beim lokalen 3MF-Upload')
                 return self.send(500,{'error':'Upload fehlgeschlagen.'})
+
+        if urllib.parse.urlsplit(self.path).path=='/api/filament-invoice-pdf':
+            if self.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'):
+                return self.send(403,{'error':'Ungültiger Ursprung.'})
+            if self.headers.get('Content-Type','').split(';')[0]!='application/pdf':
+                return self.send(415,{'error':'PDF erforderlich.'})
+            try:
+                import subprocess
+                length=int(self.headers.get('Content-Length','0'))
+                if not 1<=length<=12*1024*1024:raise ValueError('PDF darf maximal 12 MB groß sein.')
+                self.connection.settimeout(30)
+                source=self.rfile.read(length)
+                if len(source)!=length or not source.startswith(b'%PDF-'):raise ValueError('Keine gültige PDF-Datei.')
+                proc=subprocess.run(['pdftotext','-f','1','-l','30','-layout','-enc','UTF-8','-','-'],input=source,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15,check=False)
+                if proc.returncode:raise ValueError('PDF konnte nicht gelesen werden.')
+                text=proc.stdout[:200000].decode('utf-8','replace').strip()
+                if not text:raise ValueError('PDF enthält keinen lesbaren Text. Bitte die Position manuell bestätigen.')
+                return self.send(200,{'text':text})
+            except (ValueError,OSError,TimeoutError,subprocess.TimeoutExpired):
+                return self.send(400,{'error':'PDF nicht lesbar oder zu groß. Bitte die bestätigten Positionsdaten eingeben.'})
 
         # Retired receipt OCR import. Historical purchases and quick booking remain intact.
         if urllib.parse.urlsplit(self.path).path=='/api/filament-import-file':
