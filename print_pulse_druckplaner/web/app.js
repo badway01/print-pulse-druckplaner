@@ -1430,7 +1430,7 @@ function showWorkspace(value){
  if(value==='models'){window.ppTestManagement?.enterModels();loadPrintTools();}
  $('printers-shell').hidden=value!=='printers';
  $('farm-shell').hidden=value!=='farm';
- $('filament-statistics').hidden=value!=='filament'||filamentView!=='colors';
+ $('filament-statistics').hidden=value!=='filament'||filamentView!=='colors'||filamentCategory!=='all';
  if(value==='catalog'){renderCatalog();loadPrintTools();}
  if(value==='filament'){loadFilaments();window.ppFilamentStats?.refresh?.();window.ppBambuHistory?.refresh?.();window.ppFilamentForecast?.refresh?.(true);}
  if(value!=='printers')closePrinterDetails();
