@@ -1,3 +1,7 @@
+## 0.14.60 – Schnellere automatische Veröffentlichung: parallele Prüfungen und stabilere Image-Schichten
+
+- Änderungen: Schnellere automatische Veröffentlichung: parallele Prüfungen und stabilere Image-Schichten.
+
 ## 0.14.59 – Materialdetails, Händlerhistorie, Gmail-Preisabgleich und schnellere Fotoerkennung
 
 - Änderungen: Materialdetails, Händlerhistorie, Gmail-Preisabgleich und schnellere Fotoerkennung.
