@@ -1283,12 +1283,14 @@ function renderFilaments(){
  if(!filamentData)return;
  const rows=filamentData.filaments||[];
  const cart=rows.filter(f=>f.cart_qty>0);
- const inventory=filamentStockValue(rows);
- const opened=rows.reduce((sum,f)=>sum+Math.max(0,Number(f.open_qty)||0),0);
+ const categoryRows=rows.filter(f=>filamentCategory==='all'||isProductionFilament(f)===(filamentCategory==='internal'));
+ const inventory=filamentStockValue(categoryRows);
+ const opened=categoryRows.reduce((sum,f)=>sum+Math.max(0,Number(f.open_qty)||0),0);
  $('filament-stock-summary').hidden=filamentView!=='colors';
- $('filament-statistics').hidden=workspace!=='filament'||filamentView!=='colors';
+ $('filament-statistics').hidden=workspace!=='filament'||filamentView!=='colors'||filamentCategory!=='all';
  $('fp-panel').hidden=filamentView!=='cart';
- if(workspace==='filament'&&filamentView==='colors')window.ppFilamentStats?.refresh?.();
+ if(workspace==='filament'&&filamentView==='colors'&&filamentCategory==='all')window.ppFilamentStats?.refresh?.();
+ $('filament-stock-title').textContent=filamentCategory==='all'?'Filament-Gesamtwert':filamentCategory==='internal'?'Interner Materialwert':'Sortimentswert';
  $('filament-stock-spools').textContent=inventory.spools+' '+(inventory.spools===1?'volle Spule':'volle Spulen')+' · '+opened+' angebrochen';
  $('filament-stock-value').textContent=filamentMoney(inventory.known_total_cents);
  $('filament-stock-missing').textContent=inventory.missing_qty
@@ -1305,7 +1307,7 @@ function renderFilaments(){
  const query=$('filament-search').value.trim().toLocaleLowerCase('de');
  $('filament-category-filter').hidden=filamentView==='cart';
  document.querySelectorAll('[data-filament-category]').forEach(b=>{const selected=b.dataset.filamentCategory===filamentCategory;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));const k=b.dataset.filamentCategory;const count=k==='all'?rows.length:rows.filter(f=>isProductionFilament(f)===(k==='internal')).length;b.textContent=(k==='all'?'Alle Farben':k==='internal'?'Intern':'Sortiment')+' · '+count;});
- const visible=filamentView==='cart'?cart:sortFilamentRows(rows.filter(f=>(filamentCategory==='all'||isProductionFilament(f)===(filamentCategory==='internal'))&&(f.brand+' '+f.color+' '+f.material+' '+(f.internal_code||'')+' '+filamentManufacturerCode(f)+' '+(f.color_hex||'')+' '+(f.notes||'')).toLocaleLowerCase('de').includes(query)));
+ const visible=filamentView==='cart'?cart:sortFilamentRows(categoryRows.filter(f=>(f.brand+' '+f.color+' '+f.material+' '+(f.internal_code||'')+' '+filamentManufacturerCode(f)+' '+(f.color_hex||'')+' '+(f.notes||'')).toLocaleLowerCase('de').includes(query)));
 
  $('filament-message').textContent=filamentView==='cart'?
   'Spulen für deinen nächsten Einkauf. Mit „Einbuchen“ nur Rollenanzahl und tatsächlichen Preis eingeben.':
@@ -1428,7 +1430,7 @@ function showWorkspace(value){
  if(value==='models'){window.ppTestManagement?.enterModels();loadPrintTools();}
  $('printers-shell').hidden=value!=='printers';
  $('farm-shell').hidden=value!=='farm';
- $('filament-statistics').hidden=value!=='filament'||filamentView!=='colors';
+ $('filament-statistics').hidden=value!=='filament'||filamentView!=='colors'||filamentCategory!=='all';
  if(value==='catalog'){renderCatalog();loadPrintTools();}
  if(value==='filament'){loadFilaments();window.ppFilamentStats?.refresh?.();window.ppBambuHistory?.refresh?.();window.ppFilamentForecast?.refresh?.(true);}
  if(value!=='printers')closePrinterDetails();

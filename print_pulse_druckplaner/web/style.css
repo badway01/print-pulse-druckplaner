@@ -4287,3 +4287,35 @@ html[data-theme="dark"] .material-detail-hint{color:#87d8a4!important}
 #filament-quick-vendor-other-wrap[hidden]{display:none}
 
 .material-gmail-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.material-gmail-bar small{width:100%;color:var(--muted)}.material-gmail-bar small:empty{display:none}.material-gmail-dialog{width:min(600px,calc(100% - 24px));max-height:88dvh;overflow:auto}.material-gmail-dialog form{display:grid;gap:12px}.material-gmail-dialog label{display:grid;gap:4px}.material-gmail-dialog details{font-size:12px;line-height:1.55}.material-gmail-dialog li{margin:4px 0}.material-gmail-dialog a{overflow-wrap:anywhere}#material-invoice-extract{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:var(--panel);padding:10px;font-size:11px}#material-invoice-image{max-width:100%;max-height:300px;object-fit:contain}#material-invoice-extract[hidden],#material-invoice-image[hidden]{display:none}
+
+/* Mobile quick receipt: keep advanced purchasing tools out of the main flow. */
+#filament-quick-dialog{width:min(510px,calc(100% - 24px));max-height:88dvh;overflow:auto}
+#filament-quick-form{display:grid;gap:12px;align-content:start}
+#filament-quick-form>p.hint{margin:0;font-size:12px;line-height:1.35}
+#filament-quick-form label{margin:0;gap:4px}
+#filament-quick-form input,#filament-quick-form select{min-height:42px}
+#filament-quick-form .material-scan-box{margin:0;padding:8px;gap:6px}
+#filament-quick-form .filament-quick-fields{display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1.45fr);gap:10px}
+#filament-quick-form .filament-quick-fields label{font-size:12px}
+#filament-quick-form .filament-quick-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:8px}
+#filament-quick-form .filament-quick-actions button{min-height:44px;font-size:13px}
+#filament-quick-form [hidden],#filament-statistics[hidden]{display:none!important}
+.quick-color-picker{display:grid;gap:5px}
+.quick-color-chosen{width:100%;text-align:left;white-space:normal;min-height:44px}
+#quick-color-list-panel{border:1px solid var(--line);border-radius:12px;padding:8px}
+#quick-color-search{width:100%;box-sizing:border-box}
+#quick-color-list{max-height:230px;overflow:auto;display:grid;gap:3px;margin-top:6px}
+.quick-color-option{display:flex;align-items:center;text-align:left;gap:10px;min-height:45px;padding:7px;background:transparent;border:0;color:inherit;width:100%;border-radius:8px}
+.quick-color-option:hover,.quick-color-option:focus-visible{background:var(--panel)}
+.quick-color-option strong,.quick-color-option small{display:block;white-space:normal}
+.quick-color-option small{color:var(--muted);font-size:11px}
+.quick-color-dot{width:29px;height:29px;border:4px solid #383a39;box-shadow:inset 0 0 0 5px #00000014;border-radius:50%;flex:none;background:#aaa}
+#quick-new-product,.quick-purchase-options{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:10px}
+.quick-new-title{display:flex;justify-content:space-between;align-items:center}
+#quick-new-number{font-weight:750;color:#438b62}
+.quick-new-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.quick-new-fields input{width:100%;box-sizing:border-box}
+.quick-purchase-options>summary{cursor:pointer;font-size:13px;font-weight:650}
+.quick-purchase-options[open]>summary{margin-bottom:8px}
+.quick-purchase-options>label,.quick-purchase-options>.material-gmail-bar{margin-bottom:8px!important}
+#filament-rows{scroll-margin-top:12px}

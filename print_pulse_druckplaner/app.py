@@ -2096,7 +2096,7 @@ def filament_identity(brand,material,color):
             filament_color_key(brand,material,color))
 
 
-def filament_mutate(data):
+def filament_mutate(data,transaction=None):
     """Validated atomic CRUD, quantity change and received-goods booking."""
     action=data.get('action')
     now=int(time.time())
@@ -2153,9 +2153,10 @@ def filament_mutate(data):
                     raise ValueError('Bitte einen gültigen HTTPS-Einkaufslink eingeben.')
             except (ValueError,TypeError):
                 raise ValueError('Bitte einen gültigen HTTPS-Einkaufslink eingeben.')
-        with connect() as db:
+        from contextlib import nullcontext
+        with (connect() if transaction is None else nullcontext(transaction)) as db:
             # Serialize checking and writing to prevent duplicate variants on tablets.
-            db.execute('BEGIN IMMEDIATE')
+            if transaction is None: db.execute('BEGIN IMMEDIATE')
             rowid=data.get('id')
             if rowid is not None: rowid=integer(rowid,1,999999999)
             if internal_code=='I-AUTO':
@@ -2186,7 +2187,7 @@ def filament_mutate(data):
                     raise ValueError('Alternative Farbe nicht verfügbar.')
                 alternatives=json.dumps(ids)
             if rowid is None:
-                db.execute("""INSERT INTO filament_spools
+                inserted=db.execute("""INSERT INTO filament_spools
                    (brand,color,material,color_hex,price_cents,purchase_url,stock_qty,open_qty,internal_code,manufacturer_code,notes,created,updated,minimum_g,spool_g,alternative_ids)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                    (fields['brand'],fields['color'],fields['material'],color_hex,price_cents,url,stock_qty,open_qty or 0,internal_code,manufacturer_code,notes,now,now,minimum_g or 0,spool_g or 1000,alternatives or '[]'))
@@ -2200,7 +2201,7 @@ def filament_mutate(data):
                    WHERE id=?""",(fields['brand'],fields['color'],fields['material'],color_hex,
                    price_cents,url,stock_qty,open_qty,internal_code,manufacturer_code,notes,minimum_g,spool_g,alternatives,stock_qty,now,rowid))
                 if not changed.rowcount: raise ValueError('Filament nicht gefunden.')
-        return
+        return inserted.lastrowid if rowid is None else rowid
     rowid=integer(data.get('id'),1,999999999)
     if action=='color_hex':
         # Dedicated color-swatch correction: never send/rewrite stock, cart, price,
@@ -4814,6 +4815,21 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/filament-quick-book':
                 with connect() as db:
                     db.execute('BEGIN IMMEDIATE')
+                    if 'new_filament' in data:
+                        product=data['new_filament']
+                        if not isinstance(product,dict):raise ValueError('Neue Farbe ungültig.')
+                        prior=db.execute('SELECT filament_id FROM pp_filament_quick_receipts WHERE request_key=?',(str(data.get('request_key','')),)).fetchone()
+                        if prior:
+                            fid=prior['filament_id']
+                            saved=db.execute('SELECT * FROM filament_spools WHERE id=?',(fid,)).fetchone()
+                            if not saved or filament_identity(saved['brand'],saved['material'],saved['color'])!=filament_identity(product.get('brand',''),product.get('material',''),product.get('color','')):
+                                raise ValueError('Buchungskennung gehört zu einer anderen Farbe.')
+                        else:
+                            if data.get('barcode'):
+                                known=filament_barcode_lookup(db,data['barcode'],False)
+                                if known.get('filament_id'):raise ValueError('Barcode gehört zu einer vorhandenen Farbe. Bitte diese auswählen.')
+                            fid=filament_mutate({'action':'save','brand':product.get('brand'),'material':product.get('material'),'color':product.get('color'),'manufacturer_code':product.get('manufacturer_code',''),'color_hex':product.get('color_hex','#808080'),'spool_g':product.get('spool_g',1000),'stock_qty':0,'open_qty':0,'internal_code':'I-AUTO','price':'','purchase_url':''},transaction=db)
+                        data={**data,'filament_id':fid}
                     if data.get('barcode'): filament_barcode_bind(db,data['barcode'],integer(data.get('filament_id'),1,999999999))
                     result=filament_purchases.mail_quick_book(db,data) if data.get('mail_line_id') else filament_purchases.quick_book(db,data)
                 return self.send(200,result)
