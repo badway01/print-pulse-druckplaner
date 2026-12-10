@@ -1803,6 +1803,155 @@ def filament_barcode_bind(db,raw,fid):
     if old and old['filament_id']!=fid: raise ValueError('Barcode ist bereits einer anderen Farbe zugeordnet.')
     db.execute('INSERT OR IGNORE INTO pp_filament_barcodes(code,filament_id) VALUES(?,?)',(code,fid))
 
+
+# Optional, user-authorized Gmail API connection. Only read-only OAuth is accepted.
+# Credentials live in the private add-on data directory and are never returned.
+GMAIL_READ_SCOPE='https://www.googleapis.com/auth/gmail.readonly'
+_gmail_state_lock=threading.Lock()
+_gmail_scan_lock=threading.Lock()
+_gmail_checked={}
+def material_gmail_config_path():
+    return DATA/'material-gmail-private.json'
+
+def material_gmail_accounts():
+    path=material_gmail_config_path()
+    if not path.exists():return {}
+    try:
+        records=json.loads(path.read_text(encoding='utf-8'))
+        return records if isinstance(records,dict) else {}
+    except (OSError,ValueError):return {}
+
+def material_gmail_json(url,headers=None,data=None):
+    if urllib.parse.urlsplit(url).hostname not in ('oauth2.googleapis.com','gmail.googleapis.com'):
+        raise ValueError('Ungültiger Gmail-Dienst.')
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,req,fp,code,msg,headers,newurl):return None
+    request=urllib.request.Request(url,headers=headers or {},data=data)
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request,timeout=10) as response:
+            raw=response.read(5000000)
+            return json.loads(raw)
+    except (urllib.error.URLError,ValueError,OSError) as exc:
+        # Never echo HTTP request/response data or authorization values to UI or logs.
+        raise ValueError('Gmail-Verbindung fehlgeschlagen. Bitte Freigabe und Verbindung prüfen.') from None
+
+def material_gmail_access(account):
+    data=urllib.parse.urlencode({'client_id':account['client_id'],'client_secret':account['client_secret'],
+        'refresh_token':account['refresh_token'],'grant_type':'refresh_token'}).encode()
+    result=material_gmail_json('https://oauth2.googleapis.com/token',{'Content-Type':'application/x-www-form-urlencoded'},data)
+    scope=set(str(result.get('scope','')).split())
+    if GMAIL_READ_SCOPE not in scope or any(x.startswith('https://www.googleapis.com/auth/gmail.') and x!=GMAIL_READ_SCOPE for x in scope) or 'https://mail.google.com/' in scope:
+        raise ValueError('Bitte ausschließlich Gmail-Lesezugriff (gmail.readonly) freigeben.')
+    access=result.get('access_token')
+    if not isinstance(access,str) or not access:raise ValueError('Gmail-Autorisierung ungültig.')
+    return access
+
+def material_gmail_status():
+    with _gmail_state_lock:
+        accounts=material_gmail_accounts()
+    return {'configured':[slot for slot in ('1','2') if slot in accounts]}
+
+def material_gmail_settings(data):
+    slot=str(data.get('slot',''))
+    if slot not in ('1','2'):raise ValueError('Gmail-Konto 1 oder 2 auswählen.')
+    action=data.get('action')
+    if action=='save':
+        record={k:data.get(k) for k in ('client_id','client_secret','refresh_token')}
+        if any(not isinstance(v,str) or not 1<=len(v)<=3000 or any(c.isspace() for c in v) for v in record.values()):
+            raise ValueError('OAuth-Daten vollständig und ohne Leerzeichen eingeben.')
+        if not record['client_id'].endswith('.apps.googleusercontent.com'):raise ValueError('Google OAuth-Client-ID ungültig.')
+        material_gmail_access(record)
+    elif action!='delete':raise ValueError('Unbekannte Gmail-Einstellung.')
+    with _gmail_state_lock:
+        records=material_gmail_accounts()
+        if action=='save':records[slot]=record
+        else:records.pop(slot,None)
+        path=material_gmail_config_path()
+        fd,tmp=tempfile.mkstemp(prefix='.material-gmail-',dir=path.parent)
+        try:
+            with os.fdopen(fd,'w',encoding='utf-8') as stream:json.dump(records,stream)
+            os.chmod(tmp,0o600);os.replace(tmp,path)
+        finally:
+            if os.path.exists(tmp):os.unlink(tmp)
+        _gmail_checked.clear()
+    return material_gmail_status()
+
+def material_gmail_body(raw):
+    import email
+    from email.policy import default
+    from html.parser import HTMLParser
+    from email.utils import parseaddr
+    class Text(HTMLParser):
+        def __init__(self):super().__init__(convert_charrefs=True);self.out=[];self.skip=0
+        def handle_starttag(self,tag,attrs):
+            if tag in ('style','script'):self.skip+=1
+            if tag in ('br','p','div','tr','td','li','h1','h2','h3'):self.out.append('\n')
+        def handle_endtag(self,tag):
+            if tag in ('style','script') and self.skip:self.skip-=1
+            if tag in ('p','div','tr','td','li','h1','h2','h3'):self.out.append('\n')
+        def handle_data(self,data):
+            if not self.skip:self.out.append(data)
+    msg=email.message_from_bytes(base64.urlsafe_b64decode(raw+'='*(-len(raw)%4)),policy=default)
+    part=msg.get_body(preferencelist=('plain','html')) if msg.is_multipart() else msg
+    if not part:return None
+    body=part.get_content()
+    if not isinstance(body,str):return None
+    if part.get_content_type()=='text/html':
+        parser=Text();parser.feed(body);body=''.join(parser.out)
+    sender=parseaddr(str(msg.get('From','')))[1].lower().split('@')[-1]
+    subject=str(msg.get('Subject',''))
+    try:day=email.utils.parsedate_to_datetime(str(msg.get('Date',''))).date().isoformat()
+    except (ValueError,TypeError,AttributeError):return None
+    return sender,subject,body[:200000],day
+
+def material_gmail_sync(fid,force=False):
+    with _gmail_state_lock:
+        accounts=material_gmail_accounts()
+        checked=_gmail_checked.get(fid)
+    if not accounts:return {'configured':0,'imported':0,'review':0,'errors':0}
+    if not force and checked and time.time()-checked[0]<900:return {**checked[1],'cached':True}
+    if not _gmail_scan_lock.acquire(blocking=False):return {'configured':len(accounts),'busy':True,'imported':0,'review':0,'errors':0}
+    try:
+        with connect() as db:
+            row=db.execute('SELECT * FROM filament_spools WHERE id=?',(fid,)).fetchone()
+            if not row:raise ValueError('Filament nicht gefunden.')
+            spool=dict(row)
+        counts={'configured':len(accounts),'imported':0,'review':0,'errors':0}
+        code=str(spool['manufacturer_code'] or '')
+        amazon_query=' newer_than:120d {from:amazon.de from:amazon.com from:amazon.eu} {'+('\"'+code+'\" ' if re.fullmatch(r'[A-Za-z0-9._/-]{2,24}',code) else '')+'Filament Bambu} {subject:Bestellung subject:order}'
+        bambu_query=' newer_than:120d {from:bambulab.com from:bambulab.eu} {subject:bestätigt subject:confirmed}'
+        for account in accounts.values():
+            try:
+                access=material_gmail_access(account)
+                headers={'Authorization':'Bearer '+access,'Accept':'application/json'}
+                for query,vendor in ((bambu_query,'Bambu Lab'),(amazon_query,'Amazon')):
+                    listing=material_gmail_json('https://gmail.googleapis.com/gmail/v1/users/me/messages?'+urllib.parse.urlencode({'q':query,'maxResults':25}),headers)
+                    for item in (listing.get('messages') or [])[:25]:
+                        mid=str(item.get('id',''))
+                        if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',mid):continue
+                        try:
+                            message=material_gmail_json('https://gmail.googleapis.com/gmail/v1/users/me/messages/'+mid+'?format=raw',headers)
+                            decoded=material_gmail_body(message.get('raw',''))
+                            if not decoded:continue
+                            sender,subject,body,day=decoded
+                            if vendor=='Bambu Lab' and (sender=='bambulab.com' or sender.endswith('.bambulab.com') or sender=='bambulab.eu'):
+                                order=filament_purchases.parse_bambu_mail(subject,body,day)
+                            elif vendor=='Amazon' and any(sender==d or sender.endswith('.'+d) for d in ('amazon.de','amazon.com','amazon.eu')):
+                                order=filament_purchases.parse_amazon_mail(subject,body,day,spool)
+                            else:continue
+                            if order:
+                                with connect() as db:
+                                    db.execute('BEGIN IMMEDIATE')
+                                    result=filament_purchases.mail_import(db,order)
+                                counts['imported']+=result.get('imported',0)
+                            elif vendor=='Bambu Lab' or (code and code in body):
+                                counts['review']+=1
+                        except (ValueError,TypeError,UnicodeError,sqlite3.Error):counts['review']+=1
+            except (ValueError,TypeError,OSError):counts['errors']+=1
+        with _gmail_state_lock:_gmail_checked[fid]=(time.time(),counts)
+        return counts
+    finally:_gmail_scan_lock.release()
+
 def next_internal_filament_code(db):
     seq=db.execute('SELECT last_number FROM pp_internal_filament_sequence WHERE id=1').fetchone()
     numbers=[int(m.group(1)) for row in db.execute('SELECT internal_code FROM filament_spools') if (m:=re.fullmatch(r'I-([0-9]{3,})',row['internal_code'] or ''))]
@@ -4033,6 +4182,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/theme': return self.send(200,theme_sun_state())
         if path=='/api/versions': return self.send(200,version_history())
         if path=='/api/filaments': return self.send(200,filament_overview())
+        if path=='/api/filament-gmail-status':return self.send(200,material_gmail_status())
         if path=='/api/filament-detail':
             args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             fid=(args.get('id') or [''])[0];period=(args.get('period') or ['all'])[0]
@@ -4628,6 +4778,10 @@ class Handler(BaseHTTPRequestHandler):
                     row=db.execute('SELECT * FROM filament_spools WHERE id=?',(integer(data.get('id'),1,999999999),)).fetchone()
                 if not row: raise ValueError('Filament nicht gefunden.')
                 return self.send(200,filament_shop_link(row,True))
+            if path=='/api/filament-gmail-settings':
+                return self.send(200,material_gmail_settings(data))
+            if path=='/api/filament-gmail-sync':
+                return self.send(200,material_gmail_sync(integer(data.get('id'),1,999999999),data.get('force') is True))
             if path=='/api/filament-mail-import':
                 with connect() as db:
                     db.execute('BEGIN IMMEDIATE')
