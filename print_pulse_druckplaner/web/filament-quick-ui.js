@@ -70,7 +70,7 @@
   const colors=filaments().filter(f=>[f.color,f.brand,f.material,f.internal_code,f.manufacturer_code].join(' ').toLocaleLowerCase('de').includes(q)).sort((a,b)=>a.color.localeCompare(b.color,'de'));
   for(const f of colors){
    const b=document.createElement('button');b.type='button';b.className='quick-color-option';b.dataset.quickColor=String(f.id);
-   const dot=document.createElement('span');dot.className='quick-color-dot';if(/^#[0-9a-f]{6}$/i.test(f.color_hex||''))dot.style.backgroundColor=f.color_hex;
+   const dot=document.createElementNS('http://www.w3.org/2000/svg','svg');dot.setAttribute('class','quick-color-dot');dot.setAttribute('viewBox','0 0 32 32');const circle=document.createElementNS('http://www.w3.org/2000/svg','circle');circle.setAttribute('cx','16');circle.setAttribute('cy','16');circle.setAttribute('r','15');circle.setAttribute('fill',/^#[0-9a-f]{6}$/i.test(f.color_hex||'')?f.color_hex:'#808080');dot.append(circle);
    const name=document.createElement('span'),title=document.createElement('strong'),meta=document.createElement('small');
    title.textContent=[f.color,f.internal_code].filter(Boolean).join(' · ');meta.textContent=f.brand+' · '+f.material;
    name.append(title,meta);b.append(dot,name);
@@ -146,7 +146,7 @@
  }
  $('filament-quick-new-color').addEventListener('click',()=>{
   if(submitting)return;
-  stopScan();productMode({});$('quick-new-color').focus();
+  stopScan();if(scanExpectedId!=null){scanCode='';scanExpectedId=null;}productMode({});$('quick-new-color').focus();
  });
  form.addEventListener('submit',async event=>{
   event.preventDefault();
@@ -324,7 +324,7 @@
  $('material-gmail-dialog').addEventListener('close',()=>{$('material-gmail-client').value='';$('material-gmail-secret').value='';$('material-gmail-refresh').value='';});
  async function searchMaterialGmail(force){
   const f=current(),gen=++gmailGeneration,status=$('material-gmail-status');
-  if(!f){if(force)status.textContent='Bitte zuerst ein Filament auswählen.';return;}
+  if(!f){if(force)status.textContent=newProduct?'Für neue Farben bitte zunächst den tatsächlichen Gesamtpreis angeben.':'Bitte zuerst ein Filament auswählen.';return;}
   if(gmailBusy){status.textContent='Eine Gmail-Suche läuft bereits.';return;}
   gmailBusy=true;
   try{
