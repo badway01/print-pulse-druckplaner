@@ -83,6 +83,8 @@
   viewError('');
   preview();
   if(!dlg.open)dlg.showModal();
+  // Load the bundled scanner while the user is positioning the camera.
+  loadScanner().catch(()=>{});
   refreshMailOffers();if(preferredId!=null)searchMaterialGmail(false);
   if(preferredId!=null)$('filament-quick-quantity').focus();
   else $('filament-quick-id').focus();
@@ -320,7 +322,7 @@
  async function recognize(code){
   if(scanBusy||submitting||!dlg.open)return;
   scanBusy=true;stopScan();scanCode='';scanExpectedId=null;
-  scanStatus('Barcode wird erkannt …');viewError('');
+  scanStatus('Barcode gelesen. Filament wird zugeordnet …');viewError('');
   try{
    const result=await api('filament-barcode',{code});
    if(!dlg.open)return;
@@ -371,13 +373,31 @@
   stopScan();const generation=scanGeneration;scanStatus('Foto wird lokal ausgewertet …');
   try{
    if(file.size>20000000)throw Error('Foto zu groß.');
-   const ZX=await loadScanner();
    const img=new Image(),reader=new FileReader();
+   const loaded=loadScanner();
    const data=await new Promise((resolve,reject)=>{reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});
    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=data;});
+   const ZX=await loaded;
+   if(generation!==scanGeneration||!dlg.open)return;
    const decoder=new ZX.BrowserMultiFormatReader();
-   const result=await decoder.decodeFromImageElement(img);
-   if(generation===scanGeneration)await recognize(result.getText());
+   let result;
+   // Full-resolution phone photos can be unnecessarily expensive for ZXing.
+   // First try a smaller image, then fall back to the original for tiny codes.
+   if(Math.max(img.naturalWidth,img.naturalHeight)>1800){
+    const scale=1800/Math.max(img.naturalWidth,img.naturalHeight);
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+    const small=new Image();
+    await new Promise((resolve,reject)=>{small.onload=resolve;small.onerror=reject;small.src=canvas.toDataURL('image/jpeg',.92);});
+    try{result=await decoder.decodeFromImageElement(small);}catch{}
+   }
+   if(!result&&generation===scanGeneration&&dlg.open){
+    scanStatus('Barcode wird im Originalfoto gesucht …');
+    result=await new ZX.BrowserMultiFormatReader().decodeFromImageElement(img);
+   }
+   if(result&&generation===scanGeneration)await recognize(result.getText());
   }catch(e){if(generation===scanGeneration)scanStatus('Kein lesbarer Barcode. Bitte näher fotografieren oder EAN manuell eingeben.');}
  });
  dlg.addEventListener('close',stopScan);
