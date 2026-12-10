@@ -4365,3 +4365,7 @@ html[data-theme="dark"] .material-detail-hint{color:#87d8a4!important}
 .material-connection-card h3{margin:0 0 6px}
 .material-detail-heading svg.material-detail-swatch{border:0;box-shadow:none;background:none;flex:none;width:52px;height:52px}
 @media(max-width:760px){#filament-shell{padding:12px}.material-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.material-kpi{padding:12px}.material-kpi strong{font-size:22px}.material-nav{margin-bottom:12px}.material-nav button{font-size:11px;gap:3px;flex-direction:column}.material-nav small{font-size:10px}.material-nav button.selected{color:white}#filament-shell .filament-head-buttons{width:100%}#filament-shell .filament-head-buttons button{flex:1}#filament-shell .filament-rows{grid-template-columns:minmax(0,1fr)}}
+
+#filament-shell .filament-line-actions.is-colors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;justify-content:stretch}
+#filament-shell .filament-line-actions.is-colors>*{min-height:44px;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+#filament-shell .filament-line-actions.is-colors .filament-shop-placeholder{display:block;visibility:hidden}
