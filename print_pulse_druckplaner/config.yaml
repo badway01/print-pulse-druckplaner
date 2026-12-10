@@ -1,5 +1,5 @@
 name: "Print & Pulse Druckplaner"
-version: "0.14.56"
+version: "0.14.57"
 image: "ghcr.io/badway01/print-pulse-druckplaner"
 slug: "print_pulse_druckplaner"
 description: "Lager und Bestellungen: Produktionspool, Druckplanung und Etsy-Aufträge"

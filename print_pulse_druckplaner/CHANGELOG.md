@@ -1,4 +1,4 @@
-## Nächstes Update – Materialbestand und Barcode-Wareneingang
+## 0.14.57 – Materialbestand und Barcode-Wareneingang
 
 - Rollen mit iPhone-Kamera, Foto oder manueller EAN erfassen. Lokale Barcode-Zuordnung lernt beim bestätigten Wareneingang; Candy Red ist als verifiziertes Produkt hinterlegt.
 - Gesamtpreis für alle Rollen eingeben; Einzelpreis und gleitender Durchschnitt werden intern berechnet, ohne doppelte Buchungen.
