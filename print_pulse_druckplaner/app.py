@@ -4569,11 +4569,20 @@ class Handler(BaseHTTPRequestHandler):
                     row=db.execute('SELECT * FROM filament_spools WHERE id=?',(integer(data.get('id'),1,999999999),)).fetchone()
                 if not row: raise ValueError('Filament nicht gefunden.')
                 return self.send(200,filament_shop_link(row,True))
+            if path=='/api/filament-mail-import':
+                with connect() as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    result=filament_purchases.mail_import(db,data)
+                return self.send(200,result)
+            if path=='/api/filament-mail-offers':
+                with connect() as db:
+                    result=filament_purchases.mail_offers(db,integer(data.get('id'),1,999999999))
+                return self.send(200,{'offers':result})
             if path=='/api/filament-quick-book':
                 with connect() as db:
                     db.execute('BEGIN IMMEDIATE')
                     if data.get('barcode'): filament_barcode_bind(db,data['barcode'],integer(data.get('filament_id'),1,999999999))
-                    result=filament_purchases.quick_book(db,data)
+                    result=filament_purchases.mail_quick_book(db,data) if data.get('mail_line_id') else filament_purchases.quick_book(db,data)
                 return self.send(200,result)
             if path=='/api/filament-orders':
                 with connect() as db:
