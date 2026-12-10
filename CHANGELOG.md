@@ -1,4 +1,9 @@
-## Nächstes Update – Materialbestand und interne Farben
+## Nächstes Update – Materialbestand und Barcode-Wareneingang
+
+- Rollen mit iPhone-Kamera, Foto oder manueller EAN erfassen. Lokale Barcode-Zuordnung lernt beim bestätigten Wareneingang; Candy Red ist als verifiziertes Produkt hinterlegt.
+- Gesamtpreis für alle Rollen eingeben; Einzelpreis und gleitender Durchschnitt werden intern berechnet, ohne doppelte Buchungen.
+- Bambu-Shoplink automatisch ableiten und eindeutige Varianten bei erreichbarem Katalog auflösen; manuelle Links haben Vorrang.
+- Nelko-PNG-Etiketten mit funktionsfähigem lokalen QR-Code zur Filamentidentifikation.
 
 - Materialbestand mit gespeicherten Filtern für Sortiment und interne Produktionsfarben; bestehende Farbcodes und Daten bleiben erhalten.
 - Automatische interne Kennungen I-001, I-002 usw., separate Spulengewichte, Mindestbestände und manuell ausgewählte Filamentalternativen.

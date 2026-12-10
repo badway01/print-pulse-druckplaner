@@ -62,5 +62,28 @@ class MaterialV2Tests(unittest.TestCase):
         self.assertEqual(row['purchase_history'][0]['cents'],1499)
         self.assertEqual(row['purchase_history'][0]['quantity'],2)
 
+    def test_scanner_binding_and_total_price(self):
+        f=self.save('Candy Red','I-AUTO',manufacturer_code='13205',material='PLA Silk+')
+        code=app.BAMBU_KNOWN_BARCODE
+        with app.connect() as db:
+            result=app.filament_barcode_lookup(db,code,False)
+            self.assertEqual(result['filament_id'],f['id'])
+            app.filament_barcode_bind(db,code,f['id'])
+            self.assertEqual(app.filament_barcode_lookup(db,code,False)['filament_id'],f['id'])
+            self.assertEqual(app.filament_barcode_lookup(db,'PP-FILAMENT:'+str(f['id']),False)['filament_id'],f['id'])
+        with app.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            receipt=app.filament_purchases.quick_book(db,{'filament_id':f['id'],'quantity':3,'total_price_cents':3991,'request_key':'material-scan-test-1234'})
+            self.assertEqual(receipt['stock_qty'],5)
+            self.assertEqual(receipt['gld_cents'],1594)
+            self.assertTrue(app.filament_purchases.quick_book(db,{'filament_id':f['id'],'quantity':3,'total_price_cents':3991,'request_key':'material-scan-test-1234'})['replayed'])
+        row=next(x for x in app.filament_overview()['filaments'] if x['id']==f['id'])
+        self.assertIn(app.barcode_value(code),row['barcodes'])
+        self.assertEqual(row['purchase_url'],'https://example.com/filament')
+        self.assertEqual(row['shop_auto']['source'],'manual')
+        from reportlab.graphics.barcode.qrencoder import QRCode,QRErrorCorrectLevel
+        qr=QRCode(2,QRErrorCorrectLevel.M); qr.addData('PP-FILAMENT:'+str(f['id'])); qr.make()
+        self.assertEqual(len(qr.modules),25)
+
 if __name__=='__main__':
     unittest.main()

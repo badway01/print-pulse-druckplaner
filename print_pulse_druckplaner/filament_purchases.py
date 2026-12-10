@@ -57,6 +57,8 @@ def schema(db):
     CREATE INDEX IF NOT EXISTS pp_fq_filament_date
       ON pp_filament_quick_receipts(filament_id,created);
     """)
+    if 'total_price_cents' not in {r[1] for r in db.execute('PRAGMA table_info(pp_filament_quick_receipts)')}:
+        db.execute('ALTER TABLE pp_filament_quick_receipts ADD COLUMN total_price_cents INTEGER')
 
 
 def quick_book(db, data):
@@ -70,14 +72,19 @@ def quick_book(db, data):
     if not isinstance(data,dict):raise ValueError('Ungültige Rollenbuchung.')
     filament_id=num(data.get('filament_id'),1,999999999,'Filament')
     quantity=num(data.get('quantity'),1,500,'Anzahl Rollen')
-    unit_price=num(data.get('unit_price_cents'),0,500000,'Preis je Rolle')
+    if 'total_price_cents' in data:
+        total_price=num(data['total_price_cents'],0,500000*quantity,'Gesamtpreis')
+        unit_price=(total_price+quantity//2)//quantity
+    else:
+        unit_price=num(data.get('unit_price_cents'),0,500000,'Preis je Rolle')
+        total_price=unit_price*quantity
     request_key=label(data.get('request_key',''),120,'Buchungskennung',True)
     if not re.fullmatch(r'[a-zA-Z0-9_-]{16,120}',request_key):
         raise ValueError('Buchungskennung ungültig. Bitte erneut versuchen.')
     prior=db.execute('SELECT * FROM pp_filament_quick_receipts WHERE request_key=?',
                      (request_key,)).fetchone()
     if prior:
-        if prior['filament_id']!=filament_id or prior['quantity']!=quantity or prior['unit_price_cents']!=unit_price:
+        if prior['filament_id']!=filament_id or prior['quantity']!=quantity or prior['unit_price_cents']!=unit_price or (prior['total_price_cents'] if prior['total_price_cents'] is not None else prior['unit_price_cents']*quantity)!=total_price:
             raise ValueError('Diese Buchungskennung wurde bereits für andere Rollen verwendet.')
         return {
             'filament_id':filament_id,'quantity':quantity,
@@ -98,7 +105,7 @@ def quick_book(db, data):
     previous_weight=before if previous is not None else 0
     total_weight=previous_weight+quantity
     # Exact integer-cent arithmetic, rounded once (HALF_UP).
-    new_avg=(previous_weight*(previous or 0)+quantity*unit_price+total_weight//2)//total_weight
+    new_avg=(previous_weight*(previous or 0)+total_price+total_weight//2)//total_weight
     now=int(time.time())
     changed=db.execute("""UPDATE filament_spools
         SET stock_qty=stock_qty+?,price_cents=?,cart_qty=MAX(0,cart_qty-?),
@@ -107,10 +114,10 @@ def quick_book(db, data):
     if changed.rowcount!=1:raise ValueError('Lagerbestand wurde verändert. Bitte erneut öffnen.')
     db.execute("""INSERT INTO pp_filament_quick_receipts
         (request_key,filament_id,quantity,unit_price_cents,previous_full_qty,
-         previous_gld_cents,new_full_qty,new_gld_cents,created)
-        VALUES (?,?,?,?,?,?,?,?,?)""",
+         previous_gld_cents,new_full_qty,new_gld_cents,created,total_price_cents)
+        VALUES (?,?,?,?,?,?,?,?,?,?)""",
         (request_key,filament_id,quantity,unit_price,before,previous,
-         before+quantity,new_avg,now))
+         before+quantity,new_avg,now,total_price))
     return {
         'filament_id':filament_id,'quantity':quantity,'before_stock':before,
         'stock_qty':before+quantity,'before_gld_cents':previous,'gld_cents':new_avg,

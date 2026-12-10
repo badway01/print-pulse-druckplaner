@@ -475,6 +475,7 @@ def init_db():
         if 'alternative_ids' not in columns:
             db.execute("ALTER TABLE filament_spools ADD COLUMN alternative_ids TEXT NOT NULL DEFAULT '[]'")
         db.execute('CREATE TABLE IF NOT EXISTS pp_internal_filament_sequence (id INTEGER PRIMARY KEY CHECK(id=1), last_number INTEGER NOT NULL)')
+        db.execute('CREATE TABLE IF NOT EXISTS pp_filament_barcodes (code TEXT PRIMARY KEY, filament_id INTEGER NOT NULL REFERENCES filament_spools(id) ON DELETE CASCADE)')
         # Preserve legacy data: migrate compatible master assignments once.
         # Incompatible print_profiles tables remain entirely untouched.
         # Idempotent first-run bootstrap: only Etsy catalog quantities, never local stock.
@@ -1714,6 +1715,94 @@ def filament_history_import():
     return filament_history_status()
 
 
+# Local barcode registry: product identifiers only, never order/customer data.
+BAMBU_SHOP='https://bambulab-eu.myshopify.com'
+BAMBU_HANDLES={'plabasic':'pla-basic-filament','plamatte':'pla-matte','plasilkplus':'pla-silk-upgrade','petghf':'petg-hf','abs':'abs-filament','asa':'asa-filament'}
+# Public manufacturer product barcode verified against independent retailer catalogues.
+BAMBU_KNOWN_BARCODE='6977252427401'
+BAMBU_KNOWN={'brand':'Bambu Lab','material':'PLA Silk+','color':'Candy Red','manufacturer_code':'13205','color_hex':'#BD1735','spool_g':1000,'sku':'A06-R0-1.75-1000-SPL','purchase_url':BAMBU_SHOP+'/products/pla-silk-upgrade'}
+_shop_cache={}
+def barcode_value(raw):
+    value=str(raw or '').strip().upper()
+    if not re.fullmatch(r'(?:[0-9]{8,14}|PP-FILAMENT:[1-9][0-9]{0,8})',value):
+        raise ValueError('Bitte EAN/GTIN oder Print & Pulse QR-Code scannen.')
+    if value.isdigit():
+        if len(value) not in (8,12,13,14) or sum(int(c)*(3 if i%2==0 else 1) for i,c in enumerate(reversed(value[:-1])))%10 != (10-int(value[-1]))%10:
+            raise ValueError('Barcode-Prüfziffer ungültig. Bitte erneut scannen.')
+        value=value.zfill(14)
+    return value
+
+def bambu_shop_variants(handle):
+    if handle not in BAMBU_HANDLES.values(): return []
+    cached=_shop_cache.get(handle)
+    if cached and time.time()-cached[0]<3600: return cached[1]
+    try:
+        req=urllib.request.Request(BAMBU_SHOP+'/products/'+handle+'.js',headers={'User-Agent':'PrintPulse Material Catalog','Accept':'application/json'})
+        with urllib.request.urlopen(req,timeout=4) as res:
+            if urllib.parse.urlsplit(res.geturl()).hostname not in ('bambulab-eu.myshopify.com','eu.store.bambulab.com'): return []
+            obj=json.loads(res.read(2000000))
+        variants=obj.get('variants',[])
+        if isinstance(variants,list): 
+            _shop_cache[handle]=(time.time(),variants)
+            return variants
+    except (OSError,ValueError,TypeError,AttributeError): pass
+    return []
+
+def filament_shop_link(row,online=False):
+    if row['purchase_url']: return {'url':row['purchase_url'],'source':'manual'}
+    if filament_key(row['brand'])!='bambulab': return {'url':'','source':'none'}
+    handle=BAMBU_HANDLES.get(filament_material_key(row['material']))
+    if not handle: return {'url':BAMBU_SHOP+'/collections/bambu-lab-3d-printer-filament','source':'collection'}
+    base=BAMBU_SHOP+'/products/'+handle
+    if online:
+        code=str(row['manufacturer_code'] or '').strip()
+        match=[]
+        for v in bambu_shop_variants(handle):
+            title=str(v.get('title',''))
+            if (code and re.search(r'(?<!\d)'+re.escape(code)+r'(?!\d)',title)) or (row['color'] and filament_key(row['color'])==filament_key(re.sub(r'\s*\(\d+\).*','',str(v.get('option1',''))))):
+                match.append(v)
+        if len(match)==1 and str(match[0].get('id','')).isdigit():
+            return {'url':base+'?variant='+str(match[0]['id']),'source':'variant'}
+    return {'url':base,'source':'product'}
+
+def filament_barcode_lookup(db,raw,online=True):
+    code=barcode_value(raw)
+    if code.startswith('PP-FILAMENT:'):
+        row=db.execute('SELECT id FROM filament_spools WHERE id=?',(int(code.split(':')[1]),)).fetchone()
+        return {'code':code,'filament_id':row['id'] if row else None}
+    row=db.execute('SELECT filament_id FROM pp_filament_barcodes WHERE code=?',(code,)).fetchone()
+    if row: return {'code':code,'filament_id':row['filament_id']}
+    product=dict(BAMBU_KNOWN) if code==BAMBU_KNOWN_BARCODE.zfill(14) else None
+    if not product and online:
+        # Only send requests to the fixed manufacturer's catalogue, never arbitrary scan URLs.
+        # Cap remote work to the three common PLA families.
+        for material,handle in [('PLA Basic',BAMBU_HANDLES['plabasic']),('PLA Matte',BAMBU_HANDLES['plamatte']),('PLA Silk+',BAMBU_HANDLES['plasilkplus'])]:
+            for v in bambu_shop_variants(handle):
+                if str(v.get('barcode','')).zfill(14)!=code: continue
+                title=str(v.get('option1') or v.get('title') or '')
+                m=re.search(r'\((\d{5})\)',title)
+                color=re.sub(r'\s*\(\d{5}\).*','',title).split(' / ')[0].strip()
+                if not color or len(color)>70: continue
+                product={'brand':'Bambu Lab','material':material,'color':color,'manufacturer_code':m.group(1) if m else '', 'spool_g':1000,'sku':str(v.get('sku') or '')[:100], 'purchase_url':BAMBU_SHOP+'/products/'+handle}
+                if str(v.get('id','')).isdigit(): product['purchase_url']+='?variant='+str(v['id'])
+                break
+            if product: break
+    if product:
+        identity=filament_identity(product['brand'],product['material'],product['color'])
+        rows=[r for r in db.execute('SELECT * FROM filament_spools') if filament_identity(r['brand'],r['material'],r['color'])==identity or (product['manufacturer_code'] and filament_key(r['brand'])=='bambulab' and r['manufacturer_code']==product['manufacturer_code'])]
+        return {'code':code,'product':product,'filament_id':rows[0]['id'] if len(rows)==1 else None}
+    return {'code':code,'filament_id':None}
+
+def filament_barcode_bind(db,raw,fid):
+    code=barcode_value(raw)
+    if code.startswith('PP-FILAMENT:'): 
+        if code!='PP-FILAMENT:'+str(fid): raise ValueError('QR-Code gehört zu einer anderen Farbe.')
+        return
+    if not db.execute('SELECT 1 FROM filament_spools WHERE id=?',(fid,)).fetchone(): raise ValueError('Farbe nicht vorhanden.')
+    old=db.execute('SELECT filament_id FROM pp_filament_barcodes WHERE code=?',(code,)).fetchone()
+    if old and old['filament_id']!=fid: raise ValueError('Barcode ist bereits einer anderen Farbe zugeordnet.')
+    db.execute('INSERT OR IGNORE INTO pp_filament_barcodes(code,filament_id) VALUES(?,?)',(code,fid))
+
 def filament_overview():
     """Manual filament register and local shopping list, independent of Etsy."""
     with connect() as db:
@@ -1737,7 +1826,11 @@ def filament_overview():
             UNION ALL SELECT filament_id,quantity,CAST(ROUND(1.0*cost_cents/quantity) AS INTEGER),created FROM pp_filament_cost_history WHERE cost_cents IS NOT NULL AND quantity>0 ORDER BY created DESC'''):
             entries=prices.setdefault(receipt['filament_id'],[])
             if len(entries)<20: entries.append(dict(receipt))
+        barcodes={}
+        for b in db.execute('SELECT code,filament_id FROM pp_filament_barcodes'): barcodes.setdefault(b['filament_id'],[]).append(b['code'])
         for row in rows:
+            row['barcodes']=barcodes.get(row['id'],[])
+            row['shop_auto']=filament_shop_link(row)
             row['purchase_history']=prices.get(row['id'],[])
             try: row['alternative_ids']=json.loads(row['alternative_ids'])
             except (TypeError,ValueError): row['alternative_ids']=[]
@@ -3887,6 +3980,13 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/theme': return self.send(200,theme_sun_state())
         if path=='/api/versions': return self.send(200,version_history())
         if path=='/api/filaments': return self.send(200,filament_overview())
+        if path=='/api/filament-label-qr':
+            args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            fid=(args.get('id') or [''])[0]
+            if not re.fullmatch(r'[1-9][0-9]{0,8}',fid): return self.send(400,{'error':'Ungültige Kennung.'})
+            from reportlab.graphics.barcode.qrencoder import QRCode, QRErrorCorrectLevel
+            qr=QRCode(2,QRErrorCorrectLevel.M); qr.addData('PP-FILAMENT:'+fid); qr.make()
+            return self.send(200,{'matrix':qr.modules})
         if path=='/api/bambu-history':
             args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             days=(args.get('days') or ['7'])[0]
@@ -4201,6 +4301,9 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError,FileNotFoundError):
                 return self.send(404,{'error':'Datei nicht verfügbar.'})
         assets={'/room-climate-ui.js':('room-climate-ui.js','application/javascript'),'/monitor':('tablet-monitor.html','text/html'),'/monitor/':('tablet-monitor.html','text/html'),'/tablet-monitor.html':('tablet-monitor.html','text/html'),'/tablet-monitor.js':('tablet-monitor.js','application/javascript'),'/homescreen-link.js':('homescreen-link.js','application/javascript'),'/tablet-monitor.css':('tablet-monitor.css','text/css'),'/tablet-devices-ui.js':('tablet-devices-ui.js','application/javascript'),'/printer-farm-frame.html':('printer-farm-frame.html','text/html'),'/printer-farm-frame.js':('printer-farm-frame.js','application/javascript'),'/':('index.html','text/html'),'/index.html':('index.html','text/html'),'/app.js':('app.js','application/javascript'),'/filament-quick-ui.js':('filament-quick-ui.js','application/javascript'),'/filament-stats-ui.js':('filament-stats-ui.js','application/javascript'),'/bambu-history-ui.js':('bambu-history-ui.js','application/javascript'),'/farm-ui.js':('farm-ui.js','application/javascript'),'/farm-ui.css':('farm-ui.css','text/css'),'/power-safety-ui.js':('power-safety-ui.js','application/javascript'),'/power-safety-ui.css':('power-safety-ui.css','text/css'),'/dashboard-order-cards.css':('dashboard-order-cards.css','text/css'),'/master-insights-ui.js':('master-insights-ui.js','application/javascript'),'/components-ui.js':('components-ui.js','application/javascript'),'/catalog-3mf-info.js':('catalog-3mf-info.js','application/javascript'),'/priority-ui.js':('priority-ui.js','application/javascript'),'/test-management.js':('test-management.js','application/javascript'),'/production-pool-ui.js':('production-pool-ui.js','application/javascript'),'/production-pool.css':('production-pool.css','text/css'),'/economics-ui.js':('economics-ui.js','application/javascript'),'/import-ui.js':('import-ui.js','application/javascript'),'/local-orders-ui.js':('local-orders-ui.js','application/javascript'),'/dialog-behavior.js':('dialog-behavior.js','application/javascript'),'/order-zoom-ui.js':('order-zoom-ui.js','application/javascript'),'/stock-orders-ui.js':('stock-orders-ui.js','application/javascript'),'/filament-planner-ui.js':('filament-planner-ui.js','application/javascript'),'/filament-purchases-ui.js':('filament-purchases-ui.js','application/javascript'),'/filament-purchases.css':('filament-purchases.css','text/css'),'/filament-planner.css':('filament-planner.css','text/css'),'/style.css':('style.css','text/css'),'/brand.svg':('brand.svg','image/svg+xml'),'/install-slicer-helper-mac.command':('install-slicer-helper-mac.command','application/octet-stream')}
+        if path=='/zxing-local.js':
+            lib=ROOT/'web'/'zxing-local.js'
+            return self.send(200,lib.read_bytes(),'application/javascript; charset=utf-8') if lib.is_file() else self.send(404,{'error':'Scannerbibliothek nicht installiert.'})
         if path in assets:
             name,mime=assets[path]
             return self.send(200,(ROOT/'web'/name).read_bytes(),mime+'; charset=utf-8')
@@ -4457,9 +4560,19 @@ class Handler(BaseHTTPRequestHandler):
                 result['fingerprint']=hashlib.sha256(source.encode('utf-8')).hexdigest()
                 result['source_type']='text'
                 return self.send(200,result)
+            if path=='/api/filament-barcode':
+                with connect() as db:
+                    result=filament_barcode_lookup(db,data.get('code'))
+                return self.send(200,result)
+            if path=='/api/filament-shop-link':
+                with connect() as db:
+                    row=db.execute('SELECT * FROM filament_spools WHERE id=?',(integer(data.get('id'),1,999999999),)).fetchone()
+                if not row: raise ValueError('Filament nicht gefunden.')
+                return self.send(200,filament_shop_link(row,True))
             if path=='/api/filament-quick-book':
                 with connect() as db:
                     db.execute('BEGIN IMMEDIATE')
+                    if data.get('barcode'): filament_barcode_bind(db,data['barcode'],integer(data.get('filament_id'),1,999999999))
                     result=filament_purchases.quick_book(db,data)
                 return self.send(200,result)
             if path=='/api/filament-orders':

@@ -5,7 +5,7 @@
  const dlg=$('filament-quick-dialog'),form=$('filament-quick-form');
  if(!dlg||!form)return;
  const filaments=()=>filamentData?.filaments||[];
- let submitting=false,requestKey='',resumeNewColor=false,returnToRoll=null;
+ let submitting=false,requestKey='',resumeNewColor=false,returnToRoll=null,scanCode='',scanReader=null,scanGeneration=0,scanLibrary=null,scanBusy=false,scanExpectedId=null;
 
  const money=c=>c==null?'Preis unbekannt':(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
  function euroCents(raw){
@@ -54,13 +54,15 @@
   let html='<strong>Aktuell: '+old+' volle Rollen · Preisbasis '+priceText+'</strong>';
   if(Number.isInteger(amount)&&amount>=1&&amount<=500&&Number.isInteger(cents)&&cents>=0){
    const weight=f.price_cents==null?0:old;
-   const newPrice=Math.floor((weight*(f.price_cents||0)+amount*cents+(weight+amount)/2)/(weight+amount));
+   const newPrice=Math.floor((weight*(f.price_cents||0)+cents+(weight+amount)/2)/(weight+amount));
+   html+='<span>Preis je Rolle: <b>'+money(Math.round(cents/amount))+'</b></span>';
    html+='<span>Nach Eingang: <b>'+(old+amount)+' volle Rollen</b> · GLD <b>'+money(newPrice)+'</b> je Rolle</span>';
    if(old&&!weight)html+='<small>Achtung: Für die bisherigen Rollen fehlt eine Preisbasis. Der GLD startet nur mit dem neuen Einkaufspreis.</small>';
-  }else html+='<span>Stückzahl und tatsächlichen Preis je Rolle eintragen.</span>';
+  }else html+='<span>Stückzahl und tatsächlichen Gesamtpreis eintragen.</span>';
   box.innerHTML=html;
  }
  function open(preferredId=null){
+  scanCode='';scanExpectedId=null;stopScan();$('material-scan-status').textContent='';
   if($('filament-rolls')?.open){
    returnToRoll=Number($('filament-rolls').dataset.filamentId);
    $('filament-rolls').close();
@@ -79,7 +81,7 @@
  }
  function close(){
   if(submitting)return;
-  dlg.close();viewError('');
+  stopScan();dlg.close();viewError('');
  }
  $('filament-quick-close').addEventListener('click',close);
  $('filament-quick-top').addEventListener('click',()=>open());
@@ -87,12 +89,12 @@
   open(Number($('filament-rolls').dataset.filamentId));
  });
  for(const name of ['filament-quick-id','filament-quick-quantity','filament-quick-price']){
-  $(name).addEventListener(name==='filament-quick-id'?'change':'input',preview);
+  $(name).addEventListener(name==='filament-quick-id'?'change':'input',()=>{if(name==='filament-quick-id'&&scanExpectedId!=null&&Number($(name).value)!==scanExpectedId){scanCode='';scanExpectedId=null;scanStatus('Andere Farbe ausgewählt. Barcode-Zuordnung aufgehoben.');}preview();});
  }
  $('filament-quick-new-color').addEventListener('click',()=>{
   if(submitting)return;
   resumeNewColor=true;
-  dlg.close();
+  stopScan();dlg.close();
   if($('filament-rolls')?.open)$('filament-rolls').close();
   openFilamentEditor(null);
  });
@@ -104,15 +106,15 @@
   const qty=Number($('filament-quick-quantity').value);
   const price=euroCents($('filament-quick-price').value);
   if(!Number.isInteger(qty)||qty<1||qty>500){viewError('Bitte 1 bis 500 neue Rollen eingeben.');return;}
-  if(!Number.isInteger(price)||price<0||price>500000){
-   viewError('Preis je Rolle bitte in Euro eingeben, z. B. 12,90.');return;
+  if(!Number.isInteger(price)||price<0||price>500000*qty){
+   viewError('Gesamtpreis bitte in Euro eingeben, z. B. 39,90.');return;
   }
   submitting=true;viewError('');
   const btn=$('filament-quick-save'),label=btn.textContent;
   btn.disabled=true;btn.textContent='Rollen werden eingebucht …';
   try{
    const booked=await api('filament-quick-book',{
-    filament_id:f.id,quantity:qty,unit_price_cents:price,request_key:requestKey
+    filament_id:f.id,quantity:qty,total_price_cents:price,request_key:requestKey,...(scanCode?{barcode:scanCode}:{})
    });
    filamentData=await api('filaments');
    renderFilaments();
@@ -124,7 +126,7 @@
     if(!booked?.replayed&&after?.stock_qty!==f.stock_qty+qty)
      throw Error('Bestand wurde nicht eindeutig bestätigt. Bitte aktualisieren und prüfen.');
    }
-   dlg.close();
+   stopScan();dlg.close();
    if(typeof flash==='function'){
     flash(qty+' neue '+(qty===1?'Rolle':'Rollen')+' eingebucht · GLD '+money(booked.gld_cents));
    }
@@ -134,6 +136,92 @@
   }catch(ex){viewError(ex.message||'Buchung fehlgeschlagen. Bitte erneut versuchen.');}
   finally{submitting=false;btn.disabled=false;btn.textContent=label;}
  });
+
+ function scanStatus(message){$('material-scan-status').textContent=message;}
+ function stopScan(){
+  scanGeneration++;
+  try{scanReader?.reset();}catch{}
+  scanReader=null;
+  const video=$('material-scan-video');
+  if(video.srcObject){for(const track of video.srcObject.getTracks())track.stop();video.srcObject=null;}
+  video.hidden=true;$('material-scan-stop').hidden=true;
+ }
+ function loadScanner(){
+  if(window.ZXing)return Promise.resolve(window.ZXing);
+  if(!scanLibrary)scanLibrary=new Promise((resolve,reject)=>{
+   const script=document.createElement('script');script.src='zxing-local.js';
+   script.onload=()=>window.ZXing?resolve(window.ZXing):reject(Error('Scanner nicht verfügbar.'));
+   script.onerror=()=>reject(Error('Scanner nicht verfügbar. Barcode bitte manuell eingeben.'));
+   document.head.append(script);
+  }).catch(e=>{scanLibrary=null;throw e;});
+  return scanLibrary;
+ }
+ async function recognize(code){
+  if(scanBusy||submitting||!dlg.open)return;
+  scanBusy=true;stopScan();scanCode='';scanExpectedId=null;
+  scanStatus('Barcode wird erkannt …');viewError('');
+  try{
+   const result=await api('filament-barcode',{code});
+   if(!dlg.open)return;
+   scanCode=result.code;
+   $('material-scan-code').value=result.code;
+   if(result.filament_id){
+    scanExpectedId=result.filament_id;
+    refillOptions(result.filament_id);
+    $('filament-quick-id').value=String(result.filament_id);
+    scanStatus('Erkannt: '+(current()?.color||'Filament')+' · Barcode wird bei Buchung gespeichert.');
+    preview();$('filament-quick-quantity').focus();
+   }else if(result.product){
+    scanStatus('Neues Filament erkannt. Bitte Farbe prüfen und speichern.');
+    resumeNewColor=true;dlg.close();openFilamentEditor(null);
+    const f=$('filament-form'),p=result.product;
+    for(const k of ['brand','material','color','manufacturer_code','purchase_url','color_hex','spool_g']){
+     if(p[k]!=null&&f.elements[k]&&(k!=='purchase_url'||p[k].includes('?variant=')))f.elements[k].value=p[k];
+    }
+    f.elements.color_type.value='internal';updateProductionType();updateFilamentDuplicate();
+   }else if(result.code.startsWith('PP-FILAMENT:')){
+    scanCode='';scanStatus('Dieses Etikett gehört zu keinem vorhandenen Filament.');
+   }else{
+    $('filament-quick-id').value='';
+    scanStatus('Unbekannter Barcode. Bitte vorhandene Farbe auswählen oder neue Farbe anlegen. Die Zuordnung wird beim Einbuchen gespeichert.');
+    preview();
+   }
+  }catch(e){scanStatus(e.message||'Barcode nicht erkannt.');}
+  finally{scanBusy=false;}
+ }
+ $('material-scan-find').addEventListener('click',()=>recognize($('material-scan-code').value));
+ $('material-scan-code').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();recognize(e.currentTarget.value);}});
+ $('material-scan-stop').addEventListener('click',stopScan);
+ $('material-scan-start').addEventListener('click',async()=>{
+  stopScan();const generation=scanGeneration;
+  if(!navigator.mediaDevices?.getUserMedia){scanStatus('Live-Kamera nicht freigegeben. Bitte Foto aufnehmen oder EAN eingeben.');return;}
+  try{
+   const ZX=await loadScanner();if(generation!==scanGeneration||!dlg.open)return;
+   const video=$('material-scan-video');video.hidden=false;$('material-scan-stop').hidden=false;
+   scanReader=new ZX.BrowserMultiFormatReader();
+   scanStatus('Barcode vor die Kamera halten.');
+   await scanReader.decodeFromConstraints({video:{facingMode:{ideal:'environment'}},audio:false},video,(result)=>{
+    if(result&&generation===scanGeneration)recognize(result.getText());
+   });
+  }catch(e){if(generation===scanGeneration){stopScan();scanStatus('Live-Kamera nicht verfügbar. Bitte Foto aufnehmen oder EAN eingeben.');}}
+ });
+ $('material-scan-photo').addEventListener('change',async e=>{
+  const file=e.target.files?.[0];e.target.value='';if(!file)return;
+  stopScan();const generation=scanGeneration;scanStatus('Foto wird lokal ausgewertet …');
+  try{
+   if(file.size>20000000)throw Error('Foto zu groß.');
+   const ZX=await loadScanner();
+   const img=new Image(),reader=new FileReader();
+   const data=await new Promise((resolve,reject)=>{reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});
+   await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=data;});
+   const decoder=new ZX.BrowserMultiFormatReader();
+   const result=await decoder.decodeFromImageElement(img);
+   if(generation===scanGeneration)await recognize(result.getText());
+  }catch(e){if(generation===scanGeneration)scanStatus('Kein lesbarer Barcode. Bitte näher fotografieren oder EAN manuell eingeben.');}
+ });
+ dlg.addEventListener('close',stopScan);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopScan();});
+
  // If the user creates a new colour inside the existing catalog editor,
  // reopen the direct-booking dialog with that colour already selected.
  window.ppFilamentQuick={
@@ -141,7 +229,9 @@
   resumeAfterColor(id){
    if(!resumeNewColor)return;
    resumeNewColor=false;
-   open(id);
+   const previousScan=scanCode;
+   open(id);scanCode=previousScan;scanExpectedId=scanCode?id:null;
+   if(scanCode)$('material-scan-status').textContent='Barcode wird bei Buchung gespeichert.';
   }
  };
 })();
