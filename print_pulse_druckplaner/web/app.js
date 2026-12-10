@@ -1230,7 +1230,8 @@ function filamentLine(f,inCart){
  const aliases=(f.bambu_aliases||[]).map(x=>esc(x.color_hex)).join(", ");
  const aliasHtml=aliases?`<small class="filament-identity-codes">Bambu-Farbcodes: ${aliases}</small>`:"";
  const intro=`<div class="filament-identity">${swatch}<div><strong>${esc(f.color)}${f.internal_code?` <em class="filament-internal-code">${isProductionFilament(f)?"":"Intern "}${esc(f.internal_code)}</em>`:""}</strong><small>${esc(f.brand)} · ${esc(f.material)} · ${isProductionFilament(f)?"Nur intern":"Sortiment"}</small><small class="filament-identity-codes">HEX ${esc((f.color_hex||'').toUpperCase())}${code?` · Hersteller ${esc(code)}`:''} </small>${aliasHtml}${f.notes?`<small title="${esc(f.notes)}">Notiz: ${esc(f.notes)}</small>`:""}</div></div>`;
- const shop=f.purchase_url?`<a class="filament-shop" href="${esc(f.purchase_url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Shop ↗</a>`:
+ const shopUrl=f.purchase_url||f.shop_auto?.url;
+ const shop=shopUrl?`<a class="filament-shop" href="${esc(shopUrl)}" ${!f.purchase_url?`data-auto-shop="${f.id}" title="Automatischer Bambu-Shoplink"`:""} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Shop ↗</a>`:
   (inCart?'':`<span class="filament-shop filament-shop-placeholder" aria-hidden="true"></span>`);
  const opened=Number(f.open_qty)||0;
  const fullGrams=Number(f.stock_qty||0)*Number(f.spool_g||1000);
@@ -1758,7 +1759,12 @@ function updateProductionType(changed=true){
  if(changed)filamentHexPreview();
 }
 for(const radio of $('filament-form').querySelectorAll('[name="color_type"]'))radio.addEventListener('change',()=>updateProductionType());
-let labelFilament=null;
+let labelFilament=null,labelMatrix=null;
+document.addEventListener('click',async event=>{
+ const a=event.target.closest('a[data-auto-shop]');if(!a||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();const win=window.open('about:blank','_blank');if(!win){location.href=a.href;return;}
+ try{win.opener=null;const result=await api('filament-shop-link',{id:Number(a.dataset.autoShop)});win.location.href=result.url||a.href;}catch{win.location.href=a.href;}
+});
 function renderMaterialLabel(){
  if(!labelFilament)return;
  const width=Number($('filament-label-width').value),height=Number($('filament-label-height').value);
@@ -1772,15 +1778,22 @@ function renderMaterialLabel(){
  ctx.lineWidth=Math.max(2,m*.35);ctx.strokeStyle='#000';ctx.strokeRect(m,m,w-2*m,h-2*m);
  function line(value,y,maxSize,maxWidth,color){let size=maxSize;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;do{ctx.font='bold '+size+'px Arial,sans-serif';if(ctx.measureText(value).width<=maxWidth)break;size--;}while(size>5);ctx.fillText(value,w/2,y,maxWidth);}
  line('PRINT & PULSE',m+b/2,Math.floor(b*.63),w-4*m,'#fff');
- line(labelFilament.color,h*.43,Math.floor(h*.22),w-4*m,'#000');
- line(labelFilament.brand+' · '+labelFilament.material,h*.61,Math.floor(h*.10),w-4*m,'#000');
+ if(labelMatrix?.length){
+  const n=labelMatrix.length,scale=Math.max(1,Math.floor(Math.min(w*.30,h*.48)/(n+8))),size=(n+8)*scale,x=w-m-size,y=Math.round((h-size)/2);
+  ctx.fillStyle='#fff';ctx.fillRect(x,y,size,size);ctx.fillStyle='#000';
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(labelMatrix[r][c])ctx.fillRect(x+(c+4)*scale,y+(r+4)*scale,scale,scale);
+  ctx.save();ctx.translate(-size/2,0);line(labelFilament.color,h*.43,Math.floor(h*.20),w-4*m-size,'#000');line(labelFilament.brand+' · '+labelFilament.material,h*.61,Math.floor(h*.09),w-4*m-size,'#000');ctx.restore();
+ }else{
+  line(labelFilament.color,h*.43,Math.floor(h*.22),w-4*m,'#000');line(labelFilament.brand+' · '+labelFilament.material,h*.61,Math.floor(h*.10),w-4*m,'#000');
+ }
  line(labelFilament.internal_code||('ID '+labelFilament.id),h-m-b/2,Math.floor(b*.77),w-4*m,'#fff');
 }
 document.addEventListener('click',event=>{
  const button=event.target.closest('[data-filament-label]');if(!button)return;
  labelFilament=(filamentData?.filaments||[]).find(f=>f.id===Number(button.dataset.filamentLabel));if(!labelFilament)return;
  try{const size=JSON.parse(localStorage.getItem('pp-material-label-size')||'null');if(size){$('filament-label-width').value=size[0];$('filament-label-height').value=size[1];}}catch{}
- renderMaterialLabel();$('filament-label-dialog').showModal();
+ labelMatrix=null;renderMaterialLabel();$('filament-label-dialog').showModal();
+ const id=labelFilament.id;api('filament-label-qr?id='+encodeURIComponent(id)).then(result=>{if(labelFilament?.id===id){labelMatrix=result.matrix;renderMaterialLabel();}}).catch(()=>{});
 });
 for(const id of ['filament-label-width','filament-label-height'])$(id).addEventListener('input',renderMaterialLabel);
 $('filament-label-form').addEventListener('submit',event=>{
