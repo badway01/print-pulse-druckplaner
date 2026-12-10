@@ -5,6 +5,9 @@ let model=null,filter='all',busy=false,polling=false,sortTimer=null,quantityCont
 let order=[];
 let workspace='test-management',filamentView='colors',filamentData=null,filamentBusy=false,filamentLoading=false;
 let filamentSort='default';
+let filamentCategory='all';
+try{const c=localStorage.getItem('pp-filament-category');if(['all','catalog','internal'].includes(c))filamentCategory=c;}catch{}
+const isProductionFilament=f=>/^I-\d+$/.test(f.internal_code||'');
 try{const saved=localStorage.getItem('pp-filament-sort');if(['default','stock-desc','stock-asc','internal-code','manufacturer-code','hex-code'].includes(saved))filamentSort=saved;}catch{}
 let printTools={profiles:[],files:[],component_links:[],order_master_defaults:[],filaments_library:[]}, masterContext=null,masterSources=[],masterColorEditFileId=null,masterBusy=false,masterUploadPending=null;
 let printerLive=null,printerLoading=false,printerEntities=[],printerConfigId=null,printerConfigBusy=false;
@@ -1222,19 +1225,21 @@ function filamentStockValue(rows){
 const filamentSpoolCart='<svg class="spool-cart" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h3l3 16h18l3-11H8"/><circle cx="13" cy="27" r="2"/><circle cx="25" cy="27" r="2"/><circle cx="18" cy="13" r="5"/><circle cx="18" cy="13" r="2"/></svg>';
 function filamentLine(f,inCart){
  const name=esc(f.brand)+' · '+esc(f.color);
- const swatch=/^#[0-9A-Fa-f]{6}$/.test(f.color_hex||"")?`<svg class="filament-swatch" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="${esc(f.color_hex)}"/></svg>`:`<span class="filament-swatch" aria-hidden="true"></span>`;
+ const swatch=/^#[0-9A-Fa-f]{6}$/.test(f.color_hex||"")?`<svg class="filament-swatch filament-spool-art" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#353638"/><circle cx="32" cy="32" r="25" fill="${esc(f.color_hex)}"/>${[12,15,18,21,24].map(r=>`<circle cx="32" cy="32" r="${r}" fill="none" stroke="#000" stroke-opacity=".14" stroke-width="1"/>`).join("")}<circle cx="32" cy="32" r="10" fill="#414345"/><circle cx="32" cy="32" r="5" fill="#a2a3a4"/></svg>`:`<span class="filament-swatch" aria-hidden="true"></span>`;
  const code=filamentManufacturerCode(f);
  const aliases=(f.bambu_aliases||[]).map(x=>esc(x.color_hex)).join(", ");
  const aliasHtml=aliases?`<small class="filament-identity-codes">Bambu-Farbcodes: ${aliases}</small>`:"";
- const intro=`<div class="filament-identity">${swatch}<div><strong>${esc(f.color)}${f.internal_code?` <em class="filament-internal-code">Intern ${esc(f.internal_code)}</em>`:""}</strong><small>${esc(f.brand)} · ${esc(f.material)}</small><small class="filament-identity-codes">HEX ${esc((f.color_hex||'').toUpperCase())}${code?` · Hersteller ${esc(code)}`:''} </small>${aliasHtml}${f.notes?`<small title="${esc(f.notes)}">Notiz: ${esc(f.notes)}</small>`:""}</div></div>`;
+ const intro=`<div class="filament-identity">${swatch}<div><strong>${esc(f.color)}${f.internal_code?` <em class="filament-internal-code">${esc(f.internal_code)}</em>`:""}</strong><small>${esc(f.brand)} · ${esc(f.material)} · ${isProductionFilament(f)?"Nur intern":"Sortiment"}</small><small class="filament-identity-codes">HEX ${esc((f.color_hex||'').toUpperCase())}${code?` · Hersteller ${esc(code)}`:''} </small>${aliasHtml}${f.notes?`<small title="${esc(f.notes)}">Notiz: ${esc(f.notes)}</small>`:""}</div></div>`;
  const shop=f.purchase_url?`<a class="filament-shop" href="${esc(f.purchase_url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Shop ↗</a>`:
   (inCart?'':`<span class="filament-shop filament-shop-placeholder" aria-hidden="true"></span>`);
  const opened=Number(f.open_qty)||0;
+ const fullGrams=Number(f.stock_qty||0)*Number(f.spool_g||1000);
+ const purchaseHistory=(f.purchase_history||[]).length?`<details class="filament-price-history"><summary>Preishistorie (${f.purchase_history.length})</summary>${f.purchase_history.map(p=>`<small>${new Date(p.created*1000).toLocaleDateString("de-DE")} · ${Number(p.quantity)} Rollen · ${filamentMoney(p.cents)} je Rolle</small>`).join("")}</details>`:"";
  return `<article class="filament-line" data-filament-line="${f.id}">
-   ${intro}<div class="filament-meta"><span>${inCart?`<b>${f.cart_qty} Sp.</b> auf Liste`:`<b>${f.stock_qty}</b> voll · <b>${opened}</b> angebrochen`}</span><span>${filamentMoney(f.price_cents)} / ${f.gl_d_active?"GLD":"bisheriger Preis"} je Spule</span>${f.bambu_7_g!=null?`<span>Bambu · 7 Tage: <b>${Number(f.bambu_7_g).toLocaleString("de-DE",{maximumFractionDigits:1})} g</b> (geschätzt)</span>`:""}${!inCart&&f.bambu_reach_days!=null?`<span>Reichweite: ca. <b>${Number(f.bambu_reach_days).toLocaleString("de-DE",{maximumFractionDigits:1})} Tage</b> (offene Rollen zu 50 %)</span>`:""}</div>
+   ${intro}<div class="filament-meta"><span>${inCart?`<b>${f.cart_qty} Sp.</b> auf Liste`:`<b>${f.stock_qty}</b> voll · <b>${opened}</b> angebrochen`}</span><span>${filamentMoney(f.price_cents)} / ${f.gl_d_active?"GLD":"bisheriger Preis"} je Spule</span>${!inCart?`<span><b>${(fullGrams/1000).toLocaleString("de-DE",{maximumFractionDigits:2})} kg</b> volle Rollen${opened?" + offene Rollen":""}</span>${purchaseHistory}`:""}${f.bambu_7_g!=null?`<span>Bambu · 7 Tage: <b>${Number(f.bambu_7_g).toLocaleString("de-DE",{maximumFractionDigits:1})} g</b> (geschätzt)</span>`:""}${!inCart&&f.bambu_reach_days!=null?`<span>Reichweite: ca. <b>${Number(f.bambu_reach_days).toLocaleString("de-DE",{maximumFractionDigits:1})} Tage</b> (offene Rollen zu 50 %)</span>`:""}</div>
    <div class="filament-line-actions ${inCart?'is-cart':'is-colors'}">${shop}${inCart?
      `<button type="button" class="filament-step" data-filament-delta="-1" data-filament-id="${f.id}" aria-label="Eine Spule von der Einkaufsliste nehmen">−</button><b class="filament-cart-qty">${f.cart_qty}</b><button type="button" class="filament-step" data-filament-delta="1" data-filament-id="${f.id}" aria-label="Eine weitere Spule vormerken">+</button><button type="button" class="secondary filament-receive" data-filament-receive="${f.id}">Einbuchen</button>`:
-     `<button type="button" class="filament-cart-button" data-filament-cart="${f.id}" aria-label="${name} zur Einkaufsliste hinzufügen">${filamentSpoolCart}<span>Auf Liste ${f.cart_qty? `(${f.cart_qty})`:''}</span></button><button type="button" class="filament-roll-button" data-filament-rolls="${f.id}" aria-label="Volle und angebrochene Rollen für ${name} verwalten">Rollen</button><button type="button" class="filament-edit" data-filament-edit="${f.id}">Bearbeiten</button>`}
+     `<button type="button" class="filament-cart-button" data-filament-cart="${f.id}" aria-label="${name} zur Einkaufsliste hinzufügen">${filamentSpoolCart}<span>Auf Liste ${f.cart_qty? `(${f.cart_qty})`:''}</span></button><button type="button" class="filament-roll-button" data-filament-rolls="${f.id}" aria-label="Volle und angebrochene Rollen für ${name} verwalten">Rollen</button><button type="button" class="filament-edit" data-filament-edit="${f.id}">Bearbeiten</button><button type="button" class="filament-edit" data-filament-label="${f.id}">Etikett</button>`}
    </div></article>`;
 }
 // Hierarchical, integer-based identifiers rather than decimal numbers:
@@ -1295,7 +1300,9 @@ function renderFilaments(){
  $('filament-sort-wrap').hidden=filamentView==='cart';
  $('filament-sort').value=filamentSort;
  const query=$('filament-search').value.trim().toLocaleLowerCase('de');
- const visible=filamentView==='cart'?cart:sortFilamentRows(rows.filter(f=>(f.brand+' '+f.color+' '+f.material+' '+(f.internal_code||'')+' '+filamentManufacturerCode(f)+' '+(f.color_hex||'')+' '+(f.notes||'')).toLocaleLowerCase('de').includes(query)));
+ $('filament-category-filter').hidden=filamentView==='cart';
+ document.querySelectorAll('[data-filament-category]').forEach(b=>{const selected=b.dataset.filamentCategory===filamentCategory;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected));const k=b.dataset.filamentCategory;const count=k==='all'?rows.length:rows.filter(f=>isProductionFilament(f)===(k==='internal')).length;b.textContent=(k==='all'?'Alle Farben':k==='internal'?'Intern':'Sortiment')+' · '+count;});
+ const visible=filamentView==='cart'?cart:sortFilamentRows(rows.filter(f=>(filamentCategory==='all'||isProductionFilament(f)===(filamentCategory==='internal'))&&(f.brand+' '+f.color+' '+f.material+' '+(f.internal_code||'')+' '+filamentManufacturerCode(f)+' '+(f.color_hex||'')+' '+(f.notes||'')).toLocaleLowerCase('de').includes(query)));
 
  $('filament-message').textContent=filamentView==='cart'?
   'Spulen für deinen nächsten Einkauf. Mit „Einbuchen“ nur Rollenanzahl und tatsächlichen Preis eingeben.':
@@ -1343,7 +1350,7 @@ async function filamentAction(data,trigger=null){
    const manufacturer=String(data.manufacturer_code||'').trim();
    const internal=String(data.internal_code||'').trim().replace(',','.');
    if(!saved||String(saved.manufacturer_code||'').trim()!==manufacturer||
-      String(saved.internal_code||'').trim()!==internal){
+      (internal==='I-AUTO'?!isProductionFilament(saved):String(saved.internal_code||'').trim()!==internal)){
     throw Error('Hersteller-Farbnummer bzw. interner Farbcode wurden vom Druckplaner nicht bestätigt.');
    }
   }
@@ -1452,6 +1459,8 @@ function openFilamentEditor(id){
  for(const name of ['brand','color','material','color_hex','stock_qty','open_qty','purchase_url','internal_code','manufacturer_code','notes']){
   form.elements[name].value=f?f[name]:(name==='color_hex'?'#ffffff':name==='material'?'PLA':['stock_qty','open_qty'].includes(name)?0:'');
  }
+ form.elements.color_type.value=f&&isProductionFilament(f)?'internal':'catalog';
+ updateProductionType(false);
  if(f&&!f.manufacturer_code)form.elements.manufacturer_code.value=filamentManufacturerCode(f);
  form.elements.price.value=f&&f.price_cents!==null?(f.price_cents/100).toFixed(2).replace('.',','):'';
  $('filament-title').textContent=f?'Filament bearbeiten':'Filament anlegen';
@@ -1620,6 +1629,7 @@ $('authorize').addEventListener('click',async()=>{try{const {url}=await api('oau
 $('finish-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.target.querySelector('button');button.disabled=true;try{await api('oauth/finish',Object.fromEntries(new FormData(event.target)));event.target.reset();$('settings').close();await load();flash('Etsy verbunden. Produkte werden geladen.');}catch(err){flash(err.message,true);}finally{button.disabled=false;}});
 
 for(const b of document.querySelectorAll('[data-workspace]'))b.addEventListener('click',()=>showWorkspace(b.dataset.workspace));
+for(const b of document.querySelectorAll('[data-filament-category]'))b.addEventListener('click',()=>{filamentCategory=b.dataset.filamentCategory;try{localStorage.setItem('pp-filament-category',filamentCategory);}catch{}renderFilaments();});
 for(const b of document.querySelectorAll('[data-filament-view]'))b.addEventListener('click',()=>{filamentView=b.dataset.filamentView;renderFilaments();});
 $('filament-sort').addEventListener('change',event=>{filamentSort=event.target.value;try{localStorage.setItem('pp-filament-sort',filamentSort);}catch{}renderFilaments();});
 $('filament-add').addEventListener('click',()=>openFilamentEditor(null));
@@ -1698,6 +1708,7 @@ $('filament-form').addEventListener('submit',async event=>{
  updateFilamentDuplicate();
  if($('filament-save').disabled)return;
  const values=Object.fromEntries(new FormData(event.target).entries());
+ if(values.color_type==='internal'&&!/^I-\d+$/.test(values.internal_code))values.internal_code='I-AUTO';
  const payload={action:'save',id:values.id?Number(values.id):null,brand:values.brand,color:values.color,material:values.material,color_hex:values.color_hex,stock_qty:Number(values.stock_qty),open_qty:Number(values.open_qty),price:values.price.trim(),purchase_url:values.purchase_url,internal_code:values.internal_code,manufacturer_code:values.manufacturer_code,notes:values.notes};
  // Keep the editor visible on network errors so the entered values are not lost.
  const saved=await filamentAction(payload,$('filament-save'));
@@ -1708,6 +1719,55 @@ $('filament-form').addEventListener('submit',async event=>{
   if(color)window.ppFilamentQuick?.resumeAfterColor?.(color.id);
  }
 });
+
+function updateProductionType(changed=true){
+ const form=$('filament-form'),input=form.elements.internal_code;
+ const internal=form.elements.color_type.value==='internal';
+ if(internal){
+  if(!/^I-\d+$/.test(input.value))input.value='I-AUTO';
+  input.readOnly=true;
+  $('filament-code-hint').textContent='Automatische interne Nummer beim Speichern.';
+ }else{
+  if(input.value.startsWith('I-'))input.value='';
+  input.readOnly=false;
+  $('filament-code-hint').textContent='Bestehende Nummern bleiben unverändert. Neue Sortimentsnummer selbst vergeben.';
+ }
+ if(changed)filamentHexPreview();
+}
+for(const radio of $('filament-form').querySelectorAll('[name="color_type"]'))radio.addEventListener('change',()=>updateProductionType());
+let labelFilament=null;
+function renderMaterialLabel(){
+ if(!labelFilament)return;
+ const width=Number($('filament-label-width').value),height=Number($('filament-label-height').value);
+ if(!Number.isFinite(width)||!Number.isFinite(height)||width<15||height<15||width>200||height>200)return;
+ const canvas=$('filament-label-preview');
+ canvas.width=Math.round(width*203/25.4);canvas.height=Math.round(height*203/25.4);
+ const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+ const m=Math.max(3,Math.round(Math.min(w,h)*.04)),b=Math.round(h*.23);
+ ctx.fillStyle='#000';ctx.fillRect(m,m,w-2*m,b);ctx.fillRect(m,h-m-b,w-2*m,b);
+ ctx.lineWidth=Math.max(2,m*.35);ctx.strokeStyle='#000';ctx.strokeRect(m,m,w-2*m,h-2*m);
+ function line(value,y,maxSize,maxWidth,color){let size=maxSize;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=color;do{ctx.font='bold '+size+'px Arial,sans-serif';if(ctx.measureText(value).width<=maxWidth)break;size--;}while(size>5);ctx.fillText(value,w/2,y,maxWidth);}
+ line('PRINT & PULSE',m+b/2,Math.floor(b*.63),w-4*m,'#fff');
+ line(labelFilament.color,h*.43,Math.floor(h*.22),w-4*m,'#000');
+ line(labelFilament.brand+' · '+labelFilament.material,h*.61,Math.floor(h*.10),w-4*m,'#000');
+ line(labelFilament.internal_code||('ID '+labelFilament.id),h-m-b/2,Math.floor(b*.77),w-4*m,'#fff');
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-filament-label]');if(!button)return;
+ labelFilament=(filamentData?.filaments||[]).find(f=>f.id===Number(button.dataset.filamentLabel));if(!labelFilament)return;
+ try{const size=JSON.parse(localStorage.getItem('pp-material-label-size')||'null');if(size){$('filament-label-width').value=size[0];$('filament-label-height').value=size[1];}}catch{}
+ renderMaterialLabel();$('filament-label-dialog').showModal();
+});
+for(const id of ['filament-label-width','filament-label-height'])$(id).addEventListener('input',renderMaterialLabel);
+$('filament-label-form').addEventListener('submit',event=>{
+ event.preventDefault();if(!labelFilament)return;renderMaterialLabel();
+ try{localStorage.setItem('pp-material-label-size',JSON.stringify([Number($('filament-label-width').value),Number($('filament-label-height').value)]));}catch{}
+ $('filament-label-preview').toBlob(blob=>{
+  if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='PP-Filament-'+(labelFilament.internal_code||labelFilament.id)+'-'+labelFilament.color.replace(/[^a-zA-Z0-9äöüÄÖÜß_-]/g,'-')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ },'image/png');
+});
+
 $('filament-delete').addEventListener('click',async()=>{
  const id=Number($('filament-id').value);
  const f=filamentData?.filaments.find(x=>x.id===id);
