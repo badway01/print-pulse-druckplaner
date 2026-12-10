@@ -1,3 +1,7 @@
+## 0.14.58 – Wareneingang: automatische Einkaufspreise und sichere Teillieferungen
+
+- Änderungen: Wareneingang: automatische Einkaufspreise und sichere Teillieferungen.
+
 ## 0.14.57 – Materialbestand und Barcode-Wareneingang
 
 - Bestelldaten als bestätigte Positionsliste importieren; automatische Preisübernahme bei eindeutig passender Farbe im Barcode-Wareneingang.
