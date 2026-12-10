@@ -1,3 +1,7 @@
+FROM node:22-alpine AS scanner
+WORKDIR /scanner
+RUN npm pack @zxing/library@0.21.3 --silent && tar -xzf zxing-library-0.21.3.tgz package/umd/index.min.js package/LICENSE
+
 FROM ghcr.io/home-assistant/base:latest
 ARG BUILD_VERSION
 ARG BUILD_ARCH
@@ -24,6 +28,8 @@ COPY tablet_monitor.py ./tablet_monitor.py
 COPY tablet_history.py ./tablet_history.py
 COPY tablet_printer_detail.py ./tablet_printer_detail.py
 COPY web ./web
+COPY --from=scanner /scanner/package/umd/index.min.js ./web/zxing-local.js
+COPY --from=scanner /scanner/package/LICENSE ./ZXING-LICENSE
 COPY CHANGELOG.md ./CHANGELOG.md
 ENV PP_VERSION=${BUILD_VERSION}
 RUN mkdir -p /data && chmod 700 /data
