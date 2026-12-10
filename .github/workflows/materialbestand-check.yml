@@ -1,0 +1,24 @@
+name: Materialbestand Prüfung
+on:
+  push:
+    branches: [materialbestand-v2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install pillow reportlab
+      - run: python -m compileall -q print_pulse_druckplaner
+      - run: node --check print_pulse_druckplaner/web/app.js
+      - run: python -m unittest discover -s tests -p 'test_material_inventory.py'
+      - run: python -m unittest discover -s tests -p 'test_filament*.py'
+      - run: docker build --build-arg BUILD_VERSION=0.14.57 --build-arg BUILD_ARCH=aarch64 -t print-pulse-material-check:0.14.57 ./print_pulse_druckplaner
