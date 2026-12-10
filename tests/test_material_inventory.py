@@ -85,5 +85,30 @@ class MaterialV2Tests(unittest.TestCase):
         qr=QRCode(2,QRErrorCorrectLevel.M); qr.addData('PP-FILAMENT:'+str(f['id'])); qr.make()
         self.assertEqual(len(qr.modules),25)
 
+
+    def test_imported_purchase_partial_receipts(self):
+        f=self.save('Testrot','I-AUTO',material='PLA Silk+',manufacturer_code='13205',stock_qty=0)
+        data={'vendor':'Bambu Lab','reference':'TEST-PARTIAL','ordered_on':'2026-01-01','lines':[{'brand':'Bambu Lab','material':'PLA Silk+','color':'Testrot','manufacturer_code':'13205','packaging':'refill','grams':1000,'quantity':4,'paid_cents':3602}]}
+        p=app.filament_purchases
+        with app.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            self.assertEqual(p.mail_import(db,data)['quantity'],4)
+            self.assertTrue(p.mail_import(db,data)['duplicate'])
+            self.assertEqual(db.execute('SELECT stock_qty FROM filament_spools WHERE id=?',(f['id'],)).fetchone()[0],0)
+            line=p.mail_offers(db,f['id'])[0]
+            args={'filament_id':f['id'],'quantity':1,'mail_line_id':line['id'],'mail_expected_received':0,'total_price_cents':901,'request_key':'mail-test-partial-0001'}
+            self.assertEqual(p.mail_quick_book(db,args)['stock_qty'],1)
+            self.assertTrue(p.mail_quick_book(db,args)['replayed'])
+            self.assertEqual(p.mail_offers(db,f['id'])[0]['received'],1)
+            with self.assertRaises(ValueError):
+                p.mail_quick_book(db,{**args,'request_key':'mail-test-partial-0002'})
+            with self.assertRaises(ValueError):
+                p.mail_quick_book(db,{**args,'request_key':'mail-test-partial-0003','mail_expected_received':1,'total_price_cents':901})
+            result=p.mail_quick_book(db,{**args,'request_key':'mail-test-partial-0004','mail_expected_received':1,'quantity':3,'total_price_cents':2701})
+            self.assertEqual(result['stock_qty'],4)
+            self.assertEqual(p.mail_offers(db,f['id']),[])
+            self.assertEqual(db.execute('SELECT SUM(paid_cents) FROM pp_mail_purchase_receipts').fetchone()[0],3602)
+            self.assertTrue(p.mail_import(db,data)['duplicate'])
+
 if __name__=='__main__':
     unittest.main()
