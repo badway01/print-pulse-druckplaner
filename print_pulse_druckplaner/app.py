@@ -1727,7 +1727,13 @@ def filament_overview():
         aliases={}
         for (c,m),fid in bambu_history.saved_mappings(db).items():
             if fid is not None:aliases.setdefault(fid,[]).append({'color_hex':c,'material':m})
+        prices={}
+        for receipt in db.execute('''SELECT filament_id,quantity,unit_price_cents AS cents,created FROM pp_filament_quick_receipts
+            UNION ALL SELECT filament_id,quantity,CAST(ROUND(1.0*cost_cents/quantity) AS INTEGER),created FROM pp_filament_cost_history WHERE cost_cents IS NOT NULL AND quantity>0 ORDER BY created DESC'''):
+            entries=prices.setdefault(receipt['filament_id'],[])
+            if len(entries)<20: entries.append(dict(receipt))
         for row in rows:
+            row['purchase_history']=prices.get(row['id'],[])
             row['bambu_aliases']=aliases.get(row['id'],[])
             grams=usage.get(row['id'])
             row['bambu_7_g']=round(grams,1) if grams is not None else None
@@ -1809,8 +1815,9 @@ def filament_mutate(data):
         # 2.1 and 2.10 designate different shades. German decimal keypads may
         # send a comma; store the canonical dot without losing trailing zeroes.
         internal_code=internal_code.strip().replace(',','.')
-        if internal_code and not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?',internal_code):
-            raise ValueError('Interner Farbcode: nur Zahlen wie 2 oder 2.1 bzw. 2.10 verwenden.')
+        internal_code=internal_code.upper()
+        if internal_code and not re.fullmatch(r'(?:[0-9]+(?:\.[0-9]+)?|I-[0-9]{3,}|I-AUTO)',internal_code):
+            raise ValueError('Farbnummer: z. B. 2, 2.10 oder interne Nummer I-001.')
         if not isinstance(manufacturer_code,str) or len(manufacturer_code.strip())>24 or (manufacturer_code.strip() and not re.fullmatch(r'[A-Za-z0-9._/-]+',manufacturer_code.strip())):
             raise ValueError('Hersteller-Farbnummer darf maximal 24 Zeichen aus Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich oder Schrägstrich haben.')
         if not isinstance(notes,str) or len(notes.strip())>1500:
@@ -1849,6 +1856,16 @@ def filament_mutate(data):
             db.execute('BEGIN IMMEDIATE')
             rowid=data.get('id')
             if rowid is not None: rowid=integer(rowid,1,999999999)
+            if internal_code=='I-AUTO':
+                current=db.execute('SELECT internal_code FROM filament_spools WHERE id=?',(rowid,)).fetchone() if rowid is not None else None
+                if current and re.fullmatch(r'I-[0-9]{3,}',current['internal_code'] or ''):
+                    internal_code=current['internal_code']
+                else:
+                    seq=db.execute("SELECT seq FROM sqlite_sequence WHERE name='filament_spools'").fetchone()
+                    numbers=[int(m.group(1)) for row in db.execute('SELECT internal_code FROM filament_spools') if (m:=re.fullmatch(r'I-([0-9]{3,})',row['internal_code'] or ''))]
+                    internal_code='I-%03d'%(max([seq[0] if seq else 0,*numbers])+1)
+            if internal_code.startswith('I-') and db.execute('SELECT 1 FROM filament_spools WHERE internal_code=? AND id<>?',(internal_code,rowid or -1)).fetchone():
+                raise ValueError('Diese interne Nummer ist bereits vergeben.')
             identity=filament_identity(fields['brand'],fields['material'],fields['color'])
             for existing in db.execute('SELECT id,brand,material,color FROM filament_spools'):
                 if existing['id']==rowid: continue
