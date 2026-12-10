@@ -99,6 +99,7 @@ const assert=require('node:assert/strict');
   await page.locator('[data-stats-period="7d"]').click();
   await page.waitForFunction(()=>document.querySelector('#stats-sales-content').textContent.includes('Bestseller')||document.querySelector('#stats-sales-content').textContent.includes('Top 5'));
   await page.locator('[data-workspace="filament"]').click();
+  await page.locator('[data-filament-view="stats"]').click();
   assert.equal(await page.locator('#filament-statistics').isVisible(),true);
   assert.equal(await page.locator('[data-workspace="stock"]').count(),0);
   await page.locator('#settings-open').click();
