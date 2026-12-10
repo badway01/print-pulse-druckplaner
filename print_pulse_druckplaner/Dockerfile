@@ -3,11 +3,6 @@ WORKDIR /scanner
 RUN npm pack @zxing/library@0.21.3 --silent && tar -xzf zxing-library-0.21.3.tgz package/umd/index.min.js package/LICENSE
 
 FROM ghcr.io/home-assistant/base:latest
-ARG BUILD_VERSION
-ARG BUILD_ARCH
-LABEL io.hass.version="${BUILD_VERSION}" \
-      io.hass.type="app" \
-      io.hass.arch="${BUILD_ARCH}"
 RUN apk add --no-cache python3 tzdata py3-reportlab py3-pillow font-dejavu poppler-utils
 WORKDIR /opt/print-pulse
 COPY app.py ./app.py
@@ -31,7 +26,12 @@ COPY web ./web
 COPY --from=scanner /scanner/package/umd/index.min.js ./web/zxing-local.js
 COPY --from=scanner /scanner/package/LICENSE ./ZXING-LICENSE
 COPY CHANGELOG.md ./CHANGELOG.md
-ENV PP_VERSION=${BUILD_VERSION}
 RUN mkdir -p /data && chmod 700 /data
+ARG BUILD_VERSION
+ARG BUILD_ARCH
+LABEL io.hass.version="${BUILD_VERSION}" \
+      io.hass.type="app" \
+      io.hass.arch="${BUILD_ARCH}"
+ENV PP_VERSION=${BUILD_VERSION}
 # S6 requires with-contenv to load SUPERVISOR_TOKEN into the app process.
 CMD ["/command/with-contenv", "python3", "-u", "/opt/print-pulse/app.py"]
