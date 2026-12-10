@@ -4262,3 +4262,28 @@ html[data-theme="dark"] .material-low{color:#ffce70}
 .material-scan-box{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px;border:1px solid var(--line);border-radius:14px;margin:6px 0}.material-scan-box details,.material-scan-box p,.material-scan-box video{grid-column:1/-1}.material-scan-box p:empty{display:none}.material-scan-box video{width:100%;max-height:240px;background:#111;border-radius:10px;object-fit:contain}.material-scan-box [hidden]{display:none!important}.material-scan-manual{display:flex;gap:6px;margin-top:8px}.material-scan-manual input{min-width:0;flex:1}.material-photo-button{position:relative;display:flex!important;align-items:center;justify-content:center;min-height:44px;overflow:hidden;text-align:center;cursor:pointer}.material-photo-button input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.material-scan-box summary{cursor:pointer}.material-scan-box p{font-size:12px;color:var(--ink);margin:0}.material-scan-box button{min-height:44px}.filament-label-button{min-height:36px}
 
 .material-mail-panel{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--panel)}.material-mail-panel[hidden]{display:none}.material-mail-panel p,.material-mail-import p{font-size:12px;margin:6px 0}.material-mail-import{border:1px solid var(--line);border-radius:10px;padding:8px 10px}.material-mail-import summary{cursor:pointer;font-weight:650}.material-mail-import textarea{width:100%;margin:6px 0;box-sizing:border-box}.material-mail-panel select{width:100%;min-width:0}.material-mail-import p:empty{display:none}
+
+/* Clickable color cards and compact detail view, independent of theme. */
+.material-detail-trigger{border:0;background:transparent;color:inherit;text-align:left;cursor:pointer;width:100%;padding:0;min-width:0;font:inherit}
+.material-detail-trigger:hover .material-detail-hint{text-decoration:underline}
+.material-detail-trigger:focus-visible{outline:2px solid #438b62;outline-offset:3px;border-radius:8px}
+.material-detail-hint{color:#438b62!important;font-weight:650}
+html[data-theme="dark"] .material-detail-hint{color:#87d8a4!important}
+.material-detail-dialog{width:min(720px,calc(100% - 24px));max-height:88dvh;overflow:auto}
+.material-detail-dialog .filament-switch{margin:8px 0 16px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.material-detail-heading{display:flex;align-items:center;gap:12px;margin:12px 0}
+.material-detail-heading h3,.material-detail-heading p{margin:0}
+.material-detail-swatch{display:block;width:52px;height:52px;border-radius:50%;border:5px solid #373b3a;background:var(--swatch,#777);box-shadow:inset 0 0 0 13px transparent}
+.material-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.material-detail-grid>div{display:grid;gap:4px;padding:12px;border:1px solid var(--line);border-radius:11px;min-width:0}
+.material-detail-grid small,.material-detail-row small{display:block;color:var(--muted);font-size:11px}
+.material-detail-grid strong{font-size:17px}
+.material-detail-row{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.material-detail-row>b{text-align:right;font-size:12px}
+.material-price-chart{width:100%;max-height:220px}
+.material-detail-notes{white-space:pre-wrap;overflow-wrap:anywhere}
+#material-invoice-entry{display:grid;gap:8px;margin:8px 0}
+#material-invoice-entry label{display:grid;gap:4px}
+#filament-quick-vendor-other-wrap[hidden]{display:none}
+
+.material-gmail-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.material-gmail-bar small{width:100%;color:var(--muted)}.material-gmail-bar small:empty{display:none}.material-gmail-dialog{width:min(600px,calc(100% - 24px));max-height:88dvh;overflow:auto}.material-gmail-dialog form{display:grid;gap:12px}.material-gmail-dialog label{display:grid;gap:4px}.material-gmail-dialog details{font-size:12px;line-height:1.55}.material-gmail-dialog li{margin:4px 0}.material-gmail-dialog a{overflow-wrap:anywhere}#material-invoice-extract{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:var(--panel);padding:10px;font-size:11px}#material-invoice-image{max-width:100%;max-height:300px;object-fit:contain}#material-invoice-extract[hidden],#material-invoice-image[hidden]{display:none}

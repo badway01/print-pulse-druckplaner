@@ -71,8 +71,68 @@ def schema(db):
     """)
     if 'total_price_cents' not in {r[1] for r in db.execute('PRAGMA table_info(pp_filament_quick_receipts)')}:
         db.execute('ALTER TABLE pp_filament_quick_receipts ADD COLUMN total_price_cents INTEGER')
+    if 'vendor' not in {r[1] for r in db.execute('PRAGMA table_info(pp_filament_quick_receipts)')}:
+        db.execute("ALTER TABLE pp_filament_quick_receipts ADD COLUMN vendor TEXT NOT NULL DEFAULT ''")
 
 
+
+
+def parse_bambu_mail(subject,body,ordered_on):
+    """Import only explicitly priced order lines that reconcile to the subtotal."""
+    ref=re.search(r'\bEN[0-9]{10,25}\b',subject)
+    if not ref or not re.search(r'bestätigt|confirmed',subject,re.I):return None
+    source=body.replace('\u00a0',' ').replace('\r','')
+    start=re.search(r'Bestellübersicht|Order summary',source,re.I)
+    if not start:return None
+    tail=source[start.end():]
+    subtotal=re.search(r'(?im)^\s*(?:Zwischensumme|Subtotal)\s*(?:€\s*)?([0-9][0-9.,]*)\s*(?:EUR|€)?\s*$',tail)
+    if not subtotal:return None
+    part=tail[:subtotal.start()]
+    after=tail[subtotal.end():]
+    credit=re.search(r'(?im)^\s*(?:Credit verwenden|Use credits?|Guthaben)\s*-?\s*€?\s*([0-9][0-9.,]*)',after)
+    if credit and money_to_cents(credit.group(1))!=0:return None
+    heads=list(re.finditer(r'(?im)^\s*([^\n]+?)\s+[x×]\s*(\d{1,3})\s*$',part))
+    if not heads:return None
+    total=0;lines=[]
+    for i,head in enumerate(heads):
+        section=part[head.end():heads[i+1].start() if i+1<len(heads) else len(part)]
+        amounts=[]
+        for row in section.splitlines():
+            match=re.fullmatch(r'\s*(?:€\s*)?([0-9][0-9.,]*)\s*(?:EUR|€)\s*',row,re.I)
+            if match:amounts.append(money_to_cents(match.group(1)))
+        if not amounts or amounts[0] is None:return None
+        paid=amounts[0]
+        if len(amounts)>2:return None
+        if len(amounts)==2:
+            disc=re.search(r'(?:Großverkauf|discount|Rabatt)[^\n]*?-\s*€?\s*([0-9][0-9.,]*)',section,re.I)
+            if not disc or abs(amounts[1]-paid-money_to_cents(disc.group(1)))>1:return None
+        total+=paid
+        material=head.group(1).strip()
+        if not re.fullmatch(r'(?:PLA|PETG|ABS|ASA|TPU|PA|PC|PVA|HIPS)(?:[ -][A-Za-z0-9+ -]+)?',material,re.I):continue
+        color=re.search(r'(?m)^\s*([^\n/()]+?)\s*\((\d{5})\)\s*/\s*([^\n/]+)\s*/\s*(\d+(?:[.,]\d+)?)\s*(kg|g)\b',section,re.I)
+        if not color:return None
+        grams=round(float(color.group(4).replace(',','.'))*(1000 if color.group(5).lower()=='kg' else 1))
+        pack=color.group(3).casefold()
+        packaging='refill' if 'refill' in pack or 'nachfüll' in pack else 'spool' if 'spool' in pack or 'spule' in pack else 'unknown'
+        lines.append({'brand':'Bambu Lab','material':material,'color':color.group(1).strip(),'manufacturer_code':color.group(2),'packaging':packaging,'grams':grams,'quantity':int(head.group(2)),'paid_cents':paid})
+    if total!=money_to_cents(subtotal.group(1)) or not lines:return None
+    return {'vendor':'Bambu Lab','reference':ref.group(0),'ordered_on':ordered_on,'lines':lines}
+
+def parse_amazon_mail(subject,body,ordered_on,spool):
+    """Require an explicit line total; never use a multi-item order total."""
+    if not re.search(r'bestellung|order|bestätig|confirmed',subject,re.I):return None
+    if re.search(r'versand|shipped|zustellung|delivered|storn|cancel|rücksend|return|refund',subject,re.I):return None
+    ref=re.search(r'\b\d{3}-\d{7}-\d{7}\b',body)
+    if not ref:return None
+    code=str(spool['manufacturer_code'] or '').strip()
+    if not code or not re.search(r'(?<!\d)'+re.escape(code)+r'(?!\d)',body):return None
+    if not re.search(r'(?im)^\s*(?:1 Artikel|1 item)\s*$',body):return None
+    qty=re.search(r'(?im)^\s*(?:Menge|Quantity)\s*:\s*(\d{1,3})\s*$',body)
+    amount=re.search(r'(?im)^\s*(?:Artikelpreis gesamt|Positionspreis|Item total)\s*:\s*€?\s*([0-9][0-9.,]*)\s*(?:EUR|€)?\s*$',body)
+    if not qty or not amount:return None
+    paid=money_to_cents(amount.group(1))
+    if paid is None or paid<0:return None
+    return {'vendor':'Amazon','reference':ref.group(0),'ordered_on':ordered_on,'lines':[{'brand':spool['brand'],'material':spool['material'],'color':spool['color'],'manufacturer_code':code,'grams':int(spool['spool_g']),'quantity':int(qty.group(1)),'paid_cents':paid}]}
 
 def mail_import(db,data):
     """Import confirmed line totals only. Never book stock or store mail bodies."""
@@ -103,6 +163,31 @@ def mail_import(db,data):
         return {'imported':0,'duplicate':True,'quantity':sum(r[-2] for r in clean)}
     db.executemany('INSERT INTO pp_mail_purchase_lines(vendor,reference,ordered_on,line_no,brand,material,color,manufacturer_code,packaging,grams,quantity,paid_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',clean)
     return {'imported':len(clean),'duplicate':False,'quantity':sum(r[-2] for r in clean)}
+
+def mail_import_position(db,data):
+    """Confirmed single invoice line, extend an order without duplicating a product."""
+    if not isinstance(data,dict):raise ValueError('Ungültige Bestellposition.')
+    vendor=label(data.get('vendor',''),100,'Händler',True)
+    reference=label(data.get('reference',''),100,'Bestellnummer',True)
+    ordered_on=label(data.get('ordered_on',''),10,'Datum',True)
+    try:dt.date.fromisoformat(ordered_on)
+    except ValueError:raise ValueError('Ungültiges Bestelldatum.')
+    fid=num(data.get('filament_id'),1,999999999,'Filament')
+    spool=db.execute('SELECT * FROM filament_spools WHERE id=?',(fid,)).fetchone()
+    if not spool:raise ValueError('Filament nicht gefunden.')
+    quantity=num(data.get('quantity'),1,500,'Menge')
+    paid=num(data.get('paid_cents'),0,500000*quantity,'Positionspreis')
+    prior=list(db.execute('SELECT * FROM pp_mail_purchase_lines WHERE vendor=? AND reference=? ORDER BY line_no',(vendor,reference)))
+    if any(r['ordered_on']!=ordered_on for r in prior):raise ValueError('Bestelldatum weicht von vorhandenem Import ab.')
+    matches=[r for r in prior if mail_matches(r,spool)]
+    if matches:
+        if len(matches)==1 and matches[0]['quantity']==quantity and matches[0]['paid_cents']==paid:
+            return {'imported':0,'duplicate':True,'quantity':quantity}
+        raise ValueError('Diese Farbe ist in der Bestellung bereits enthalten. Bitte vorhandene Position verwenden.')
+    line_no=max((r['line_no'] for r in prior),default=0)+1
+    db.execute('INSERT INTO pp_mail_purchase_lines(vendor,reference,ordered_on,line_no,brand,material,color,manufacturer_code,packaging,grams,quantity,paid_cents) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      (vendor,reference,ordered_on,line_no,spool['brand'],spool['material'],spool['color'],spool['manufacturer_code'],'unknown',int(spool['spool_g']),quantity,paid))
+    return {'imported':1,'duplicate':False,'quantity':quantity}
 
 def mail_matches(line,spool):
     if brand_key(line['brand'])!=brand_key(spool['brand']) or material_key(line['material'])!=material_key(spool['material']): return False
@@ -138,7 +223,7 @@ def mail_quick_book(db,data):
     if line['received']!=before or qty>line['quantity']-before: raise ValueError('Offene Bestellmenge wurde geändert. Bitte neu auswählen.')
     cost=mail_part_cost(line,qty)
     if data.get('total_price_cents')!=cost: raise ValueError('Preis stimmt nicht mit Bestellposition überein.')
-    result=quick_book(db,{**data,'total_price_cents':cost})
+    result=quick_book(db,{**data,'total_price_cents':cost,'vendor':line['vendor']})
     db.execute('UPDATE pp_mail_purchase_lines SET received=received+? WHERE id=?',(qty,line_id))
     db.execute('INSERT INTO pp_mail_purchase_receipts VALUES(?,?,?,?)',(request_key,line_id,qty,cost))
     return result
@@ -160,6 +245,7 @@ def quick_book(db, data):
     else:
         unit_price=num(data.get('unit_price_cents'),0,500000,'Preis je Rolle')
         total_price=unit_price*quantity
+    vendor=label(data.get('vendor',''),100,'Händler')
     request_key=label(data.get('request_key',''),120,'Buchungskennung',True)
     if not re.fullmatch(r'[a-zA-Z0-9_-]{16,120}',request_key):
         raise ValueError('Buchungskennung ungültig. Bitte erneut versuchen.')
@@ -196,10 +282,10 @@ def quick_book(db, data):
     if changed.rowcount!=1:raise ValueError('Lagerbestand wurde verändert. Bitte erneut öffnen.')
     db.execute("""INSERT INTO pp_filament_quick_receipts
         (request_key,filament_id,quantity,unit_price_cents,previous_full_qty,
-         previous_gld_cents,new_full_qty,new_gld_cents,created,total_price_cents)
-        VALUES (?,?,?,?,?,?,?,?,?,?)""",
+         previous_gld_cents,new_full_qty,new_gld_cents,created,total_price_cents,vendor)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (request_key,filament_id,quantity,unit_price,before,previous,
-         before+quantity,new_avg,now,total_price))
+         before+quantity,new_avg,now,total_price,vendor))
     return {
         'filament_id':filament_id,'quantity':quantity,'before_stock':before,
         'stock_qty':before+quantity,'before_gld_cents':previous,'gld_cents':new_avg,

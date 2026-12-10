@@ -7,7 +7,7 @@
  const filaments=()=>filamentData?.filaments||[];
  let submitting=false,requestKey='',resumeNewColor=false,returnToRoll=null,scanCode='',scanReader=null,scanGeneration=0,scanLibrary=null,scanBusy=false,scanExpectedId=null;
 
- let mailOffers=[],mailSelected=null,mailGeneration=0;
+ let mailOffers=[],mailSelected=null,mailGeneration=0,gmailGeneration=0,gmailBusy=false;
  const money=c=>c==null?'Preis unbekannt':(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
  function euroCents(raw){
   const value=String(raw||'').trim().replace(/€/g,'').replace(/\s/g,'');
@@ -44,6 +44,11 @@
   }
   if(options.some(f=>f.id===selected))chooser.value=String(selected);
  }
+ function chosenVendor(){
+  const value=$('filament-quick-vendor').value;
+  return value==='Andere'?$('filament-quick-vendor-other').value.trim():value;
+ }
+ function showVendor(){ $('filament-quick-vendor-other-wrap').hidden=$('filament-quick-vendor').value!=='Andere'; }
  function preview(){
   applyMailPrice();
   const f=current();
@@ -70,7 +75,7 @@
    $('filament-rolls').close();
   }else returnToRoll=null;
   refillOptions(preferredId);
-  form.reset();
+  form.reset();showVendor();$('material-invoice-status').textContent='';clearInvoicePreview();$('material-gmail-status').textContent='';gmailGeneration++;
   $('filament-quick-quantity').value='1';
   $('filament-quick-price').value='';
   if(preferredId!=null)$('filament-quick-id').value=String(preferredId);
@@ -78,13 +83,15 @@
   viewError('');
   preview();
   if(!dlg.open)dlg.showModal();
-  refreshMailOffers();
+  // Load the bundled scanner while the user is positioning the camera.
+  loadScanner().catch(()=>{});
+  refreshMailOffers();if(preferredId!=null)searchMaterialGmail(false);
   if(preferredId!=null)$('filament-quick-quantity').focus();
   else $('filament-quick-id').focus();
  }
  function close(){
   if(submitting)return;
-  stopScan();dlg.close();viewError('');
+  gmailGeneration++;clearInvoicePreview();stopScan();dlg.close();viewError('');
  }
  $('filament-quick-close').addEventListener('click',close);
  $('filament-quick-top').addEventListener('click',()=>open());
@@ -118,7 +125,7 @@
   btn.disabled=true;btn.textContent='Rollen werden eingebucht …';
   try{
    const booked=await api('filament-quick-book',{
-    filament_id:f.id,quantity:qty,total_price_cents:price,request_key:requestKey,...(scanCode?{barcode:scanCode}:{}),...(mailSelected?{mail_line_id:mailSelected.id,mail_expected_received:mailSelected.received}:{})
+    filament_id:f.id,quantity:qty,total_price_cents:price,vendor:chosenVendor(),request_key:requestKey,...(scanCode?{barcode:scanCode}:{}),...(mailSelected?{mail_line_id:mailSelected.id,mail_expected_received:mailSelected.received}:{})
    });
    filamentData=await api('filaments');
    renderFilaments();
@@ -150,6 +157,7 @@
  function applyMailPrice(){
   const price=$('filament-quick-price');
   price.readOnly=!!mailSelected;
+  if(mailSelected){const vendor=$('filament-quick-vendor');vendor.value=[...vendor.options].some(o=>o.value===mailSelected.vendor)?mailSelected.vendor:'Andere';if(vendor.value==='Andere')$('filament-quick-vendor-other').value=mailSelected.vendor;showVendor();}
   if(!mailSelected)return;
   const n=Number($('filament-quick-quantity').value),line=mailSelected,remaining=line.quantity-line.received;
   if(!Number.isInteger(n)||n<1||n>remaining){price.value='';$('mail-offer-status').textContent=remaining+' Rollen offen. Bitte Menge anpassen.';return;}
@@ -182,6 +190,28 @@
   if(!mailSelected){$('filament-quick-price').value='';$('mail-offer-status').textContent='Manuelle Buchung ohne Bestellabgleich.';}
   preview();
  });
+ $('filament-quick-vendor').addEventListener('change',()=>{
+  showVendor();
+  if(mailSelected&&chosenVendor()!==mailSelected.vendor){
+   mailSelected=null;$('mail-offer-select').value='';$('filament-quick-price').value='';preview();
+  }
+ });
+ $('material-invoice-save').addEventListener('click',async()=>{
+  const b=$('material-invoice-save'),status=$('material-invoice-status'),f=current();
+  if(!f){status.textContent='Bitte zuerst die Filamentfarbe auswählen.';return;}
+  const vendor=chosenVendor(),reference=$('material-invoice-reference').value.trim(),ordered_on=$('material-invoice-date').value;
+  const quantity=Number($('material-invoice-qty').value),paid_cents=euroCents($('material-invoice-price').value);
+  if(!vendor||!reference||!ordered_on||!Number.isInteger(quantity)||quantity<1||quantity>500||!Number.isInteger(paid_cents)||paid_cents<0){status.textContent='Händler, Bestellnummer, Datum, Menge und bestätigten Positionspreis eingeben.';return;}
+  b.disabled=true;
+  try{
+   const result=await api('filament-mail-import',{action:'position',vendor,reference,ordered_on,filament_id:f.id,quantity,paid_cents});
+   status.textContent=result.duplicate?'Position bereits vorhanden.':'Bestellposition übernommen. Bestand unverändert.';
+   $('filament-quick-price').value='';await refreshMailOffers();
+   const match=mailOffers.find(o=>o.vendor===vendor&&o.reference===reference);
+   if(match){$('mail-offer-select').value=String(match.id);mailSelected=match;preview();}
+  }catch(e){status.textContent=e.message||'Bestellposition nicht übernommen.';}
+  finally{b.disabled=false;}
+ });
  $('mail-import-button').addEventListener('click',async()=>{
   const button=$('mail-import-button'),status=$('mail-import-status');
   if(button.disabled)return;button.disabled=true;
@@ -196,6 +226,79 @@
   }catch(e){status.textContent='Import: '+(e.message||'Ungültige Daten')+'. Bereits übernommene Bestellungen bleiben erhalten.';}
   finally{button.disabled=false;}
  });
+
+
+ function clearInvoicePreview(){
+  $('material-invoice-extract').textContent='';$('material-invoice-extract').hidden=true;
+  $('material-invoice-image').removeAttribute('src');$('material-invoice-image').hidden=true;
+  $('material-invoice-file-status').textContent='';
+ }
+ $('material-invoice-file').addEventListener('change',async e=>{
+  const file=e.target.files?.[0];clearInvoicePreview();e.target.value='';if(!file)return;
+  const status=$('material-invoice-file-status');
+  try{
+   if(file.size>12*1024*1024)throw Error('Datei darf maximal 12 MB groß sein.');
+   if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+    status.textContent='PDF wird lokal gelesen …';
+    const response=await fetch('api/filament-invoice-pdf',{method:'POST',headers:{'Content-Type':'application/pdf'},body:file,credentials:'same-origin'});
+    const result=await response.json();if(!response.ok)throw Error(result.error||'PDF nicht lesbar.');
+    if(!dlg.open)return;
+    $('material-invoice-extract').textContent=result.text;$('material-invoice-extract').hidden=false;
+    // Prefill only an unambiguous Amazon reference; never guess the item price.
+    const refs=[...new Set(result.text.match(/\b\d{3}-\d{7}-\d{7}\b/g)||[])];
+    if(refs.length===1){$('material-invoice-reference').value=refs[0];$('filament-quick-vendor').value='Amazon';showVendor();}
+    status.textContent='PDF-Text gelesen. Bitte Menge und tatsächlichen Positionspreis bestätigen.';
+   }else if(file.type.startsWith('image/')){
+    const fr=new FileReader();fr.onload=()=>{if(!dlg.open)return;$('material-invoice-image').src=fr.result;$('material-invoice-image').hidden=false;};
+    fr.readAsDataURL(file);status.textContent='Screenshot wird angezeigt. Bitte die Positionsdaten aus der Übersicht bestätigen.';
+   }else throw Error('Bitte PDF oder Bild auswählen.');
+  }catch(e){status.textContent=e.message||'Datei nicht lesbar.';}
+ });
+ async function gmailStatus(){
+  try{
+   const status=await api('filament-gmail-status');
+   $('material-gmail-configured').textContent=status.configured.length?'Verbunden: '+status.configured.map(s=>'Konto '+s).join(', '):'Noch kein Konto verbunden.';
+   $('material-gmail-open').textContent=status.configured.length?'Gmail-Konten':'Gmail verbinden';
+   return status.configured;
+  }catch{return [];}
+ }
+ $('material-gmail-open').addEventListener('click',()=>{$('material-gmail-form').reset();$('material-gmail-config-status').textContent='';gmailStatus();$('material-gmail-dialog').showModal();});
+ $('material-gmail-form').addEventListener('submit',async e=>{
+  e.preventDefault();const button=$('material-gmail-save'),status=$('material-gmail-config-status');
+  if(button.disabled)return;
+  if(!window.isSecureContext){status.textContent='Bitte Home Assistant über eine sichere HTTPS-Verbindung öffnen, bevor du OAuth-Zugangsdaten eingibst.';return;}
+  button.disabled=true;status.textContent='Google-Freigabe wird geprüft …';
+  try{
+   await api('filament-gmail-settings',{action:'save',slot:$('material-gmail-slot').value,client_id:$('material-gmail-client').value.trim(),client_secret:$('material-gmail-secret').value.trim(),refresh_token:$('material-gmail-refresh').value.trim()});
+   $('material-gmail-client').value='';$('material-gmail-secret').value='';$('material-gmail-refresh').value='';status.textContent='Konto verbunden. Nur Lesezugriff.';
+   await gmailStatus();
+  }catch(e){status.textContent=e.message||'Verbindung fehlgeschlagen.';}finally{button.disabled=false;}
+ });
+ $('material-gmail-delete').addEventListener('click',async()=>{
+  const status=$('material-gmail-config-status');
+  try{await api('filament-gmail-settings',{action:'delete',slot:$('material-gmail-slot').value});status.textContent='Lokale Verbindung entfernt. Importierte Bestellungen bleiben erhalten.';gmailStatus();}
+  catch(e){status.textContent=e.message||'Verbindung konnte nicht entfernt werden.';}
+ });
+ $('material-gmail-dialog').addEventListener('close',()=>{$('material-gmail-client').value='';$('material-gmail-secret').value='';$('material-gmail-refresh').value='';});
+ async function searchMaterialGmail(force){
+  const f=current(),gen=++gmailGeneration,status=$('material-gmail-status');
+  if(!f){if(force)status.textContent='Bitte zuerst ein Filament auswählen.';return;}
+  if(gmailBusy){status.textContent='Eine Gmail-Suche läuft bereits.';return;}
+  gmailBusy=true;
+  try{
+   const configured=await gmailStatus();
+   if(gen!==gmailGeneration||!dlg.open)return;
+   if(!configured.length){if(force)status.textContent='Gmail ist noch nicht verbunden. Alternativ Bestelldaten importieren.';return;}
+   status.textContent='Gmail-Bestellungen werden geprüft …';
+   const result=await api('filament-gmail-sync',{id:f.id,force:!!force});
+   if(gen!==gmailGeneration||!dlg.open||current()?.id!==f.id)return;
+   if(result.busy){status.textContent='Eine andere Gmail-Suche läuft bereits.';return;}
+   status.textContent=(result.cached?'Letzte Suche: ':'Gmail: ')+result.imported+' neue Positionen · '+result.review+' nicht eindeutig'+(result.errors?' · '+result.errors+' Konto-Verbindungsfehler':'')+'. Bestand unverändert.';
+   if(!mailSelected)await refreshMailOffers();
+  }catch(e){if(gen===gmailGeneration)status.textContent=e.message||'Gmail-Suche nicht verfügbar.';}
+  finally{gmailBusy=false;}
+ }
+ $('material-gmail-search').addEventListener('click',()=>searchMaterialGmail(true));
 
  function scanStatus(message){$('material-scan-status').textContent=message;}
  function stopScan(){
@@ -219,7 +322,7 @@
  async function recognize(code){
   if(scanBusy||submitting||!dlg.open)return;
   scanBusy=true;stopScan();scanCode='';scanExpectedId=null;
-  scanStatus('Barcode wird erkannt …');viewError('');
+  scanStatus('Barcode gelesen. Filament wird zugeordnet …');viewError('');
   try{
    const result=await api('filament-barcode',{code});
    if(!dlg.open)return;
@@ -230,7 +333,7 @@
     refillOptions(result.filament_id);
     $('filament-quick-id').value=String(result.filament_id);
     scanStatus('Erkannt: '+(current()?.color||'Filament')+' · Barcode wird bei Buchung gespeichert.');
-    refreshMailOffers();preview();$('filament-quick-quantity').focus();
+    refreshMailOffers();searchMaterialGmail(false);preview();$('filament-quick-quantity').focus();
    }else if(result.product){
     scanStatus('Neues Filament erkannt. Bitte Farbe prüfen und speichern.');
     resumeNewColor=true;dlg.close();openFilamentEditor(null);
@@ -270,13 +373,31 @@
   stopScan();const generation=scanGeneration;scanStatus('Foto wird lokal ausgewertet …');
   try{
    if(file.size>20000000)throw Error('Foto zu groß.');
-   const ZX=await loadScanner();
    const img=new Image(),reader=new FileReader();
+   const loaded=loadScanner();
    const data=await new Promise((resolve,reject)=>{reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});
    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=data;});
+   const ZX=await loaded;
+   if(generation!==scanGeneration||!dlg.open)return;
    const decoder=new ZX.BrowserMultiFormatReader();
-   const result=await decoder.decodeFromImageElement(img);
-   if(generation===scanGeneration)await recognize(result.getText());
+   let result;
+   // Full-resolution phone photos can be unnecessarily expensive for ZXing.
+   // First try a smaller image, then fall back to the original for tiny codes.
+   if(Math.max(img.naturalWidth,img.naturalHeight)>1800){
+    const scale=1800/Math.max(img.naturalWidth,img.naturalHeight);
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+    const small=new Image();
+    await new Promise((resolve,reject)=>{small.onload=resolve;small.onerror=reject;small.src=canvas.toDataURL('image/jpeg',.92);});
+    try{result=await decoder.decodeFromImageElement(small);}catch{}
+   }
+   if(!result&&generation===scanGeneration&&dlg.open){
+    scanStatus('Barcode wird im Originalfoto gesucht …');
+    result=await new ZX.BrowserMultiFormatReader().decodeFromImageElement(img);
+   }
+   if(result&&generation===scanGeneration)await recognize(result.getText());
   }catch(e){if(generation===scanGeneration)scanStatus('Kein lesbarer Barcode. Bitte näher fotografieren oder EAN manuell eingeben.');}
  });
  dlg.addEventListener('close',stopScan);
