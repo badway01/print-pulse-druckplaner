@@ -932,9 +932,13 @@ assert.equal(await page.locator('#filament-stock-spools').textContent(),'0 volle
 assert((await page.locator('#filament-stock-value').textContent()).includes('0,00'));
 await page.locator('#filament-roll-empty').click();
 await page.waitForFunction(()=>document.querySelector('#filament-rolls-open').textContent==='0');
+await page.locator('#filament-rolls [data-close="filament-rolls"]').click();
+await page.locator('[data-filament-view="stats"]').click();
 await page.waitForFunction(()=>document.querySelector('#filament-stats-tiles')?.innerText.includes('Als leer ausgebuchte Rollen')&&
  document.querySelector('#filament-stats-tiles')?.children?.[4]?.querySelector('strong')?.textContent==='1');
 assert.equal(await page.locator('.filament-stats-tile').nth(4).locator('strong').innerText(),'1');
+await page.locator('[data-filament-view="colors"]').click();
+await page.locator('.filament-roll-button').click();
 assert.equal(await page.locator('#filament-rolls-full').textContent(),'0');
 assert.equal(await page.locator('#filament-roll-empty').isDisabled(),true);
 await page.locator('#filament-roll-edit').click();
