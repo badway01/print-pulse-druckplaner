@@ -470,6 +470,11 @@ def init_db():
             db.execute("ALTER TABLE filament_spools ADD COLUMN open_qty INTEGER NOT NULL DEFAULT 0 CHECK(open_qty>=0)")
         if 'spool_g' not in columns:
             db.execute("ALTER TABLE filament_spools ADD COLUMN spool_g REAL NOT NULL DEFAULT 1000 CHECK(spool_g>0)")
+        if 'minimum_g' not in columns:
+            db.execute("ALTER TABLE filament_spools ADD COLUMN minimum_g INTEGER NOT NULL DEFAULT 0 CHECK(minimum_g>=0)")
+        if 'alternative_ids' not in columns:
+            db.execute("ALTER TABLE filament_spools ADD COLUMN alternative_ids TEXT NOT NULL DEFAULT '[]'")
+        db.execute('CREATE TABLE IF NOT EXISTS pp_internal_filament_sequence (id INTEGER PRIMARY KEY CHECK(id=1), last_number INTEGER NOT NULL)')
         # Preserve legacy data: migrate compatible master assignments once.
         # Incompatible print_profiles tables remain entirely untouched.
         # Idempotent first-run bootstrap: only Etsy catalog quantities, never local stock.
@@ -1727,7 +1732,15 @@ def filament_overview():
         aliases={}
         for (c,m),fid in bambu_history.saved_mappings(db).items():
             if fid is not None:aliases.setdefault(fid,[]).append({'color_hex':c,'material':m})
+        prices={}
+        for receipt in db.execute('''SELECT filament_id,quantity,unit_price_cents AS cents,created FROM pp_filament_quick_receipts
+            UNION ALL SELECT filament_id,quantity,CAST(ROUND(1.0*cost_cents/quantity) AS INTEGER),created FROM pp_filament_cost_history WHERE cost_cents IS NOT NULL AND quantity>0 ORDER BY created DESC'''):
+            entries=prices.setdefault(receipt['filament_id'],[])
+            if len(entries)<20: entries.append(dict(receipt))
         for row in rows:
+            row['purchase_history']=prices.get(row['id'],[])
+            try: row['alternative_ids']=json.loads(row['alternative_ids'])
+            except (TypeError,ValueError): row['alternative_ids']=[]
             row['bambu_aliases']=aliases.get(row['id'],[])
             grams=usage.get(row['id'])
             row['bambu_7_g']=round(grams,1) if grams is not None else None
@@ -1809,8 +1822,9 @@ def filament_mutate(data):
         # 2.1 and 2.10 designate different shades. German decimal keypads may
         # send a comma; store the canonical dot without losing trailing zeroes.
         internal_code=internal_code.strip().replace(',','.')
-        if internal_code and not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?',internal_code):
-            raise ValueError('Interner Farbcode: nur Zahlen wie 2 oder 2.1 bzw. 2.10 verwenden.')
+        internal_code=internal_code.upper()
+        if internal_code and not re.fullmatch(r'(?:[0-9]+(?:\.[0-9]+)?|I-[0-9]{3,}|I-AUTO)',internal_code):
+            raise ValueError('Interner Farbcode: z. B. 2, 2.10 oder interne Nummer I-001.')
         if not isinstance(manufacturer_code,str) or len(manufacturer_code.strip())>24 or (manufacturer_code.strip() and not re.fullmatch(r'[A-Za-z0-9._/-]+',manufacturer_code.strip())):
             raise ValueError('Hersteller-Farbnummer darf maximal 24 Zeichen aus Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich oder Schrägstrich haben.')
         if not isinstance(notes,str) or len(notes.strip())>1500:
@@ -1849,24 +1863,47 @@ def filament_mutate(data):
             db.execute('BEGIN IMMEDIATE')
             rowid=data.get('id')
             if rowid is not None: rowid=integer(rowid,1,999999999)
+            if internal_code=='I-AUTO':
+                current=db.execute('SELECT internal_code FROM filament_spools WHERE id=?',(rowid,)).fetchone() if rowid is not None else None
+                if current and re.fullmatch(r'I-[0-9]{3,}',current['internal_code'] or ''):
+                    internal_code=current['internal_code']
+                else:
+                    seq=db.execute('SELECT last_number FROM pp_internal_filament_sequence WHERE id=1').fetchone()
+                    numbers=[int(m.group(1)) for row in db.execute('SELECT internal_code FROM filament_spools') if (m:=re.fullmatch(r'I-([0-9]{3,})',row['internal_code'] or ''))]
+                    next_number=max([seq[0] if seq else 0,*numbers])+1
+                    db.execute('INSERT INTO pp_internal_filament_sequence(id,last_number) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET last_number=excluded.last_number',(next_number,))
+                    internal_code='I-%03d'%next_number
+            if internal_code.startswith('I-') and db.execute('SELECT 1 FROM filament_spools WHERE internal_code=? AND id<>?',(internal_code,rowid or -1)).fetchone():
+                raise ValueError('Diese interne Nummer ist bereits vergeben.')
             identity=filament_identity(fields['brand'],fields['material'],fields['color'])
             for existing in db.execute('SELECT id,brand,material,color FROM filament_spools'):
                 if existing['id']==rowid: continue
                 if filament_identity(existing['brand'],existing['material'],existing['color'])==identity:
                     raise ValueError('Filament bereits vorhanden: '+existing['brand']+' · '+existing['material']+' · '+existing['color']+'. Bitte vorhandenen Eintrag bearbeiten.')
+            minimum_g=integer(data['minimum_g'],0,10000000) if 'minimum_g' in data else None
+            spool_g=integer(data['spool_g'],1,100000) if 'spool_g' in data else None
+            alternatives=None
+            if 'alternative_ids' in data:
+                raw=data['alternative_ids']
+                if not isinstance(raw,list) or len(raw)>100: raise ValueError('Ungültige Filamentalternativen.')
+                ids=sorted(set(integer(v,1,999999999) for v in raw))
+                if rowid in ids or any(not db.execute('SELECT 1 FROM filament_spools WHERE id=?',(v,)).fetchone() for v in ids):
+                    raise ValueError('Alternative Farbe nicht verfügbar.')
+                alternatives=json.dumps(ids)
             if rowid is None:
                 db.execute("""INSERT INTO filament_spools
-                   (brand,color,material,color_hex,price_cents,purchase_url,stock_qty,open_qty,internal_code,manufacturer_code,notes,created,updated)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                   (fields['brand'],fields['color'],fields['material'],color_hex,price_cents,url,stock_qty,open_qty or 0,internal_code,manufacturer_code,notes,now,now))
+                   (brand,color,material,color_hex,price_cents,purchase_url,stock_qty,open_qty,internal_code,manufacturer_code,notes,created,updated,minimum_g,spool_g,alternative_ids)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   (fields['brand'],fields['color'],fields['material'],color_hex,price_cents,url,stock_qty,open_qty or 0,internal_code,manufacturer_code,notes,now,now,minimum_g or 0,spool_g or 1000,alternatives or '[]'))
             else:
                 changed=db.execute("""UPDATE filament_spools
                    SET brand=?,color=?,material=?,color_hex=?,price_cents=?,purchase_url=?,stock_qty=?,
                        open_qty=COALESCE(?,open_qty),internal_code=?,manufacturer_code=?,notes=?,
+                       minimum_g=COALESCE(?,minimum_g),spool_g=COALESCE(?,spool_g),alternative_ids=COALESCE(?,alternative_ids),
                        cart_qty=CASE WHEN stock_qty>0 AND ?=0 AND cart_qty=0 THEN 1 ELSE cart_qty END,
                        updated=?
                    WHERE id=?""",(fields['brand'],fields['color'],fields['material'],color_hex,
-                   price_cents,url,stock_qty,open_qty,internal_code,manufacturer_code,notes,stock_qty,now,rowid))
+                   price_cents,url,stock_qty,open_qty,internal_code,manufacturer_code,notes,minimum_g,spool_g,alternatives,stock_qty,now,rowid))
                 if not changed.rowcount: raise ValueError('Filament nicht gefunden.')
         return
     rowid=integer(data.get('id'),1,999999999)

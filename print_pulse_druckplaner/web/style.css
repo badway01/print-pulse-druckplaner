@@ -4239,3 +4239,21 @@ html[data-theme=dark] #pp-cloud-detection.detected{color:#9fe0b0}
 .pm-equivalence-check{display:flex;align-items:flex-start;gap:8px;margin:12px 0}
 .pm-equivalence-check input{width:auto;flex:none}
 @media(max-width:650px){.pp-model-toolbar,.pp-model-filters{align-items:flex-start;flex-direction:column}.pp-model-segment-buttons{flex-wrap:wrap}}
+
+/* Materialbestand: production and customer colors share one visual language. */
+#filament-category-filter{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
+#filament-category-filter[hidden]{display:none}
+#filament-category-filter button{flex:1;min-width:100px;min-height:42px;font-weight:650}
+.filament-identity .filament-spool-art{width:54px;height:54px;flex:0 0 54px;border:0;background:none;filter:drop-shadow(0 2px 2px #0002)}
+.filament-type{display:flex;flex-wrap:wrap;gap:12px;border:1px solid var(--line,#d9dfd9);border-radius:12px;padding:12px;min-width:0}
+.filament-type label,.filament-alternative-option{display:flex!important;align-items:center;gap:8px;cursor:pointer}
+.filament-type input,.filament-alternative-option input{width:auto!important;min-width:0!important;margin:0}
+.filament-label-size{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.filament-price-history,.filament-alternatives{border:1px solid var(--line,#d9dfd9);border-radius:10px;padding:8px 10px;max-width:100%}
+.filament-price-history small{display:block;margin-top:5px}
+.filament-price-history summary,.filament-alternatives summary{cursor:pointer;font-weight:650}
+#filament-alternative-options{max-height:200px;overflow:auto;display:grid;gap:8px;padding:8px 0}
+#filament-alternative-search{margin-top:8px;width:100%}
+.material-low{color:#a76b16;font-weight:700}
+html[data-theme="dark"] .material-low{color:#ffce70}
+#filament-label-preview{display:block;margin:12px auto;border:1px solid #bbb;border-radius:4px}

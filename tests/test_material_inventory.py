@@ -1,0 +1,66 @@
+"""Material inventory regression tests (legacy IDs and stock are preserved)."""
+import importlib.util
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+BOOT=tempfile.TemporaryDirectory()
+os.environ['PP_DATA_DIR']=BOOT.name
+spec=importlib.util.spec_from_file_location('material_v2_app',Path(__file__).resolve().parents[1]/'print_pulse_druckplaner/app.py')
+app=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(app)
+
+class MaterialV2Tests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        app.DB_PATH=Path(self.temp.name)/'production.sqlite3'
+        app.init_db()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def save(self,color,code,**kw):
+        data={'action':'save','brand':'Bambu Lab','material':'PLA Silk','color':color,
+            'color_hex':'#bb0022','internal_code':code,'manufacturer_code':'',
+            'stock_qty':2,'open_qty':1,'price':'19,90','purchase_url':'https://example.com/filament',
+            'notes':'Test'}
+        data.update(kw)
+        app.filament_mutate(data)
+        return next(f for f in app.filament_overview()['filaments'] if f['color']==color)
+
+    def test_internal_sequence_and_existing_codes(self):
+        old=self.save('Rot','2.10')
+        first=self.save('Candy Red','I-AUTO',minimum_g=500,spool_g=500)
+        second=self.save('Gold','I-AUTO',alternative_ids=[first['id']])
+        self.assertEqual(first['internal_code'],'I-001')
+        self.assertEqual(second['internal_code'],'I-002')
+        self.assertEqual(first['stock_qty'],2)
+        self.assertEqual(first['open_qty'],1)
+        self.assertEqual(first['spool_g'],500)
+        self.assertEqual(first['minimum_g'],500)
+        self.assertEqual(second['alternative_ids'],[first['id']])
+        edited=self.save('Candy Red','I-AUTO',id=first['id'])
+        self.assertEqual(edited['internal_code'],'I-001')
+        self.assertEqual(edited['minimum_g'],500)
+        promoted=self.save('Candy Red','27',id=first['id'])
+        self.assertEqual(promoted['id'],first['id'])
+        self.assertEqual(promoted['internal_code'],'27')
+        third=self.save('Silber','I-AUTO')
+        self.assertEqual(third['internal_code'],'I-003')
+        self.assertEqual(next(f for f in app.filament_overview()['filaments'] if f['id']==old['id'])['internal_code'],'2.10')
+
+    def test_price_history_and_duplicate_protection(self):
+        f=self.save('Candy Red','I-AUTO')
+        with self.assertRaises(ValueError):
+            self.save('Anderes Rot',f['internal_code'])
+        with app.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            app.filament_purchases.quick_book(db,{'filament_id':f['id'],'quantity':2,'unit_price_cents':1499,'request_key':'material-test-12345678'})
+        row=next(x for x in app.filament_overview()['filaments'] if x['id']==f['id'])
+        self.assertEqual(row['stock_qty'],4)
+        self.assertEqual(row['purchase_history'][0]['cents'],1499)
+        self.assertEqual(row['purchase_history'][0]['quantity'],2)
+
+if __name__=='__main__':
+    unittest.main()

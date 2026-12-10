@@ -1,3 +1,11 @@
+## Nächstes Update – Materialbestand und interne Farben
+
+- Materialbestand mit gespeicherten Filtern für Sortiment und interne Produktionsfarben; bestehende Farbcodes und Daten bleiben erhalten.
+- Automatische interne Kennungen I-001, I-002 usw., separate Spulengewichte, Mindestbestände und manuell ausgewählte Filamentalternativen.
+- Farbige Spulenansicht, Einkaufspreise und Shoplinks, dokumentierte Preisentwicklung aus bisherigen Wareneingängen.
+- PNG-Etikett für Nelko PM220 mit einstellbaren, gespeicherten Etikettenmaßen und Vorschau.
+- Bestehende Verbrauchsprognose und Historienzuordnung werden weiterverwendet; keine automatische Materialsubstitution.
+
 ## 0.14.56 – Moderne Modellfilter und gemeinsame Druckmodelle
 
 - Zeitraum und Sortierung über direkte Auswahlbuttons, sofortige Umsortierung und gespeicherte Auswahl pro Browser.
