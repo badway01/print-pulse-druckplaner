@@ -1,3 +1,7 @@
+## 0.14.69 – Register inventory transfer source in strict public file allowlist
+
+- Änderungen: Register inventory transfer source in strict public file allowlist.
+
 ## 0.14.68 – Neue Rollen erfassen und unbekannte Barcodes lernen
 
 - Neue Farbe und Wareneingang gemeinsam erfassen: Hersteller, Material, Farbe, Stückzahl mit Plus/Minus, Gesamtpreis und Bestandsvorschau. Kataloganlage ohne Wareneingang bleibt unter Weitere Angaben verfügbar.

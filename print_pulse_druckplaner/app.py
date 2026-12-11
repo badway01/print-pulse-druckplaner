@@ -90,7 +90,7 @@ lager_transfer=_transfer_import.module_from_spec(_transfer_spec)
 _transfer_spec.loader.exec_module(lager_transfer)
 
 ROOT = Path(__file__).resolve().parent
-APP_VERSION = os.environ.get('PP_VERSION') or '0.14.68'
+APP_VERSION = os.environ.get('PP_VERSION') or '0.14.69'
 DATA = Path(os.environ.get("PP_DATA_DIR", "/data"))
 DATA.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA / "production.sqlite3"
