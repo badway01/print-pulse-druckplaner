@@ -1,3 +1,7 @@
+## 0.14.64 – Rechnungsimport-Webdatei freigeben und ntfy-Push nach erfolgreichem HA-Release ergänzen
+
+- Änderungen: Rechnungsimport-Webdatei freigeben und ntfy-Push nach erfolgreichem HA-Release ergänzen.
+
 ## 0.14.63 – Etsy-Abfragen entlasten
 
 - Neue und geänderte Bestellungen alle 3 Minuten mit überlappendem Änderungszeitfenster; offene Bestellungen alle 15 Minuten kontrollieren, vollständiger Bestell- und Katalogabgleich täglich.
