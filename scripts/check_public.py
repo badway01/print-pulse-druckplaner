@@ -30,6 +30,7 @@ allowed.add('tests/room_climate_rating.cjs')
 allowed.add('.github/workflows/prebuilt-image.yml')
 allowed.update({'.github/workflows/materialbestand-check.yml','tests/test_material_inventory.py'})
 allowed.update({'print_pulse_druckplaner/web/invoice-import-ui.js','tests/test_invoice_import.py'})
+allowed.add('print_pulse_druckplaner/lager_transfer.py')
 if files!=allowed:
  errors.append(f'Unexpected/missing files: {sorted(files^allowed)}')
 for name in sorted(files):
