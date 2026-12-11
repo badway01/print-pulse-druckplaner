@@ -344,3 +344,11 @@ node --check print_pulse_druckplaner/web/app.js
 ```
 
 Die automatisierten Prüfungen ersetzen keinen echten Test mit deiner Etsy-Freigabe und deiner Home-Assistant-Installation. Nach dem ersten Abgleich eine Bestellung und eine Variante gegen Etsy und das Regal prüfen.
+
+
+## Verbindliche Bedienungsregeln
+
+- Jede schreibende Aktion braucht sichtbares Feedback am Ort der Aktion, auch auf kleinen Displays und bei langen scrollbaren Dialogen.
+- Laufende Vorgänge zeigen einen Ladezustand und verhindern Doppelklicks. Erfolgreiche Speicherung erst nach Serverbestätigung grün melden. Fehler rot und verständlich, ungespeicherte oder offene Daten orange anzeigen.
+- Dokumente und Änderungen sind über eine Historie nachvollziehbar. PDF-Archivierung und Bestelldaten-Bestätigung separat kennzeichnen. Ein fehlgeschlagener nachgelagerter Lesevorgang darf eine bestätigte Speicherung nicht als fehlgeschlagen darstellen.
+- Rechnungsimport verändert keinen Rollenbestand und keinen GLD. Nur die getrennte Rollenerfassung darf buchen.

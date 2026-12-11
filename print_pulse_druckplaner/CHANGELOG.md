@@ -1,3 +1,9 @@
+## Nächstes Update – Rechnungsübersicht und sichtbare Speicherbestätigung
+
+- Rechnungshistorie als Einstieg mit Importzeit, gespeicherten Bestelldaten und offenen Zuordnungen; bestehende Rechnungen direkt öffnen.
+- Sichtbare Lade-, Erfolgs- und Fehlermeldungen direkt am feststehenden Speicherbutton, Rückkehr zur Übersicht und Schutz vor ungespeicherten Änderungen.
+- Rechnungsimport bleibt ohne Lagerbuchung. Neue mobile Bedien- und Funktionstests.
+
 ## 0.14.65 – Rechnungsimport ohne Lagerbuchung
 
 - PDF beliebiger Händler lokal archivieren, auch ohne lesbaren Text oder vollständige Farbzuordnung. Unbekannte Angaben bleiben editierbar, Original-PDF bleibt verfügbar.

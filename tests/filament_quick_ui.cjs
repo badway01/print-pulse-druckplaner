@@ -112,6 +112,44 @@ const assert=require('node:assert/strict');
   assert.equal(await page.locator('#filament-rows').isVisible(),false);
   await page.locator('[data-filament-view="colors"]').click();
 
+  // Invoice UX: show history first, keep feedback in the visible footer
+  // even when editing the last field of a long document.
+  const fp='f'.repeat(64), fixture={fingerprint:fp,revision:0,vendor:'Testhändler',reference:'UI-RECHNUNG',order_reference:'',ordered_on:'2026-01-01',items:Array.from({length:5},(_,i)=>({sku:'TEST-'+i,description:'Testposition '+i,brand:'Testhändler',material:'PLA',color:'Grau',manufacturer_code:'',grams:1000,quantity:1,gross_cents:900,filament_id:null,skip:false})),warnings:[],extracted_text:''};
+  let saved=false,failSave=true;
+  await page.route('**/api/filament-invoice-overview',r=>r.fulfill({json:{aliases:[],imports:[],documents:[{fingerprint:fp,revision:saved?1:0,vendor:'Testhändler',reference:'UI-RECHNUNG',ordered_on:'2026-01-01',positions:5,relevant_positions:5,assigned:0,open:5,created:Date.UTC(2026,0,1)/1000,updated:Date.UTC(2026,0,1)/1000}]}}));
+  await page.route('**/api/filament-invoice-document?*',r=>r.fulfill({json:{...fixture,revision:saved?1:0}}));
+  await page.route('**/api/filament-invoice-save',async r=>{
+   await new Promise(resolve=>setTimeout(resolve,300));
+   if(failSave)return r.fulfill({status:400,json:{error:'Testfehler beim Speichern'}});
+   saved=true;return r.fulfill({json:{...r.request().postDataJSON(),revision:1,extracted_text:''}});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('#invoice-import-open').click();
+  await page.locator('#invoice-list [data-invoice-document]').waitFor();
+  assert.equal(await page.locator('#invoice-review').isVisible(),false);
+  assert((await page.locator('#invoice-list').textContent()).includes('Bestelldaten noch nicht bestätigt'));
+  await page.locator('#invoice-list [data-invoice-document]').click();
+  await page.locator('#invoice-review .invoice-line').last().waitFor();
+  await page.locator('#invoice-review .invoice-line').last().locator('input').first().fill('Geänderte Testposition');
+  assert.equal(await page.locator('#invoice-status').getAttribute('data-state'),'warning');
+  await page.locator('#invoice-book').click();
+  await page.waitForFunction(()=>document.getElementById('invoice-status').dataset.state==='busy');
+  await page.waitForFunction(()=>document.getElementById('invoice-status').dataset.state==='error');
+  assert((await page.locator('#invoice-status').textContent()).includes('Testfehler'));
+  assert(await page.locator('#invoice-status').evaluate(n=>{const b=n.getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight;}));
+  failSave=false;
+  await page.locator('#invoice-book').click();
+  await page.waitForFunction(()=>document.getElementById('invoice-status').dataset.state==='success');
+  assert((await page.locator('#invoice-status').textContent()).includes('Keine Rollen eingebucht'));
+  await page.locator('#invoice-done').click();
+  await page.waitForFunction(()=>document.querySelector('#invoice-list [data-invoice-document]')?.textContent.includes('Zuletzt gespeichert'));
+  assert((await page.locator('#invoice-list').textContent()).includes('5 Positionen noch offen'));
+  await page.locator('#invoice-close').click();
+  await page.unroute('**/api/filament-invoice-overview');
+  await page.unroute('**/api/filament-invoice-document?*');
+  await page.unroute('**/api/filament-invoice-save');
+  await page.setViewportSize({width:1280,height:900});
+
   await page.evaluate(()=>showWorkspace('production'));
   const cardCheck=await page.evaluate(()=>{
    if(!model.orders?.length)return null;

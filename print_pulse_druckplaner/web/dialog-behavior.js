@@ -24,6 +24,11 @@
 
   function closeDialog(dialog) {
     if (!dialog?.open) return false;
+    if (dialog.id === 'invoice-import-dialog') {
+      if (dialog.dataset.invoiceBusy === 'true') return false;
+      if (dialog.dataset.invoiceDirty === 'true' && !window.confirm('Ungespeicherte Änderungen verwerfen? Die Original-PDF bleibt erhalten.')) return false;
+      dialog.close();return true;
+    }
     if (saving(dialog)) return false;
     const state = stateByDialog.get(dialog);
     if (dialogsWithEdits.has(dialog.id) && state?.dirty &&

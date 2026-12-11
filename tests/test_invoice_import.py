@@ -92,3 +92,20 @@ Variant: H2D
         next_doc=fp.invoice_document_upload(self.db,b'%PDF-two',src.replace('TESTINV001','TESTINV002').replace('TESTORD001','TESTORD002'))
         self.assertEqual(next_doc['items'][1]['filament_id'],1)
         self.assertTrue(next_doc['items'][1]['learned'])
+
+
+    def test_document_overview_distinguishes_pdf_and_confirmed_data(self):
+        doc=fp.invoice_document_upload(self.db,b'%PDF-synthetic-overview',self.source)
+        row=fp.invoice_document_list(self.db)[0]
+        self.assertEqual(row['revision'],0)
+        self.assertEqual(row['positions'],3)
+        self.assertEqual(row['relevant_positions'],2)
+        self.assertEqual(row['assigned'],1)
+        self.assertEqual(row['open'],2)
+        self.assertGreater(row['created'],0)
+        self.assertGreaterEqual(row['updated'],row['created'])
+        fp.invoice_document_save(self.db,doc,None)
+        row=fp.invoice_document_list(self.db)[0]
+        self.assertEqual(row['revision'],1)
+        self.assertEqual(row['open'],1)
+        self.assertEqual(self.db.execute('SELECT stock_qty FROM filament_spools WHERE id=1').fetchone()[0],0)

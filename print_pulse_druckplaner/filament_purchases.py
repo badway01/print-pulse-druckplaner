@@ -1246,11 +1246,13 @@ def invoice_document_upload(db,pdf,source):
 def invoice_document_list(db):
     invoice_document_schema(db)
     out=[]
-    for row in db.execute('SELECT fingerprint,details_json,revision,created FROM pp_invoice_documents ORDER BY updated DESC LIMIT 200'):
+    for row in db.execute('SELECT fingerprint,details_json,revision,created,updated FROM pp_invoice_documents ORDER BY updated DESC LIMIT 200'):
         d=json.loads(row['details_json'])
         out.append({'fingerprint':row['fingerprint'],'vendor':d['vendor'],'reference':d['reference'],'ordered_on':d['ordered_on'],
                     'positions':len(d['items']),'open':sum(not i.get('skip') and not i.get('offer_id') for i in d['items']),
-                    'revision':row['revision']})
+                    'relevant_positions':sum(not i.get('skip') for i in d['items']),
+                    'assigned':sum(not i.get('skip') and bool(i.get('filament_id')) for i in d['items']),
+                    'created':row['created'],'updated':row['updated'],'revision':row['revision']})
     return out
 
 def invoice_document_save(db,data,create_filament):

@@ -4386,3 +4386,44 @@ html[data-theme="dark"] .material-detail-hint{color:#87d8a4!important}
 .invoice-picker select{min-width:0;width:100%;min-height:44px}
 .invoice-swatch{display:block;width:26px;height:26px;border:1px solid currentColor;border-radius:6px}
 .invoice-total{font-weight:700;font-size:1.1rem}
+
+
+/* Invoice workspace: only content scrolls; status and action always stay visible. */
+#invoice-import-dialog{padding:0;overflow:hidden;width:min(640px,calc(100% - 24px));max-height:88vh;max-height:88dvh}
+#invoice-import-dialog [hidden]{display:none!important}
+.invoice-dialog-frame{display:flex;flex-direction:column;max-height:87vh;max-height:87dvh;min-height:0}
+.invoice-header{flex:0 0 auto;padding:14px 18px 10px;margin:0;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.invoice-header h2{flex:1;margin:0;font-size:clamp(18px,4vw,25px)}
+.invoice-header button{min-height:44px}
+.invoice-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 18px 18px}
+.invoice-footer{flex:0 0 auto;padding:12px 18px 14px;border-top:1px solid var(--line);display:grid;gap:8px}
+.invoice-footer button{width:100%;min-height:44px}
+#invoice-status{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:13px;line-height:1.35;overflow-wrap:anywhere;min-height:36px}
+#invoice-status[data-state=success]{color:#226344;background:#e8f4eb;border-color:#a6cfb0}
+#invoice-status[data-state=warning]{color:#83540a;background:#fff2d6;border-color:#e4c78c}
+#invoice-status[data-state=error]{color:#9e2925;background:#fce6e3;border-color:#e6aaa5}
+#invoice-status[data-state=busy]{color:var(--ink)}
+#invoice-status-icon{flex:0 0 18px;font-size:17px;font-weight:700;text-align:center}
+#invoice-status[data-state=busy] #invoice-status-icon{height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:invoice-spin .8s linear infinite}
+@keyframes invoice-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#invoice-status[data-state=busy] #invoice-status-icon{animation:none}}
+.invoice-upload{display:flex!important;align-items:center;justify-content:center;min-height:48px;width:100%;border-radius:9px;cursor:pointer;margin-bottom:16px;text-align:center}
+#invoice-list{display:grid;gap:10px;margin:12px 0 20px}
+#invoice-list h3{margin:0}
+.invoice-summary{display:grid;gap:5px;text-align:left;width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);font-weight:400;overflow-wrap:anywhere}
+.invoice-summary-head{display:flex;align-items:center;gap:8px}
+.invoice-summary-identity{flex:1;min-width:0;display:grid;gap:2px}
+.invoice-summary-identity strong{font-size:16px}
+.invoice-arrow{font-size:25px;color:var(--muted)}
+.invoice-state-success{color:#287348;font-size:13px;font-weight:600}
+.invoice-state-warning{color:#946316;font-size:13px;font-weight:600}
+.invoice-state-idle{color:var(--muted);font-size:13px}
+.invoice-summary progress{appearance:none;width:100%;height:6px;border:0;border-radius:8px;background:var(--line);accent-color:#438b62;overflow:hidden}
+.invoice-summary progress::-webkit-progress-bar{background:var(--line);border-radius:8px}
+.invoice-summary progress::-webkit-progress-value{background:#438b62;border-radius:8px}
+.invoice-summary progress::-moz-progress-bar{background:#438b62;border-radius:8px}
+html[data-theme="dark"] .invoice-state-success{color:#a1dbac}
+html[data-theme="dark"] .invoice-state-warning{color:#efc674}
+.invoice-line{border-color:var(--line)}
+#invoice-review pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}
+@media(max-width:600px){.invoice-scroll{padding:10px 12px 14px}.invoice-header{padding:8px 12px}.invoice-footer{padding:8px 12px 10px}.invoice-header h2{font-size:18px}.invoice-fields{gap:8px}}
