@@ -45,6 +45,7 @@ jobs:
           node --check print_pulse_druckplaner/web/filament-planner-ui.js
           node --check print_pulse_druckplaner/web/filament-purchases-ui.js
           node --check print_pulse_druckplaner/web/filament-quick-ui.js
+          node --check print_pulse_druckplaner/web/invoice-import-ui.js
           node --check print_pulse_druckplaner/web/filament-stats-ui.js
           node --check print_pulse_druckplaner/web/bambu-history-ui.js
           node --check print_pulse_druckplaner/web/room-climate-ui.js
