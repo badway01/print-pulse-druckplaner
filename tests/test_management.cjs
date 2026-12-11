@@ -165,3 +165,27 @@ assert.equal(cloudFilePrinter(sample+'ExampleX2D'),'X2D');
  assert.equal(mergeEquivalentGroups([b],[pair])[0].equivalence.label,pair.label);
  assert.equal(a.qty,1);
 }
+
+{
+ const cat={id:'cat-example',title:'Katze',components:[{id:'body',units:1},{id:'lamp',units:1}]};
+ const ghost={id:'ghost-example',title:'Lesender Geist',components:[{id:'ghost',units:1},{id:'book',units:1}]};
+ const card={id:'card-example',title:'Arschkarte'};
+ const part=(id,name,label)=>({id,name,label,kind:'demand',required:1});
+ const order=(id,due,listing,variant,components,color='')=>({id,ship_by:due,created:due,items:[{listing_id:listing,item_id:listing+'-variant',transaction_id:id+'-line',quantity:1,remaining:1,variant,color,components_enabled:!!components,components:components||[]}]});
+ const s={products:[cat,ghost,card],orders:[
+  order('1',100,cat.id,'Katzenfarbe: Weiß · Laternenfarbe: Beige',[part('body','Katze','Weiß'),part('lamp','Laterne','Beige')]),
+  order('2',200,ghost.id,'Setgröße: 2er-Set · Buchfarbe: Bordeaux',[part('ghost','Geist','Weiß'),part('book','Buch','Bordeaux')]),
+  order('3',300,card.id,'Farbe: Schwarz',null,'Schwarz'),
+  order('4',400,cat.id,'Katzenfarbe: Schwarz · Laternenfarbe: Beige',[part('body','Katze','Schwarz'),part('lamp','Laterne','Beige')])
+ ]};
+ const plan=centralPlan(s,demand(s),{},[]);
+ const lamp=plan.urgent.find(g=>g.partId==='lamp');
+ assert.equal(lamp.qty,2);assert.equal(lamp.due,100);
+ assert.equal(plan.urgent.find(g=>g.partId==='book').qty,2);
+ assert.equal(plan.urgent.find(g=>g.partId==='ghost').qty,2);
+ assert.equal(plan.urgent.filter(g=>g.partId==='body').length,2);
+ assert.equal(plan.urgent.find(g=>g.listingId===card.id).qty,1);
+ const half=centralPlan(s,demand(s),{},[{allocations:plannerAllocations(lamp,1)}]);
+ assert.equal(half.urgent.find(g=>g.partId==='lamp').qty,1);
+ assert.equal(half.urgent.find(g=>g.partId==='lamp').due,400);
+}
