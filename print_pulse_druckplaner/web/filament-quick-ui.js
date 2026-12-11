@@ -7,7 +7,7 @@
  const filaments=()=>filamentData?.filaments||[];
  let submitting=false,requestKey='',resumeNewColor=false,returnToRoll=null,scanCode='',scanReader=null,scanGeneration=0,scanLibrary=null,scanBusy=false,scanExpectedId=null;
 
- let mailOffers=[],mailSelected=null,mailGeneration=0,newProduct=false;
+ let mailOffers=[],mailSelected=null,mailGeneration=0,newProduct=false,completed=false,session=0;
  const money=c=>c==null?'Preis unbekannt':(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
  function euroCents(raw){
   const value=String(raw||'').trim().replace(/€/g,'').replace(/\s/g,'');
@@ -20,11 +20,36 @@
  function current(){
   return filaments().find(f=>f.id===Number($('filament-quick-id').value));
  }
+ function feedback(message,state='idle'){
+  $('quick-feedback').dataset.state=state;$('quick-feedback-text').textContent=message;
+  $('quick-feedback-icon').textContent=({success:'✓',error:'!',warning:'!',busy:'',idle:'ⓘ'})[state]||'';
+ }
  function viewError(message){
   const notice=$('filament-quick-error');
-  notice.textContent=message||'';
-  notice.hidden=!message;
+  notice.textContent=message||'';notice.hidden=true;
+  if(message)feedback(message,'error');
  }
+ function busyState(value){
+  submitting=value;dlg.dataset.quickBusy=String(value);
+  $('quick-scroll').inert=value||completed;
+  $('filament-quick-save').disabled=value||completed;
+  $('filament-quick-close').disabled=value;
+ }
+ function sourceMode(){
+  $('quick-source').hidden=newProduct;
+  $('quick-new-product').hidden=!newProduct;
+  $('filament-quick-title').textContent=newProduct?'Neue Rolle erfassen':'Rollen erfassen';
+  const notice=$('quick-barcode-confirm');notice.hidden=!scanCode;
+  notice.textContent=scanCode?'✓ Barcode übernommen · '+scanCode:'';
+  $('quick-receipt').hidden=!newProduct&&!current();
+ }
+ function stepQuantity(delta){
+  const input=$('filament-quick-quantity'),old=Number(input.value)||1;
+  input.value=String(Math.max(1,Math.min(500,old+delta)));
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+ }
+ $('quick-qty-minus').onclick=()=>stepQuantity(-1);
+ $('quick-qty-plus').onclick=()=>stepQuantity(1);
  function regenerateKey(){
   requestKey=(crypto.randomUUID?crypto.randomUUID().replace(/-/g,''):
    Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join(''));
@@ -58,7 +83,7 @@
    $('quick-new-grams').value=product.spool_g||1000;
    $('quick-new-number').textContent=filamentData?.next_internal_code||'Automatisch';
   }
-  closeColorList();resetMailOffers();syncColorPicker();preview();
+  closeColorList();resetMailOffers();syncColorPicker();sourceMode();preview();
  }
  function syncColorPicker(){
   const f=current(),btn=$('quick-color-toggle');
@@ -96,21 +121,29 @@
   syncColorPicker();
   const amount=Number($('filament-quick-quantity').value);
   const cents=euroCents($('filament-quick-price').value);
-  const box=$('filament-quick-preview');
-  if(!f){box.textContent='Bitte Barcode scannen oder Farbe auswählen.';return;}
+  const box=$('filament-quick-preview');sourceMode();
+  $('quick-qty-minus').disabled=amount<=1;$('quick-qty-plus').disabled=amount>=500;
+  const save=$('filament-quick-save');
+  if(!submitting&&!completed)save.textContent=(newProduct?'Farbe anlegen & ':'')+(Number.isInteger(amount)&&amount>0?amount+' '+(amount===1?'Rolle':'Rollen'):'Rollen')+' einbuchen';
+  if(!f){box.textContent='';$('quick-current-stock').textContent='Aktueller Bestand: –';save.disabled=true;return;}
+  if(!submitting&&!completed)save.disabled=false;
   const old=f.stock_qty||0;
-  const priceText=f.price_cents==null?'noch kein Preis hinterlegt':money(f.price_cents);
-  let html='<strong>Aktuell: '+old+' volle Rollen · Preisbasis '+priceText+'</strong>';
+  $('quick-current-stock').textContent='Aktueller Bestand: '+old+' '+(old===1?'Rolle':'Rollen');
+  let html='';
   if(Number.isInteger(amount)&&amount>=1&&amount<=500&&Number.isInteger(cents)&&cents>=0){
    const weight=f.price_cents==null?0:old;
    const newPrice=Math.floor((weight*(f.price_cents||0)+cents+(weight+amount)/2)/(weight+amount));
-   html+='<span>Preis je Rolle: <b>'+money(Math.round(cents/amount))+'</b></span>';
-   html+='<span>Nach Eingang: <b>'+(old+amount)+' volle Rollen</b> · GLD <b>'+money(newPrice)+'</b> je Rolle</span>';
+   html+='<span>Neuer Lagerbestand <b>'+(old+amount)+' volle Rollen</b></span>';
+   html+='<span>Preis je Rolle <b>'+money(Math.round(cents/amount))+'</b></span>';
+   html+='<span>GLD je Rolle <b>'+money(newPrice)+'</b></span>';
    if(old&&!weight)html+='<small>Achtung: Für die bisherigen Rollen fehlt eine Preisbasis. Der GLD startet nur mit dem neuen Einkaufspreis.</small>';
   }else html+='<span>Stückzahl und tatsächlichen Gesamtpreis eintragen.</span>';
   box.innerHTML=html;
  }
  function open(preferredId=null){
+  session++;scanBusy=false;completed=false;busyState(false);
+  $('quick-done').hidden=true;$('quick-next').hidden=true;$('filament-quick-save').hidden=false;
+  $('quick-unknown').hidden=true;$('quick-new-more').open=false;
   resetMailOffers();scanCode='';scanExpectedId=null;stopScan();$('material-scan-status').textContent='';
   if($('filament-rolls')?.open){
    returnToRoll=Number($('filament-rolls').dataset.filamentId);
@@ -123,9 +156,10 @@
   $('filament-quick-id').value=preferredId!=null?String(preferredId):'';
   newProduct=false;$('quick-new-product').hidden=true;closeColorList();$('quick-purchase-options').open=false;
   regenerateKey();
-  viewError('');
+  viewError('');feedback('Farbe, Anzahl und Gesamtpreis eingeben.');
   preview();
   if(!dlg.open)dlg.showModal();
+  $('quick-scroll').scrollTop=0;
   // Load the bundled scanner while the user is positioning the camera.
   loadScanner().catch(()=>{});
   refreshMailOffers();
@@ -134,23 +168,48 @@
  }
  function close(){
   if(submitting)return;
-  clearInvoicePreview();stopScan();dlg.close();viewError('');
+  const resume=completed?returnToRoll:null;returnToRoll=null;
+  session++;scanBusy=false;clearInvoicePreview();stopScan();dlg.close();viewError('');
+  if(resume!=null)openFilamentRolls(resume);
  }
+ function openNew(){
+  open();productMode({});feedback('Neue Farbe, Anzahl und Gesamtpreis eingeben.');
+  $('quick-new-brand').focus();
+ }
+ $('quick-done').onclick=close;
+ $('quick-next').onclick=()=>open();
+ $('quick-change-source').onclick=()=>{
+  newProduct=false;resetMailOffers();$('filament-quick-id').value='';
+  $('filament-quick-price').value='';sourceMode();preview();
+  $('quick-unknown').hidden=!scanCode||scanExpectedId!=null;
+  feedback('Barcode scannen oder eine Farbe auswählen.');
+ };
+ $('quick-assign-existing').onclick=()=>{
+  $('quick-unknown').hidden=true;
+  $('quick-color-toggle').click();
+ };
+ $('quick-create-scanned').onclick=()=>$('filament-quick-new-color').click();
+ $('quick-catalog-only').onclick=()=>{
+  if(submitting)return;
+  close();openFilamentEditor(null);
+ };
  $('filament-quick-close').addEventListener('click',close);
  $('filament-quick-top').addEventListener('click',()=>open());
+ $('filament-add').addEventListener('click',openNew);
  $('filament-roll-add').addEventListener('click',()=>{
   open(Number($('filament-rolls').dataset.filamentId));
  });
  for(const name of ['filament-quick-id','filament-quick-quantity','filament-quick-price']){
-  $(name).addEventListener(name==='filament-quick-id'?'change':'input',()=>{if(name==='filament-quick-id'&&scanExpectedId!=null&&Number($(name).value)!==scanExpectedId){scanCode='';scanExpectedId=null;scanStatus('Andere Farbe ausgewählt. Barcode-Zuordnung aufgehoben.');}if(name==='filament-quick-id'){newProduct=false;$('quick-new-product').hidden=true;$('filament-quick-price').value='';refreshMailOffers();}preview();});
+  $(name).addEventListener(name==='filament-quick-id'?'change':'input',()=>{if(name==='filament-quick-id'&&scanExpectedId!=null&&Number($(name).value)!==scanExpectedId){scanCode='';scanExpectedId=null;scanStatus('Andere Farbe ausgewählt. Barcode-Zuordnung aufgehoben.');}if(name==='filament-quick-id'){newProduct=false;$('quick-new-product').hidden=true;$('quick-unknown').hidden=true;$('filament-quick-price').value='';refreshMailOffers();feedback(scanCode?'Barcode zugeordnet. Wird beim Einbuchen gespeichert.':'Anzahl und Gesamtpreis eingeben.',scanCode?'success':'idle');}preview();});
  }
  $('filament-quick-new-color').addEventListener('click',()=>{
   if(submitting)return;
-  stopScan();if(scanExpectedId!=null){scanCode='';scanExpectedId=null;}$('filament-quick-price').value='';productMode({});$('quick-new-color').focus();
+  stopScan();if(scanExpectedId!=null){scanCode='';scanExpectedId=null;}$('filament-quick-price').value='';
+  $('quick-unknown').hidden=true;productMode({});feedback(scanCode?'Barcode übernommen. Neue Farbe und Wareneingang ergänzen.':'Neue Farbe und Wareneingang ergänzen.');$('quick-new-brand').focus();
  });
  form.addEventListener('submit',async event=>{
   event.preventDefault();
-  if(submitting)return;
+  if(submitting||completed)return;
   const f=current(),product=newProduct?chosenProduct():null;
   if(!f&&!product){viewError('Bitte zuerst eine Filamentfarbe auswählen oder neu anlegen.');return;}
   if(product&&(!product.color||!product.brand||!product.material||!Number.isInteger(product.spool_g)||product.spool_g<1)){viewError('Bitte Farbe, Hersteller und Material angeben.');return;}
@@ -161,33 +220,29 @@
   if(!Number.isInteger(price)||price<0||price>500000*qty){
    viewError('Gesamtpreis bitte in Euro eingeben, z. B. 39,90.');return;
   }
-  submitting=true;viewError('');
-  const btn=$('filament-quick-save'),label=btn.textContent;
-  btn.disabled=true;btn.textContent='Rollen werden eingebucht …';
+  viewError('');busyState(true);feedback('Rollen werden eingebucht …','busy');
+  const btn=$('filament-quick-save');btn.textContent='Wird eingebucht …';
+  let booked;
   try{
-   const booked=await api('filament-quick-book',{
+   booked=await api('filament-quick-book',{
     ...(product?{new_filament:product}:{filament_id:f.id}),quantity:qty,total_price_cents:price,vendor:chosenVendor(),request_key:requestKey,...(scanCode?{barcode:scanCode}:{}),...(mailSelected?{mail_line_id:mailSelected.id,mail_expected_received:mailSelected.received}:{})
    });
+   if(!booked||!Number.isInteger(booked.stock_qty)||!Number.isInteger(booked.filament_id))throw Error('Buchung nicht eindeutig bestätigt. Bitte mit derselben Buchungskennung erneut versuchen.');
+  }catch(ex){
+   busyState(false);preview();viewError(ex.message||'Buchung nicht bestätigt. Bitte erneut versuchen.');return;
+  }
+  // The committed response is authoritative, even if a subsequent refresh fails.
+  completed=true;stopScan();
+  $('filament-quick-title').textContent='Wareneingang gespeichert';
+  $('filament-quick-save').hidden=true;$('quick-done').hidden=false;$('quick-next').hidden=false;
+  feedback(qty+' '+(qty===1?'Rolle':'Rollen')+' eingebucht. Neuer Bestand: '+booked.stock_qty+' volle Rollen · GLD '+money(booked.gld_cents)+(scanCode?' · Barcode gespeichert.':'.'),'success');
+  busyState(false);
+  try{
    filamentData=await api('filaments');
    if(product&&filamentCategory==='catalog')filamentCategory='internal';
-   renderFilaments();
-   window.ppFilamentStats?.refresh?.(true);
-   if(!booked||booked.stock_qty!==(f?.stock_qty||0)+qty){
-    // Idempotent retry may have already booked after a connection interruption.
-    // Reload exact stock; never rebook with a new key just for display.
-    const after=filaments().find(x=>x.id===booked?.filament_id);
-    if(!booked?.replayed&&after?.stock_qty!==(f?.stock_qty||0)+qty)
-     throw Error('Bestand wurde nicht eindeutig bestätigt. Bitte aktualisieren und prüfen.');
-   }
-   stopScan();dlg.close();
-   if(typeof flash==='function'){
-    flash(qty+' neue '+(qty===1?'Rolle':'Rollen')+' eingebucht · GLD '+money(booked.gld_cents));
-   }
-   if(returnToRoll!=null)openFilamentRolls(returnToRoll);
-   returnToRoll=null;
-   regenerateKey();
-  }catch(ex){viewError(ex.message||'Buchung fehlgeschlagen. Bitte erneut versuchen.');}
-  finally{submitting=false;btn.disabled=false;btn.textContent=label;}
+   renderFilaments();window.ppFilamentStats?.refresh?.(true);
+  }catch{/* confirmed write remains successful */}
+
  });
 
 
@@ -317,12 +372,12 @@
  }
  async function recognize(code){
   if(scanBusy||submitting||!dlg.open)return;
-  scanBusy=true;stopScan();scanCode='';scanExpectedId=null;
+  scanBusy=true;const scanSession=session;stopScan();scanCode='';scanExpectedId=null;$('quick-unknown').hidden=true;
   resetMailOffers();$('filament-quick-price').value='';
-  scanStatus('Barcode gelesen. Filament wird zugeordnet …');viewError('');
+  scanStatus('Barcode gelesen. Filament wird zugeordnet …');viewError('');feedback('Barcode wird geprüft …','busy');
   try{
    const result=await api('filament-barcode',{code});
-   if(!dlg.open)return;
+   if(!dlg.open||session!==scanSession)return;
    scanCode=result.code;
    $('material-scan-code').value=result.code;
    if(result.filament_id){
@@ -330,21 +385,22 @@
     scanExpectedId=result.filament_id;
     refillOptions(result.filament_id);
     $('filament-quick-id').value=String(result.filament_id);
-    scanStatus('Erkannt: '+(current()?.color||'Filament')+' · Barcode wird bei Buchung gespeichert.');
+    scanStatus('Erkannt: '+(current()?.color||'Filament')+' · Barcode wird bei Buchung gespeichert.');feedback('Farbe erkannt. Anzahl und Gesamtpreis bestätigen.','success');
     refreshMailOffers();preview();$('filament-quick-quantity').focus();
    }else if(result.product){
     productMode(result.product);
-    scanStatus('Neue Farbe erkannt. Anzahl und Gesamtpreis eingeben. Die Farbe wird beim Einbuchen automatisch angelegt.');
+    scanStatus('Neue Farbe erkannt. Anzahl und Gesamtpreis eingeben. Die Farbe wird beim Einbuchen automatisch angelegt.');feedback('Barcode übernommen. Anzahl und Gesamtpreis eingeben.','success');
     $('filament-quick-quantity').focus();
    }else if(result.code.startsWith('PP-FILAMENT:')){
-    scanCode='';scanStatus('Dieses Etikett gehört zu keinem vorhandenen Filament.');
+    scanCode='';scanStatus('Dieses Etikett gehört zu keinem vorhandenen Filament.');feedback('Dieses Etikett gehört zu keiner vorhandenen Farbe.','error');
    }else{
     newProduct=false;$('quick-new-product').hidden=true;$('filament-quick-id').value='';resetMailOffers();
-    scanStatus('Unbekannter Barcode. Bitte vorhandene Farbe auswählen oder neue Farbe anlegen. Die Zuordnung wird beim Einbuchen gespeichert.');
-    preview();
+    scanStatus('Barcode erfolgreich gelesen.');$('quick-unknown').hidden=false;
+    feedback('Unbekannter Barcode. Bitte Zuordnung oder Neuanlage wählen.','warning');preview();
+    $('quick-unknown').scrollIntoView({block:'nearest'});
    }
-  }catch(e){scanStatus(e.message||'Barcode nicht erkannt.');}
-  finally{scanBusy=false;}
+  }catch(e){if(session===scanSession){scanStatus(e.message||'Barcode nicht erkannt.');feedback(e.message||'Barcode nicht erkannt.','error');}}
+  finally{if(session===scanSession)scanBusy=false;}
  }
  $('material-scan-find').addEventListener('click',()=>recognize($('material-scan-code').value));
  $('material-scan-code').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();recognize(e.currentTarget.value);}});
@@ -394,7 +450,7 @@
    if(result&&generation===scanGeneration)await recognize(result.getText());
   }catch(e){if(generation===scanGeneration)scanStatus('Kein lesbarer Barcode. Bitte näher fotografieren oder EAN manuell eingeben.');}
  });
- dlg.addEventListener('close',stopScan);
+ dlg.addEventListener('close',()=>{session++;scanBusy=false;stopScan();});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopScan();});
 
  // If the user creates a new colour inside the existing catalog editor,

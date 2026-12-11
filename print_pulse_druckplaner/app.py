@@ -1808,10 +1808,14 @@ BAMBU_KNOWN={'brand':'Bambu Lab','material':'PLA Silk+','color':'Candy Red','man
 _shop_cache={}
 def barcode_value(raw):
     value=str(raw or '').strip().upper()
-    if not re.fullmatch(r'(?:[0-9]{8,14}|PP-FILAMENT:[1-9][0-9]{0,8})',value):
-        raise ValueError('Bitte EAN/GTIN oder Print & Pulse QR-Code scannen.')
-    if value.isdigit():
-        if len(value) not in (8,12,13,14) or sum(int(c)*(3 if i%2==0 else 1) for i,c in enumerate(reversed(value[:-1])))%10 != (10-int(value[-1]))%10:
+    if value.startswith('PP-FILAMENT:'):
+        if not re.fullmatch(r'PP-FILAMENT:[1-9][0-9]{0,8}',value):
+            raise ValueError('Ungültiger Print & Pulse QR-Code.')
+        return value
+    if not re.fullmatch(r'[A-Z0-9][A-Z0-9._/-]{2,79}',value):
+        raise ValueError('Bitte einen EAN/GTIN oder Artikelbarcode scannen.')
+    if value.isdigit() and len(value) in (8,12,13,14):
+        if sum(int(c)*(3 if i%2==0 else 1) for i,c in enumerate(reversed(value[:-1])))%10 != (10-int(value[-1]))%10:
             raise ValueError('Barcode-Prüfziffer ungültig. Bitte erneut scannen.')
         value=value.zfill(14)
     return value
@@ -1857,7 +1861,7 @@ def filament_barcode_lookup(db,raw,online=True):
     row=db.execute('SELECT filament_id FROM pp_filament_barcodes WHERE code=?',(code,)).fetchone()
     if row: return {'code':code,'filament_id':row['filament_id']}
     product=dict(BAMBU_KNOWN) if code==BAMBU_KNOWN_BARCODE.zfill(14) else None
-    if not product and online:
+    if not product and online and code.isdigit() and len(code)==14:
         # Only send requests to the fixed manufacturer's catalogue, never arbitrary scan URLs.
         # Cap remote work to the three common PLA families.
         for material,handle in [('PLA Basic',BAMBU_HANDLES['plabasic']),('PLA Matte',BAMBU_HANDLES['plamatte']),('PLA Silk+',BAMBU_HANDLES['plasilkplus'])]:

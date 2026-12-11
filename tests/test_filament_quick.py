@@ -93,6 +93,14 @@ class QuickFilament(unittest.TestCase):
         self.assertEqual(self.current()["stock_qty"],state["stock_qty"])
         self.assertEqual(self.current()["price_cents"],state["price_cents"])
 
+    def test_unknown_non_bambu_article_code_is_learned(self):
+        with app.connect() as db:
+            code='ZIRO-TEST-PLA'
+            self.assertIsNone(app.filament_barcode_lookup(db,code,False)['filament_id'])
+            app.filament_barcode_bind(db,code,self.fid)
+            self.assertEqual(app.filament_barcode_lookup(db,code,False)['filament_id'],self.fid)
+            self.assertEqual(self.current()['stock_qty'],2)
+
     def test_cart_quantity_reduced_only_after_receipt(self):
         with app.connect() as db:
             db.execute("UPDATE filament_spools SET cart_qty=4 WHERE id=?",(self.fid,))

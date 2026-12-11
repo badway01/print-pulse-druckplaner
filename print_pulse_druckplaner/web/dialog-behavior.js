@@ -24,6 +24,7 @@
 
   function closeDialog(dialog) {
     if (!dialog?.open) return false;
+    if (dialog.id === 'filament-quick-dialog' && dialog.dataset.quickBusy === 'true') return false;
     if (dialog.id === 'invoice-import-dialog') {
       if (dialog.dataset.invoiceBusy === 'true') return false;
       if (dialog.dataset.invoiceDirty === 'true' && !window.confirm('Ungespeicherte Änderungen verwerfen? Die Original-PDF bleibt erhalten.')) return false;

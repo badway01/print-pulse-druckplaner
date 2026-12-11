@@ -1667,7 +1667,7 @@ function setMaterialView(value){
 window.ppSetMaterialView=setMaterialView;
 for(const b of document.querySelectorAll('[data-filament-view]'))b.addEventListener('click',()=>setMaterialView(b.dataset.filamentView));
 $('filament-sort').addEventListener('change',event=>{filamentSort=event.target.value;try{localStorage.setItem('pp-filament-sort',filamentSort);}catch{}renderFilaments();});
-$('filament-add').addEventListener('click',()=>openFilamentEditor(null));
+// Neue Farbe und Wareneingang werden gemeinsam in filament-quick-ui.js geöffnet.
 $('filament-search').addEventListener('input',renderFilaments);
 $('filament-roll-open').addEventListener('click',()=>{const id=Number($('filament-rolls').dataset.filamentId);if(!filamentBusy)filamentAction({action:'open',id},$('filament-roll-open'));});
 $('filament-roll-empty').addEventListener('click',()=>{const id=Number($('filament-rolls').dataset.filamentId);if(!filamentBusy)filamentAction({action:'empty',id},$('filament-roll-empty'));});

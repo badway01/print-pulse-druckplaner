@@ -718,6 +718,8 @@ await page.locator('[data-filament-view="colors"]').click();
 assert.equal(await page.locator('#filament-stock-spools').textContent(),'0 volle Spulen · 0 angebrochen');
 assert((await page.locator('#filament-stock-value').textContent()).includes('0,00'));
 await page.locator('#filament-add').click();
+await page.locator('#quick-new-more > summary').click();
+await page.locator('#quick-catalog-only').click();
 assert.equal(await page.locator('#filament-form [name="stock_qty"]').getAttribute('inputmode'),'numeric');
 assert.equal(await page.locator('#filament-form [name="open_qty"]').getAttribute('inputmode'),'numeric');
 assert.equal(await page.locator('#filament-form [name="price"]').getAttribute('inputmode'),'numeric');
@@ -868,6 +870,8 @@ assert.deepEqual(await page.locator('.filament-line .material-card-metrics b').a
 assert.equal(await page.locator('#filament-stock-spools').textContent(),'1 volle Spule · 0 angebrochen');
 assert((await page.locator('#filament-stock-value').textContent()).includes('19,90'));
 await page.locator('#filament-add').click();
+await page.locator('#quick-new-more > summary').click();
+await page.locator('#quick-catalog-only').click();
 await page.locator('#filament-brand').fill('Bambu Lab');
 await page.locator('#filament-material').fill('PLA Basic');
 await page.locator('#filament-color').fill('Jadeweiß');
@@ -877,6 +881,8 @@ await page.locator('#filament-existing').click();
 assert.equal(await page.locator('#filament-color').inputValue(),'Jade-Weiß');
 await page.locator('[data-close="filament-editor"]').click();
 await page.locator('#filament-add').click();
+await page.locator('#quick-new-more > summary').click();
+await page.locator('#quick-catalog-only').click();
 await page.locator('#filament-brand').fill('SUNLU');
 await page.locator('#filament-brand-options .filament-suggest-item').filter({hasText:'SUNLU'}).first().click();
 await page.locator('#filament-material').fill('PLA+');
@@ -953,6 +959,8 @@ assert((await page.locator('#filament-stock-value').textContent()).includes('19,
 // End-to-end persistence: Weiß saved for PETG is a distinct filament,
 // not a change to the existing PLA Basic Jade-Weiß.
 await page.locator('#filament-add').click();
+await page.locator('#quick-new-more > summary').click();
+await page.locator('#quick-catalog-only').click();
 await page.locator('#filament-brand').fill('Bambu Lab');
 await page.locator('#filament-material').fill('PETG');
 await page.locator('#filament-color').fill('Weiß');
