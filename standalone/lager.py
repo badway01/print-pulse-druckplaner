@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local inventory PWA. No Supervisor, HA credentials, Etsy polling or external database."""
-import argparse, base64, hashlib, io, json, os, re, secrets, sqlite3, sys, tarfile, tempfile, time, urllib.parse, urllib.request, zipfile
+import argparse, base64, hashlib, hmac, io, ipaddress, json, os, re, secrets, sqlite3, ssl, subprocess, sys, tarfile, tempfile, threading, time, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -14,7 +14,7 @@ os.environ["PP_MASTER_IMPORT_DIR"] = str(DATA / "imports")
 sys.path.insert(0, str(BASE.parent / "print_pulse_druckplaner"))
 import app as core
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 SCANNER = DATA / "zxing-0.21.3.js"
 NPM = "https://registry.npmjs.org/@zxing/library/0.21.3"
 
@@ -162,12 +162,65 @@ MANIFEST={"name":"Print & Pulse Lager","short_name":"P&P Lager","start_url":"/",
 # Network only: no stale asset cache or offline mutations.
 SW="self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));"
 
+def prepare_lan(ip):
+    # Local-only trust root and TLS server certificate. No public service/account.
+    address=ipaddress.ip_address(ip)
+    if address.version!=4 or not address.is_private or address.is_loopback or address.is_link_local:
+        raise ValueError("Bitte die private WLAN-IP des Macs verwenden.")
+    folder=DATA/"TLS";folder.mkdir(mode=0o700,exist_ok=True)
+    os.chmod(folder,0o700)
+    def cmd(*args):
+        subprocess.run(["openssl",*args],cwd=folder,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    root_conf="""[req]
+distinguished_name=dn
+x509_extensions=ca
+[dn]
+[ca]
+basicConstraints=critical,CA:TRUE,pathlen:0
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+"""
+    server_conf=f"""[server]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=IP:{ip}
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid,issuer
+"""
+    old_umask=os.umask(0o077)
+    try:
+        if not (folder/"root.pem").is_file() or not (folder/"root.key").is_file():
+            (folder/"root.cnf").write_text(root_conf)
+            cmd("req","-x509","-newkey","rsa:2048","-nodes","-days","3650","-sha256","-subj","/CN=Print Pulse Lager Root","-config","root.cnf","-keyout","root.key","-out","root.pem")
+            (folder/"ip.txt").unlink(missing_ok=True)
+        cmd("x509","-in","root.pem","-outform","DER","-out","Print-Pulse-Lager-CA.cer")
+        valid=(folder/"ip.txt").is_file() and (folder/"ip.txt").read_text()==ip and (folder/"server.pem").is_file() and (folder/"server.key").is_file()
+        if valid:
+            try:cmd("x509","-in","server.pem","-noout","-checkend","604800")
+            except subprocess.CalledProcessError:valid=False
+        if not valid:
+            (folder/"server.cnf").write_text(server_conf)
+            cmd("req","-new","-newkey","rsa:2048","-nodes","-subj",f"/CN={ip}","-keyout","server.key","-out","server.csr")
+            cmd("x509","-req","-in","server.csr","-CA","root.pem","-CAkey","root.key","-set_serial","0x"+secrets.token_hex(16),"-days","365","-sha256","-extfile","server.cnf","-extensions","server","-out","server.pem")
+            (folder/"ip.txt").write_text(ip)
+        password_file=folder/"password.txt"
+        if not password_file.is_file():password_file.write_text(secrets.token_urlsafe(18))
+        password=password_file.read_text().strip()
+        if len(password)<18:raise ValueError("Lokales Passwort ungültig.")
+        ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(folder/"server.pem",folder/"server.key")
+        return ctx,password,folder/"Print-Pulse-Lager-CA.cer"
+    finally:os.umask(old_umask)
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
-    def reply(self,status,data,mime="application/json; charset=utf-8"):
+    def reply(self,status,data,mime="application/json; charset=utf-8",challenge=False):
         if isinstance(data,(dict,list)): data=json.dumps(data,ensure_ascii=False)
         if isinstance(data,str): data=data.encode()
         self.send_response(status)
+        if challenge:self.send_header("WWW-Authenticate",'Basic realm="Print Pulse Lager", charset="UTF-8"')
         self.send_header("Content-Type",mime)
         self.send_header("Content-Length",str(len(data)))
         self.send_header("Cache-Control","no-store")
@@ -177,11 +230,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.end_headers();self.wfile.write(data)
     def allowed(self):
-        # Only loopback binding, with Tailscale Serve as the optional private HTTPS proxy.
         host=self.headers.get("Host","").split(":")[0].lower()
-        return host in {"localhost","127.0.0.1"} or (host.endswith(".ts.net") and bool(self.headers.get("Tailscale-User-Login")))
+        lan=getattr(self.server,"lan_host",None)
+        if lan:
+            expected="Basic "+base64.b64encode(("lager:"+self.server.lan_password).encode()).decode()
+            return host==lan and hmac.compare_digest(self.headers.get("Authorization","").encode("utf-8"),expected.encode())
+        return host in {"localhost","127.0.0.1"}
+    def denied(self):
+        if getattr(self.server,"lan_host",None) and self.headers.get("Host","").split(":")[0]==self.server.lan_host:
+            return self.reply(401,{"error":"Bitte am Lager anmelden."},challenge=True)
+        return self.reply(403,{"error":"Zugriff verweigert."})
     def do_GET(self):
-        if not self.allowed(): return self.reply(403,{"error":"Zugriff nur lokal oder über Tailscale Serve."})
+        if not self.allowed(): return self.denied()
         path=urllib.parse.urlsplit(self.path).path
         static={"/":(HTML,"text/html"),"/style.css":(CSS,"text/css"),"/app.js":(JS,"application/javascript"),"/icon.svg":(ICON,"image/svg+xml"),"/manifest.json":(json.dumps(MANIFEST),"application/manifest+json"),"/sw.js":(SW,"application/javascript")}
         try:
@@ -195,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404,{"error":"Nicht gefunden."})
         except (sqlite3.Error,OSError):return self.reply(503,{"error":"Datenbank oder Datei momentan nicht verfügbar."})
     def do_POST(self):
-        if not self.allowed():return self.reply(403,{"error":"Zugriff verweigert."})
+        if not self.allowed():return self.denied()
         if self.headers.get("Sec-Fetch-Site") not in (None,"same-origin","none"):
             return self.reply(403,{"error":"Ungültiger Ursprung."})
         if self.headers.get("Content-Type","").split(";")[0]!="application/json":
@@ -226,10 +286,24 @@ def main():
     parser.add_argument("--import-backup",type=Path)
     parser.add_argument("--install-scanner",action="store_true")
     parser.add_argument("--port",type=int,default=8790)
+    parser.add_argument("--lan-ip",help="Private WLAN-IP für passwortgeschützten lokalen HTTPS-Zugriff")
     args=parser.parse_args()
     core.init_db()
     if args.import_backup: import_backup(args.import_backup);return
     if args.install_scanner:scanner_install();return
     print(f"Print & Pulse Lager {VERSION}: http://127.0.0.1:{args.port}",flush=True)
-    ThreadingHTTPServer(("127.0.0.1",args.port),Handler).serve_forever()
+    lan_server=None
+    with ThreadingHTTPServer(("127.0.0.1",args.port),Handler) as local:
+        if args.lan_ip:
+            ctx,password,cert=prepare_lan(args.lan_ip)
+            lan_server=ThreadingHTTPServer((args.lan_ip,args.port),Handler)
+            lan_server.lan_host=args.lan_ip;lan_server.lan_password=password
+            lan_server.socket=ctx.wrap_socket(lan_server.socket,server_side=True)
+            threading.Thread(target=lan_server.serve_forever,daemon=True).start()
+            print(f"WLAN: https://{args.lan_ip}:{args.port}",flush=True)
+            print(f"Anmeldung: lager / {password} (nicht weitergeben)",flush=True)
+            print(f"iPhone-Vertrauenszertifikat: {cert}",flush=True)
+        try:local.serve_forever()
+        finally:
+            if lan_server:lan_server.shutdown();lan_server.server_close()
 if __name__=="__main__":main()
