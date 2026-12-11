@@ -1,3 +1,7 @@
+## 0.14.67 – Druckmanager: kompakter Produktionszettel, Teilmengen und Plattenvorschläge
+
+- Änderungen: Druckmanager: kompakter Produktionszettel, Teilmengen und Plattenvorschläge.
+
 ## 0.14.66 – Rechnungsübersicht und sichtbare Speicherbestätigung
 
 - Rechnungshistorie als Einstieg mit Importzeit, gespeicherten Bestelldaten und offenen Zuordnungen; bestehende Rechnungen direkt öffnen.
