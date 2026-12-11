@@ -203,3 +203,28 @@ jobs:
           git commit -m "Release $VERSION: verified prebuilt ARM64 image"
           git push origin HEAD:main
           echo "Home Assistant Update $VERSION freigegeben." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: ntfy-Push nach erfolgreicher HA-Freigabe
+        continue-on-error: true
+        env:
+          NTFY_RELEASE_URL: ${{ secrets.NTFY_RELEASE_URL }}
+          NTFY_RELEASE_TOKEN: ${{ secrets.NTFY_RELEASE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$NTFY_RELEASE_URL" ]]; then
+            echo 'ntfy: Noch kein Release-Ziel eingerichtet.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [[ "$NTFY_RELEASE_URL" == https://* ]]
+          auth=()
+          if [[ -n "$NTFY_RELEASE_TOKEN" ]]; then
+            auth=(-H "Authorization: Bearer $NTFY_RELEASE_TOKEN")
+          fi
+          curl --silent --fail --max-time 20 --retry 2 \
+            -H "Title: Print & Pulse - Update $VERSION" \
+            -H "Tags: white_check_mark" \
+            "${auth[@]}" \
+            --data-binary "Version $VERSION ist geprüft, veröffentlicht und in Home Assistant verfügbar." \
+            "$NTFY_RELEASE_URL" >/dev/null
+          echo 'ntfy-Push gesendet.' >> "$GITHUB_STEP_SUMMARY"
