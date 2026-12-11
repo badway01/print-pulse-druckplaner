@@ -1,0 +1,26 @@
+name: Standalone Lager Test
+on:
+  push:
+    branches: [standalone-lager]
+    paths: ['standalone/**', '.github/workflows/standalone-lager-check.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile standalone/lager.py
+      - run: python standalone/test_lager.py
+      - run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+          code=ast.parse(Path('standalone/lager.py').read_text())
+          js=next(ast.literal_eval(n.value) for n in code.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='JS' for t in n.targets))
+          Path('/tmp/lager.js').write_text(js)
+          PY
+          node --check /tmp/lager.js
