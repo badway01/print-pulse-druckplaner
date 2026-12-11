@@ -16,7 +16,7 @@ class TestStandalone(unittest.TestCase):
         lager.core.DB_PATH=lager.DATA/"production.sqlite3"
         lager.core.init_db()
     def test_booking_and_import(self):
-        d={"request_key":"test-standalone-123456","quantity":3,"total_price_cents":4350,"vendor":"Test","barcode":"1234567890123","new_filament":{"brand":"ZIRO","material":"PLA","color":"Candy Red","internal_code":"9","color_hex":"#c01234","spool_g":1000}}
+        d={"request_key":"test-standalone-123456","quantity":3,"total_price_cents":4350,"vendor":"Test","barcode":"4006381333931","new_filament":{"brand":"ZIRO","material":"PLA","color":"Candy Red","internal_code":"9","color_hex":"#c01234","spool_g":1000}}
         result=lager.book(d)
         fid=result["filament_id"]
         self.assertEqual(result["stock_qty"],3)
