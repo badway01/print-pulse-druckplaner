@@ -919,3 +919,192 @@ def delete_order(db,data):
     return {'reversed_spools':actual_received,
             'price_recalculated':sum(1 for _,price in changes.values() if price is not None),
             'price_unknown':sum(1 for _,price in changes.values() if price is None)}
+
+
+def invoice_schema(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_invoice_aliases (
+      source_key TEXT PRIMARY KEY, material TEXT NOT NULL, color TEXT NOT NULL,
+      sku TEXT NOT NULL, filament_id INTEGER NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_invoice_imports (
+      reference TEXT PRIMARY KEY, order_reference TEXT NOT NULL UNIQUE,
+      ordered_on TEXT NOT NULL, fingerprint TEXT NOT NULL UNIQUE, created INTEGER NOT NULL,
+      lines_json TEXT NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_quick_price_corrections (
+      id INTEGER PRIMARY KEY, receipt_id INTEGER NOT NULL, old_cents INTEGER NOT NULL,
+      new_cents INTEGER NOT NULL, created INTEGER NOT NULL)""")
+
+def invoice_source_key(material, code):
+    return 'bambu:'+material_key(material)+':'+code
+
+def parse_bambu_invoice(source, db):
+    if not re.search(r'Bambu\s*Lab',source,re.I):
+        raise ValueError('Bitte eine originale Bambu-Lab-Rechnung auswählen.')
+    def field(pattern, message):
+        hit=re.search(pattern,source,re.I)
+        if not hit:raise ValueError(message)
+        return hit.group(1).upper()
+    reference=field(r'Invoice\s+Number\s*:\s*([A-Z0-9-]{5,100})','Rechnungsnummer nicht erkannt.')
+    order_reference=field(r'Order\s+Number\s*:\s*([A-Z0-9-]{5,100})','Bestellnummer nicht erkannt.')
+    ordered_on=field(r'Invoice\s+Date\s*:\s*(\d{4}-\d{2}-\d{2})','Rechnungsdatum nicht erkannt.')
+    dt.date.fromisoformat(ordered_on)
+    invoice_schema(db)
+    if db.execute('SELECT 1 FROM pp_invoice_imports WHERE reference=? OR order_reference=?',(reference,order_reference)).fetchone():
+        raise ValueError('Diese Rechnung oder Bestellung wurde bereits eingebucht.')
+    if db.execute("SELECT 1 FROM pp_filament_orders WHERE UPPER(reference) IN (?,?) AND LOWER(vendor) LIKE '%bambu%'",(reference,order_reference)).fetchone():
+        raise ValueError('Bestellung bereits vorhanden. Bitte bisherigen Wareneingang prüfen.')
+    if db.execute("SELECT 1 FROM pp_mail_purchase_lines WHERE UPPER(reference) IN (?,?) AND LOWER(vendor) LIKE '%bambu%'",(reference,order_reference)).fetchone():
+        raise ValueError('Bestellung bereits vorhanden. Bitte bisherigen Wareneingang prüfen.')
+    lines=source.splitlines()
+    starts=[i for i,line in enumerate(lines) if re.search(r'\bSKU\s*:',line,re.I)]
+    if not 1<=len(starts)<=100:raise ValueError('Keine eindeutigen Rechnungspositionen gefunden.')
+    items=[];excluded=[]
+    for n,i in enumerate(starts):
+        end=starts[n+1] if n+1<len(starts) else len(lines)
+        segment='\n'.join(lines[i:min(end,i+12)])
+        sku_match=re.search(r'SKU\s*:\s*([A-Z0-9-]+)(?:[^\n]*\n\s*(SPLFREE|SPL|REFILL)\b)?',segment,re.I)
+        if not sku_match:raise ValueError('Eine SKU konnte nicht gelesen werden.')
+        sku=sku_match.group(1).rstrip('-')+('-'+sku_match.group(2) if sku_match.group(2) else '')
+        sku=sku.upper()
+        variant=re.search(r'Variant\s*:\s*([^\n(]+?)\s*\((\d{4,6})\)\s*/',segment,re.I)
+        # Find the nearest nonempty title line immediately before the SKU.
+        title=next((x.strip() for x in reversed(lines[max(0,i-3):i]) if x.strip()),'')
+        material=re.split(r'\s{2,}',title)[0]
+        if not re.match(r'^(?:PLA|PETG|ABS|ASA|TPU|PA|PC|PVA|HIPS|PPS|PPA)\b',material,re.I):
+            if variant:raise ValueError('Filamentmaterial nicht erkannt: '+sku)
+            excluded.append(sku);continue
+        if not variant:raise ValueError('Farbcode fehlt: '+sku)
+        color=variant.group(1).strip();code=variant.group(2)
+        weight=re.search(r'(\d+(?:[.,]\d+)?)\s*(kg|g)\b',segment,re.I)
+        if not weight:raise ValueError('Rollengewicht fehlt: '+sku)
+        grams=round(float(weight.group(1).replace(',','.'))*(1000 if weight.group(2).lower()=='kg' else 1))
+        if not 50<=grams<=5000:raise ValueError('Ungültiges Rollengewicht: '+sku)
+        price_rows=[]
+        for row in lines[max(0,i-1):min(end,i+8)]:
+            hit=re.search(r'(?<!\S)(\d{1,3})\s+€\s*\d',row)
+            amounts=re.findall(r'€\s*(\d{1,6}[.,]\d{2})',row)
+            if hit and len(amounts) in (3,4):
+                qty=int(hit.group(1));values=[money_to_cents(a) for a in amounts]
+                if 1<=qty<=500 and qty*values[0]-(values[1] if len(values)==4 else 0)==values[-1]:
+                    price_rows.append((qty,values[-1]))
+        if len(price_rows)!=1:raise ValueError('Menge oder rabattierter Positionspreis nicht eindeutig: '+sku)
+        quantity,gross_cents=price_rows[0]
+        key=invoice_source_key(material,code)
+        saved=db.execute('SELECT a.filament_id FROM pp_invoice_aliases a JOIN filament_spools f ON f.id=a.filament_id WHERE a.source_key=?',(key,)).fetchone()
+        match,_=suggest_matches(db,{'brand':'Bambu Lab','material':material,'color':color,'manufacturer_code':code})
+        items.append({'sku':sku,'material':material,'color':color,'manufacturer_code':code,'grams':grams,'quantity':quantity,'gross_cents':gross_cents,
+                      'filament_id':saved['filament_id'] if saved else match['id'] if match else None,'learned':bool(saved)})
+    if not items:raise ValueError('Keine Filamentpositionen gefunden.')
+    return {'reference':reference,'order_reference':order_reference,'ordered_on':ordered_on,'items':items,'excluded':excluded}
+
+def invoice_overview(db):
+    invoice_schema(db)
+    imports=[]
+    for row in db.execute('SELECT reference,ordered_on,lines_json FROM pp_invoice_imports ORDER BY created DESC LIMIT 100'):
+        lines=json.loads(row['lines_json'])
+        imports.append({'reference':row['reference'],'ordered_on':row['ordered_on'],'booked':sum(x['quantity'] for x in lines),'total_cents':sum(x['gross_cents'] for x in lines)})
+    return {'aliases':[dict(r) for r in db.execute('SELECT a.*,f.color AS target_color,f.internal_code FROM pp_invoice_aliases a JOIN filament_spools f ON f.id=a.filament_id ORDER BY a.color')],'imports':imports}
+
+def invoice_book(db,data,create_filament):
+    invoice_schema(db)
+    reference=label(data.get('reference'),100,'Rechnungsnummer',True).upper()
+    order_reference=label(data.get('order_reference'),100,'Bestellnummer',True).upper()
+    fingerprint=label(data.get('fingerprint'),64,'PDF-Kennung',True)
+    if not re.fullmatch(r'[A-Z0-9-]{5,100}',reference) or not re.fullmatch(r'[A-Z0-9-]{5,100}',order_reference) or not re.fullmatch(r'[a-f0-9]{64}',fingerprint):
+        raise ValueError('Ungültige Rechnungskennung.')
+    ordered_on=label(data.get('ordered_on'),10,'Rechnungsdatum',True)
+    dt.date.fromisoformat(ordered_on)
+    if db.execute('SELECT 1 FROM pp_invoice_imports WHERE reference=? OR order_reference=? OR fingerprint=?',(reference,order_reference,fingerprint)).fetchone():
+        raise ValueError('Diese Rechnung wurde bereits eingebucht.')
+    for table in ('pp_filament_orders','pp_mail_purchase_lines'):
+        if db.execute("SELECT 1 FROM "+table+" WHERE UPPER(reference) IN (?,?) AND LOWER(vendor) LIKE '%bambu%'",(reference,order_reference)).fetchone():
+            raise ValueError('Bestellung bereits vorhanden. Bitte bisherigen Wareneingang prüfen.')
+    entries=data.get('items')
+    if not isinstance(entries,list) or not 1<=len(entries)<=100 or data.get('received') is not True:
+        raise ValueError('Bitte tatsächlichen Wareneingang bestätigen.')
+    total=0;booked=0;history=[];bindings={}
+    for i,line in enumerate(entries):
+        if line.get('skip') is True:continue
+        material=label(line.get('material'),45,'Material',True)
+        color=label(line.get('color'),70,'Farbe',True)
+        sku=label(line.get('sku'),70,'SKU',True)
+        code=label(line.get('manufacturer_code'),24,'Farbcode',True)
+        if not re.fullmatch(r'\d{4,6}',code):raise ValueError('Ungültiger Farbcode.')
+        source_key=invoice_source_key(material,code)
+        qty=num(line.get('quantity'),1,500,'Rollen')
+        price=num(line.get('gross_cents'),0,500000*qty,'Positionspreis')
+        grams=num(line.get('grams'),50,5000,'Gramm')
+        if line.get('new') is True:
+            product=line.get('new_product')
+            if not isinstance(product,dict):raise ValueError('Neue Farbe fehlt.')
+            if source_key in bindings:
+                fid=bindings[source_key]
+            else:
+                fid=create_filament({'action':'save','brand':'Bambu Lab','material':material,
+                  'color':label(product.get('color'),70,'Interner Farbname',True),'manufacturer_code':code,
+                  'color_hex':product.get('color_hex','#808080'),'spool_g':grams,'stock_qty':0,'open_qty':0,
+                  'internal_code':product.get('internal_code') or 'I-AUTO','price':'','purchase_url':''},transaction=db)
+        else:
+            fid=num(line.get('filament_id'),1,999999999,'Filament-Zuordnung')
+        target=db.execute('SELECT * FROM filament_spools WHERE id=?',(fid,)).fetchone()
+        if not target:raise ValueError('Zugeordnete Farbe nicht vorhanden.')
+        if int(target['spool_g'] or 1000)!=grams:raise ValueError('Rollengewicht stimmt nicht mit '+target['color']+' überein.')
+        if source_key in bindings and bindings[source_key]!=fid:raise ValueError('Dieselbe Herstellerfarbe wurde unterschiedlich zugeordnet.')
+        bindings[source_key]=fid
+        request_key='invoice_'+hashlib.sha256((reference+':'+str(i)).encode()).hexdigest()
+        quick_book(db,{'filament_id':fid,'quantity':qty,'total_price_cents':price,'vendor':'Bambu Lab','request_key':request_key})
+        db.execute("""INSERT INTO pp_invoice_aliases VALUES(?,?,?,?,?)
+          ON CONFLICT(source_key) DO UPDATE SET material=excluded.material,color=excluded.color,sku=excluded.sku,filament_id=excluded.filament_id""",(source_key,material,color,sku,fid))
+        booked+=qty;total+=price
+        history.append({'sku':sku,'filament_id':fid,'quantity':qty,'gross_cents':price,'request_key':request_key})
+    if not booked:raise ValueError('Keine Rollen ausgewählt.')
+    db.execute('INSERT INTO pp_invoice_imports VALUES(?,?,?,?,?,?)',(reference,order_reference,ordered_on,fingerprint,int(time.time()),json.dumps(history)))
+    return {'booked':booked,'total_cents':total}
+
+def invoice_alias_change(db,data):
+    invoice_schema(db)
+    key=label(data.get('source_key'),100,'Zuordnung',True)
+    if data.get('filament_id') is None:
+        db.execute('DELETE FROM pp_invoice_aliases WHERE source_key=?',(key,))
+    else:
+        fid=num(data.get('filament_id'),1,999999999,'Filament')
+        if not db.execute('SELECT 1 FROM filament_spools WHERE id=?',(fid,)).fetchone():raise ValueError('Farbe nicht vorhanden.')
+        if not db.execute('UPDATE pp_invoice_aliases SET filament_id=? WHERE source_key=?',(fid,key)).rowcount:raise ValueError('Zuordnung nicht vorhanden.')
+    return invoice_overview(db)
+
+def correct_quick_price(db,data):
+    """Correct a receipt and replay its continuous moving-average chain without stock changes."""
+    invoice_schema(db)
+    rid=num(data.get('receipt_id'),1,999999999,'Buchung')
+    row=db.execute('SELECT * FROM pp_filament_quick_receipts WHERE id=?',(rid,)).fetchone()
+    if not row:raise ValueError('Buchung nicht gefunden.')
+    if db.execute('SELECT 1 FROM pp_mail_purchase_receipts WHERE request_key=?',(row['request_key'],)).fetchone():
+        raise ValueError('Diese Buchung gehört zu einer alten Bestellposition. Bitte dort korrigieren.')
+    old=row['total_price_cents'] if row['total_price_cents'] is not None else row['quantity']*row['unit_price_cents']
+    expected=num(data.get('expected_total_cents'),0,500000*row['quantity'],'Bisheriger Preis')
+    if old!=expected:raise ValueError('Preis wurde inzwischen geändert. Bitte neu öffnen.')
+    price=num(data.get('total_price_cents'),0,500000*row['quantity'],'Neuer Gesamtpreis')
+    later=list(db.execute('SELECT * FROM pp_filament_quick_receipts WHERE filament_id=? AND id>=? ORDER BY id',(row['filament_id'],rid)))
+    spool=db.execute('SELECT price_cents FROM filament_spools WHERE id=?',(row['filament_id'],)).fetchone()
+    # Do not silently overwrite an unrelated manual or legacy price adjustment.
+    if not spool or spool['price_cents']!=later[-1]['new_gld_cents'] or any(b['previous_gld_cents']!=a['new_gld_cents'] for a,b in zip(later,later[1:])):
+        raise ValueError('Späterer manueller Preiswechsel unterbricht die GLD-Kette. Keine Änderung durchgeführt.')
+    if db.execute('SELECT 1 FROM pp_filament_cost_history WHERE filament_id=? AND created>=? LIMIT 1',(row['filament_id'],row['created'])).fetchone():
+        raise ValueError('Späterer alter Wareneingang vorhanden. Keine Änderung durchgeführt.')
+    prior=row['previous_gld_cents']
+    for entry in later:
+        qty=entry['quantity']
+        total=price if entry['id']==rid else (entry['total_price_cents'] if entry['total_price_cents'] is not None else qty*entry['unit_price_cents'])
+        weight=entry['previous_full_qty'] if prior is not None else 0
+        avg=(weight*(prior or 0)+total+(weight+qty)//2)//(weight+qty)
+        db.execute('UPDATE pp_filament_quick_receipts SET unit_price_cents=?,total_price_cents=?,previous_gld_cents=?,new_gld_cents=? WHERE id=?',((total+qty//2)//qty,total,prior,avg,entry['id']))
+        prior=avg
+    db.execute('UPDATE filament_spools SET price_cents=?,updated=? WHERE id=?',(prior,int(time.time()),row['filament_id']))
+    db.execute('INSERT INTO pp_quick_price_corrections(receipt_id,old_cents,new_cents,created) VALUES(?,?,?,?)',(rid,old,price,int(time.time())))
+    if row['request_key'].startswith('invoice_'):
+        for inv in db.execute('SELECT reference,lines_json FROM pp_invoice_imports').fetchall():
+            lines=json.loads(inv['lines_json']);changed=False
+            for line in lines:
+                if line.get('request_key')==row['request_key']:
+                    line['gross_cents']=price;changed=True
+            if changed:db.execute('UPDATE pp_invoice_imports SET lines_json=? WHERE reference=?',(json.dumps(lines),inv['reference']))
+    return {'gld_cents':prior}

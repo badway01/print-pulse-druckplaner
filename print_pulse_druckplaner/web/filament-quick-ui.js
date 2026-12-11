@@ -7,7 +7,7 @@
  const filaments=()=>filamentData?.filaments||[];
  let submitting=false,requestKey='',resumeNewColor=false,returnToRoll=null,scanCode='',scanReader=null,scanGeneration=0,scanLibrary=null,scanBusy=false,scanExpectedId=null;
 
- let mailOffers=[],mailSelected=null,mailGeneration=0,gmailGeneration=0,gmailBusy=false,newProduct=false;
+ let mailOffers=[],mailSelected=null,mailGeneration=0,newProduct=false;
  const money=c=>c==null?'Preis unbekannt':(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
  function euroCents(raw){
   const value=String(raw||'').trim().replace(/€/g,'').replace(/\s/g,'');
@@ -117,7 +117,7 @@
    $('filament-rolls').close();
   }else returnToRoll=null;
   refillOptions(preferredId);
-  form.reset();showVendor();$('material-invoice-status').textContent='';clearInvoicePreview();$('material-gmail-status').textContent='';gmailGeneration++;
+  form.reset();showVendor();$('material-invoice-status').textContent='';clearInvoicePreview();
   $('filament-quick-quantity').value='1';
   $('filament-quick-price').value='';
   $('filament-quick-id').value=preferredId!=null?String(preferredId):'';
@@ -128,13 +128,13 @@
   if(!dlg.open)dlg.showModal();
   // Load the bundled scanner while the user is positioning the camera.
   loadScanner().catch(()=>{});
-  refreshMailOffers();if(preferredId!=null)searchMaterialGmail(false);
+  refreshMailOffers();
   if(preferredId!=null)$('filament-quick-quantity').focus();
   else $('material-scan-start').focus();
  }
  function close(){
   if(submitting)return;
-  gmailGeneration++;clearInvoicePreview();stopScan();dlg.close();viewError('');
+  clearInvoicePreview();stopScan();dlg.close();viewError('');
  }
  $('filament-quick-close').addEventListener('click',close);
  $('filament-quick-top').addEventListener('click',()=>open());
@@ -142,7 +142,7 @@
   open(Number($('filament-rolls').dataset.filamentId));
  });
  for(const name of ['filament-quick-id','filament-quick-quantity','filament-quick-price']){
-  $(name).addEventListener(name==='filament-quick-id'?'change':'input',()=>{if(name==='filament-quick-id'&&scanExpectedId!=null&&Number($(name).value)!==scanExpectedId){scanCode='';scanExpectedId=null;scanStatus('Andere Farbe ausgewählt. Barcode-Zuordnung aufgehoben.');}if(name==='filament-quick-id'){newProduct=false;$('quick-new-product').hidden=true;$('filament-quick-price').value='';refreshMailOffers();searchMaterialGmail(false);}preview();});
+  $(name).addEventListener(name==='filament-quick-id'?'change':'input',()=>{if(name==='filament-quick-id'&&scanExpectedId!=null&&Number($(name).value)!==scanExpectedId){scanCode='';scanExpectedId=null;scanStatus('Andere Farbe ausgewählt. Barcode-Zuordnung aufgehoben.');}if(name==='filament-quick-id'){newProduct=false;$('quick-new-product').hidden=true;$('filament-quick-price').value='';refreshMailOffers();}preview();});
  }
  $('filament-quick-new-color').addEventListener('click',()=>{
   if(submitting)return;
@@ -296,52 +296,6 @@
    }else throw Error('Bitte PDF oder Bild auswählen.');
   }catch(e){status.textContent=e.message||'Datei nicht lesbar.';}
  });
- async function gmailStatus(){
-  try{
-   const status=await api('filament-gmail-status');
-   $('material-gmail-configured').textContent=status.configured.length?'Verbunden: '+status.configured.map(s=>'Konto '+s).join(', '):'Noch kein Konto verbunden.';
-   $('material-gmail-open').textContent=status.configured.length?'Gmail-Konten':'Gmail verbinden';
-   return status.configured;
-  }catch{return [];}
- }
- $('material-gmail-open').addEventListener('click',()=>{$('material-gmail-form').reset();$('material-gmail-config-status').textContent='';gmailStatus();$('material-gmail-dialog').showModal();});
- $('material-gmail-form').addEventListener('submit',async e=>{
-  e.preventDefault();const button=$('material-gmail-save'),status=$('material-gmail-config-status');
-  if(button.disabled)return;
-  if(!window.isSecureContext){status.textContent='Bitte Home Assistant über eine sichere HTTPS-Verbindung öffnen, bevor du OAuth-Zugangsdaten eingibst.';return;}
-  button.disabled=true;status.textContent='Google-Freigabe wird geprüft …';
-  try{
-   await api('filament-gmail-settings',{action:'save',slot:$('material-gmail-slot').value,client_id:$('material-gmail-client').value.trim(),client_secret:$('material-gmail-secret').value.trim(),refresh_token:$('material-gmail-refresh').value.trim()});
-   $('material-gmail-client').value='';$('material-gmail-secret').value='';$('material-gmail-refresh').value='';status.textContent='Konto verbunden. Nur Lesezugriff.';
-   await gmailStatus();
-  }catch(e){status.textContent=e.message||'Verbindung fehlgeschlagen.';}finally{button.disabled=false;}
- });
- $('material-gmail-delete').addEventListener('click',async()=>{
-  const status=$('material-gmail-config-status');
-  try{await api('filament-gmail-settings',{action:'delete',slot:$('material-gmail-slot').value});status.textContent='Lokale Verbindung entfernt. Importierte Bestellungen bleiben erhalten.';gmailStatus();}
-  catch(e){status.textContent=e.message||'Verbindung konnte nicht entfernt werden.';}
- });
- $('material-gmail-dialog').addEventListener('close',()=>{$('material-gmail-client').value='';$('material-gmail-secret').value='';$('material-gmail-refresh').value='';});
- async function searchMaterialGmail(force){
-  const f=current(),gen=++gmailGeneration,status=$('material-gmail-status');
-  if(!f){if(force)status.textContent=newProduct?'Für neue Farben bitte zunächst den tatsächlichen Gesamtpreis angeben.':'Bitte zuerst ein Filament auswählen.';return;}
-  if(gmailBusy){status.textContent='Eine Gmail-Suche läuft bereits.';return;}
-  gmailBusy=true;
-  try{
-   const configured=await gmailStatus();
-   if(gen!==gmailGeneration||!dlg.open)return;
-   if(!configured.length){if(force)status.textContent='Gmail ist noch nicht verbunden. Alternativ Bestelldaten importieren.';return;}
-   status.textContent='Gmail-Bestellungen werden geprüft …';
-   const result=await api('filament-gmail-sync',{id:f.id,force:!!force});
-   if(gen!==gmailGeneration||!dlg.open||current()?.id!==f.id)return;
-   if(result.busy){status.textContent='Eine andere Gmail-Suche läuft bereits.';return;}
-   status.textContent=(result.cached?'Letzte Suche: ':'Gmail: ')+result.imported+' neue Positionen · '+result.review+' nicht eindeutig'+(result.errors?' · '+result.errors+' Konto-Verbindungsfehler':'')+'. Bestand unverändert.';
-   if(!mailSelected)await refreshMailOffers();
-  }catch(e){if(gen===gmailGeneration)status.textContent=e.message||'Gmail-Suche nicht verfügbar.';}
-  finally{gmailBusy=false;}
- }
- $('material-gmail-search').addEventListener('click',()=>searchMaterialGmail(true));
-
  function scanStatus(message){$('material-scan-status').textContent=message;}
  function stopScan(){
   scanGeneration++;
@@ -377,7 +331,7 @@
     refillOptions(result.filament_id);
     $('filament-quick-id').value=String(result.filament_id);
     scanStatus('Erkannt: '+(current()?.color||'Filament')+' · Barcode wird bei Buchung gespeichert.');
-    refreshMailOffers();searchMaterialGmail(false);preview();$('filament-quick-quantity').focus();
+    refreshMailOffers();preview();$('filament-quick-quantity').focus();
    }else if(result.product){
     productMode(result.product);
     scanStatus('Neue Farbe erkannt. Anzahl und Gesamtpreis eingeben. Die Farbe wird beim Einbuchen automatisch angelegt.');

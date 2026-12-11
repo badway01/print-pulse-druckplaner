@@ -1666,7 +1666,6 @@ function setMaterialView(value){
 }
 window.ppSetMaterialView=setMaterialView;
 for(const b of document.querySelectorAll('[data-filament-view]'))b.addEventListener('click',()=>setMaterialView(b.dataset.filamentView));
-$('material-gmail-settings-open').addEventListener('click',()=>$('material-gmail-open').click());
 $('filament-sort').addEventListener('change',event=>{filamentSort=event.target.value;try{localStorage.setItem('pp-filament-sort',filamentSort);}catch{}renderFilaments();});
 $('filament-add').addEventListener('click',()=>openFilamentEditor(null));
 $('filament-search').addEventListener('input',renderFilaments);
@@ -1818,7 +1817,7 @@ async function loadMaterialDetail(){
   const metrics=[['Volle Rollen',f.stock_qty+' · '+kg+' kg'],['Angebrochen',String(f.open_qty)],['Verdruckt (Bambu)',d.history_start==null?'Keine Daten':Number(d.grams).toLocaleString('de-DE')+' g'],['Druckaufträge',d.history_start==null?'Keine Daten':String(d.jobs)],['Lagerwert (voll)',f.price_cents==null?'Keine Daten':money(f.price_cents*f.stock_qty)],['Reichweite',(filamentData?.filaments||[]).find(x=>x.id===f.id)?.bambu_reach_days!=null?'ca. '+Number((filamentData.filaments.find(x=>x.id===f.id)).bambu_reach_days).toLocaleString('de-DE')+' Tage':'Keine Prognose']];
   const prices=[['Letzter Einkauf',money(d.price_last_cents)],['Ø Einkauf',money(d.price_average_cents)],['Günstigster',money(d.price_min_cents)],['Teuerster',money(d.price_max_cents)]];
   const tiles=arr=>'<div class="material-detail-grid">'+arr.map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join('')+'</div>';
-  box.innerHTML='<div class="material-detail-heading"><svg class="material-detail-swatch" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#353638"/><circle cx="32" cy="32" r="25" fill="'+esc(/^#[0-9a-f]{6}$/i.test(f.color_hex)?f.color_hex:'#888888')+'"/><circle cx="32" cy="32" r="10" fill="#353638"/><circle cx="32" cy="32" r="5" fill="#aaa"/></svg><div><h3>'+esc(f.color)+'</h3><p>'+esc([f.brand,f.material,f.internal_code].filter(Boolean).join(' · '))+'</p><p class="hint">'+esc([f.color_hex,f.manufacturer_code?'Hersteller '+f.manufacturer_code:''].filter(Boolean).join(' · '))+'</p></div></div>'+tiles(metrics)+'<p class="hint">Druckdaten aus eindeutig zugeordneten erfolgreichen Bambu-Aufträgen. Reichweite ist eine Schätzung, offene Rollen zu 50 %.</p><h3>Preisentwicklung</h3>'+tiles(prices)+materialDetailChart(d.history)+'<h3>Händlervergleich</h3>'+(d.vendors.length?d.vendors.map(v=>'<div class="material-detail-row"><span>'+esc(v.vendor)+' · '+v.quantity+' Rollen</span><b>'+esc(money(v.average_cents))+' Ø</b></div>').join(''):'<p class="hint">Noch keine dokumentierten Einkäufe.</p>')+'<h3>Einkaufshistorie ('+d.history_count+')</h3>'+(d.history.length?d.history.map(h=>'<div class="material-detail-row"><span>'+esc(h.vendor||'Händler nicht erfasst')+'<small>'+esc(h.ordered_on||new Date(h.created*1000).toLocaleDateString('de-DE'))+' · '+h.quantity+' Rollen</small></span><b>'+esc(money(h.total_cents))+' gesamt<small>'+esc(money(h.cents))+' je Rolle</small></b></div>').join(''):'<p class="hint">Noch keine Einkäufe im Zeitraum.</p>')+'<h3>Meistgedruckte Modelle</h3>'+materialDetailRows(d.models)+'<h3>Drucker</h3>'+materialDetailRows(d.printers)+'<h3>Erfahrungen und Notizen</h3><p class="material-detail-notes">'+esc(f.notes||'Noch keine Notizen. Über Bearbeiten ergänzen.')+'</p>';
+  box.innerHTML='<div class="material-detail-heading"><svg class="material-detail-swatch" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#353638"/><circle cx="32" cy="32" r="25" fill="'+esc(/^#[0-9a-f]{6}$/i.test(f.color_hex)?f.color_hex:'#888888')+'"/><circle cx="32" cy="32" r="10" fill="#353638"/><circle cx="32" cy="32" r="5" fill="#aaa"/></svg><div><h3>'+esc(f.color)+'</h3><p>'+esc([f.brand,f.material,f.internal_code].filter(Boolean).join(' · '))+'</p><p class="hint">'+esc([f.color_hex,f.manufacturer_code?'Hersteller '+f.manufacturer_code:''].filter(Boolean).join(' · '))+'</p></div></div>'+tiles(metrics)+'<p class="hint">Druckdaten aus eindeutig zugeordneten erfolgreichen Bambu-Aufträgen. Reichweite ist eine Schätzung, offene Rollen zu 50 %.</p><h3>Preisentwicklung</h3>'+tiles(prices)+materialDetailChart(d.history)+'<h3>Händlervergleich</h3>'+(d.vendors.length?d.vendors.map(v=>'<div class="material-detail-row"><span>'+esc(v.vendor)+' · '+v.quantity+' Rollen</span><b>'+esc(money(v.average_cents))+' Ø</b></div>').join(''):'<p class="hint">Noch keine dokumentierten Einkäufe.</p>')+'<h3>Einkaufshistorie ('+d.history_count+')</h3>'+(d.history.length?d.history.map(h=>'<div class="material-detail-row"><span>'+esc(h.vendor||'Händler nicht erfasst')+'<small>'+esc(h.ordered_on||new Date(h.created*1000).toLocaleDateString('de-DE'))+' · '+h.quantity+' Rollen</small></span><b>'+esc(money(h.total_cents))+' gesamt<small>'+esc(money(h.cents))+' je Rolle</small>'+(h.editable_receipt_id?'<button type="button" class="secondary small" data-price-correct="'+Number(h.editable_receipt_id)+'" data-price-old="'+Number(h.total_cents)+'">Preis bearbeiten</button>':'')+'</b></div>').join(''):'<p class="hint">Noch keine Einkäufe im Zeitraum.</p>')+'<h3>Meistgedruckte Modelle</h3>'+materialDetailRows(d.models)+'<h3>Drucker</h3>'+materialDetailRows(d.printers)+'<h3>Erfahrungen und Notizen</h3><p class="material-detail-notes">'+esc(f.notes||'Noch keine Notizen. Über Bearbeiten ergänzen.')+'</p>';
  }catch(e){if(gen===materialDetailGeneration)box.textContent=e.message||'Statistik nicht verfügbar.';}
 }
 document.addEventListener('click',e=>{
@@ -3355,3 +3354,22 @@ load(true);loadPrintTools();loadPrinters();setInterval(()=>{if(workspace!=='test
 setInterval(()=>{if(['printers','production','queue'].includes(workspace)&&!document.hidden)loadPrinters();},20000);
 setInterval(refreshShippingDay,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshShippingDay();if(workspace==='test-management')window.ppTestManagement?.enter();else load(false);if(themeMode==='auto')updateAutomaticTheme();}});
+
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-price-correct]');if(!b)return;
+ const dialog=document.getElementById('purchase-price-dialog'),form=document.getElementById('purchase-price-form');
+ form.dataset.receipt=b.dataset.priceCorrect;form.dataset.old=b.dataset.priceOld;
+ document.getElementById('purchase-price-value').value=(Number(b.dataset.priceOld)/100).toFixed(2).replace('.',',');
+ document.getElementById('purchase-price-status').textContent='';dialog.showModal();
+});
+document.getElementById('purchase-price-form').addEventListener('submit',async e=>{
+ e.preventDefault();const f=e.currentTarget,button=document.getElementById('purchase-price-save'),status=document.getElementById('purchase-price-status');
+ if(button.disabled)return;const raw=document.getElementById('purchase-price-value').value.trim().replace(',','.');
+ if(!/^\d{1,7}(?:\.\d{1,2})?$/.test(raw)){status.textContent='Bitte Gesamtpreis in Euro eingeben.';return;}
+ button.disabled=true;
+ try{
+  await api('filament-price-correct',{receipt_id:Number(f.dataset.receipt),expected_total_cents:Number(f.dataset.old),total_price_cents:Math.round(Number(raw)*100)});
+  document.getElementById('purchase-price-dialog').close();
+  filamentData=await api('filaments');renderFilaments();window.ppFilamentStats?.refresh?.(true);await loadMaterialDetail();flash('Einkaufspreis korrigiert. Bestand unverändert.');
+ }catch(ex){status.textContent=ex.message||'Korrektur fehlgeschlagen.';}finally{button.disabled=false;}
+});

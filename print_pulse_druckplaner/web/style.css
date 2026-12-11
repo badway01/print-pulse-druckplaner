@@ -4375,3 +4375,14 @@ html[data-theme="dark"] .material-detail-hint{color:#87d8a4!important}
 #filament-shell>.filament-head-buttons #filament-add{flex:0 0 auto;min-height:44px}
 #filament-quick-top svg,.material-nav svg{width:18px;height:18px;flex:none}
 @media(max-width:760px){.material-nav button{gap:4px}.material-nav svg{width:19px;height:19px}.material-nav small{line-height:1}.material-nav button{min-height:62px}#filament-shell>.filament-head-buttons{margin-bottom:12px}}
+
+#invoice-import-dialog{width:min(640px,95vw);max-height:90dvh;overflow:auto}
+.invoice-line{display:grid;gap:8px;padding:12px;margin:10px 0;border:1px solid currentColor;border-radius:12px}
+.invoice-line small{overflow-wrap:anywhere}
+.invoice-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.invoice-fields[hidden]{display:none}
+.invoice-picker{display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;align-items:center}
+.invoice-picker input{grid-column:1/-1}
+.invoice-picker select{min-width:0;width:100%;min-height:44px}
+.invoice-swatch{display:block;width:26px;height:26px;border:1px solid currentColor;border-radius:6px}
+.invoice-total{font-weight:700;font-size:1.1rem}
