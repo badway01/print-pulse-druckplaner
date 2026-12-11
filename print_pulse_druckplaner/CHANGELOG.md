@@ -1,4 +1,4 @@
-## Nächstes Update – Rechnungsübersicht und sichtbare Speicherbestätigung
+## 0.14.66 – Rechnungsübersicht und sichtbare Speicherbestätigung
 
 - Rechnungshistorie als Einstieg mit Importzeit, gespeicherten Bestelldaten und offenen Zuordnungen; bestehende Rechnungen direkt öffnen.
 - Sichtbare Lade-, Erfolgs- und Fehlermeldungen direkt am feststehenden Speicherbutton, Rückkehr zur Übersicht und Schutz vor ungespeicherten Änderungen.
