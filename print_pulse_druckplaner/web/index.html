@@ -261,6 +261,12 @@
  <div class="audit-head"><h3>Letzte Buchungen</h3><button type="button" class="secondary small" id="audit-refresh">Aktualisieren</button></div>
  <div id="audit-rows" class="audit-rows" aria-live="polite"><p class="hint">Zum Laden aufklappen.</p></div>
  <div class="audit-backup">
+  <h3>Print &amp; Pulse Lager-App</h3>
+  <p class="hint">Nur Filamentdaten und relevante Verbrauchs-/Auftragsdaten, ohne Originalrechnungen, 3MF-Dateien, Etsy-Zugangsdaten oder Kundenadressen. Die Exportdatei bleibt vertraulich.</p>
+  <a id="lager-export-download" href="api/lager-export" class="secondary backup-download" download>Filamentlager exportieren</a>
+  <p class="hint">Optional: regelmäßigen Prognose-Abgleich über den vorhandenen lokalen Netzwerkordner share/print-pulse aktivieren. Zugriff auf die Freigabe auf eigene Geräte beschränken.</p>
+  <button type="button" class="secondary" id="lager-sync-toggle">Abgleich aktivieren</button>
+  <p id="lager-sync-message" class="hint" role="status"></p>
   <h3>Komplette Sicherung</h3>
   <p class="hint">SQLite-Datenbank einschließlich Beständen, Etsy-Einstellungen und Buchungsprotokoll sowie sämtliche Master-3MF-Dateien. Vor dem Download wird das Archiv überprüft und testweise in einen getrennten Ordner wiederhergestellt.</p>
   <a id="backup-download" href="api/backup" class="secondary backup-download" download>Sicherung als ZIP herunterladen</a>

@@ -83,6 +83,11 @@ bambu_history=importlib.util.module_from_spec(_bambu_spec)
 _bambu_spec.loader.exec_module(bambu_history)
 
 tablet_monitor.power_monitor = power_monitor
+# Isolated read-only bridge to the locally hosted inventory app.
+import importlib.util as _transfer_import
+_transfer_spec=_transfer_import.spec_from_file_location('pp_lager_transfer',Path(__file__).with_name('lager_transfer.py'))
+lager_transfer=_transfer_import.module_from_spec(_transfer_spec)
+_transfer_spec.loader.exec_module(lager_transfer)
 
 ROOT = Path(__file__).resolve().parent
 APP_VERSION = os.environ.get('PP_VERSION') or '0.14.68'
@@ -151,6 +156,8 @@ def record_rate_limit(headers):
         put_cfg(db,'etsy_rate_limit_until',until)
     return until
 
+LAGER_SYNC_FILE=Path(os.environ.get("PP_LAGER_SYNC_FILE","/share/print-pulse/lager-sync.sqlite3"))
+LAGER_SYNC_LOCK=threading.Lock()
 INGRESS_PEER = "172.30.32.2"
 log = logging.getLogger("print-pulse-lager")
 logging.basicConfig(level=logging.INFO)
@@ -3975,6 +3982,33 @@ def max_ingress_post_body(path):
     return 60000
 
 
+
+def lager_sync_status():
+    with connect() as db: enabled=cfg(db,'lager_sync_enabled','0')=='1'
+    return {'enabled':enabled,'available':LAGER_SYNC_FILE.is_file(),'modified':int(LAGER_SYNC_FILE.stat().st_mtime) if LAGER_SYNC_FILE.is_file() else 0}
+
+def lager_sync_write():
+    with LAGER_SYNC_LOCK:
+        with connect() as db: enabled=cfg(db,'lager_sync_enabled','0')=='1'
+        if enabled:lager_transfer.export_snapshot(connect,LAGER_SYNC_FILE,False)
+
+def lager_sync_config(data):
+    enabled=data.get('enabled')
+    if type(enabled) is not bool:raise ValueError('Ungültige Synchronisationseinstellung.')
+    with LAGER_SYNC_LOCK:
+        if enabled:
+            # Write once successfully before committing the opt-in.
+            lager_transfer.export_snapshot(connect,LAGER_SYNC_FILE,False)
+        with connect() as db:put_cfg(db,'lager_sync_enabled','1' if enabled else '0')
+        if not enabled:LAGER_SYNC_FILE.unlink(missing_ok=True)
+    return lager_sync_status()
+
+def periodic_lager_sync():
+    while True:
+        try:lager_sync_write()
+        except (OSError,ValueError,sqlite3.Error):log.warning('Lager-Abgleichdatei derzeit nicht verfügbar.')
+        time.sleep(600)
+
 class Handler(BaseHTTPRequestHandler):
     server_version='PrintPulseLager/0.1'
 
@@ -4094,6 +4128,26 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200,{'events':result})
             except (ValueError,sqlite3.Error):
                 return self.send(400,{'error':'Buchungsprotokoll konnte nicht geladen werden.'})
+        if path=='/api/lager-sync':return self.send(200,lager_sync_status())
+        if path=='/api/lager-export':
+            try:
+                with tempfile.TemporaryDirectory(prefix='pp-lager-') as scratch:
+                    archive=Path(scratch)/'Print-Pulse-Lagerexport.zip'
+                    lager_transfer.export_snapshot(connect,archive,True)
+                    self.connection.settimeout(120)
+                    self.send_response(200)
+                    self.send_header('Content-Type','application/zip')
+                    self.send_header('Content-Length',str(archive.stat().st_size))
+                    self.send_header('Content-Disposition','attachment; filename="Print-Pulse-Lagerexport.zip"')
+                    self.send_header('Cache-Control','no-store')
+                    self.send_header('X-Content-Type-Options','nosniff')
+                    self.end_headers()
+                    with archive.open('rb') as stream:
+                        while block:=stream.read(1024*1024):self.wfile.write(block)
+                return
+            except (OSError,ValueError,sqlite3.Error):
+                log.warning('Lagerexport fehlgeschlagen.')
+                return self.send(503,{'error':'Lagerexport derzeit nicht möglich. Bitte App-Protokoll prüfen.'})
         if path=='/api/backup':
             try:
                 with tempfile.TemporaryDirectory(prefix='pp-backup-') as scratch:
@@ -4611,6 +4665,7 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(length))
             if not isinstance(data,dict): raise ValueError('JSON-Objekt erforderlich.')
             path=urllib.parse.urlsplit(self.path).path
+            if path=='/api/lager-sync':return self.send(200,lager_sync_config(data))
             if path=='/api/revenue-cockpit':
                 return self.send(200,configure_revenue_cockpit(data))
             if path=='/api/local-order':
@@ -5322,6 +5377,7 @@ if __name__=='__main__':
         db.execute('BEGIN IMMEDIATE')
         tablet_monitor.migrate_local_farm_status(db,cfg,put_cfg)
     migrate_h2d_no1()
+    threading.Thread(target=periodic_lager_sync,daemon=True).start()
     threading.Thread(target=periodic_sync,daemon=True).start()
     threading.Thread(target=periodic_bambu_history,daemon=True).start()
     threading.Thread(target=farm_poll_loop,daemon=True).start()

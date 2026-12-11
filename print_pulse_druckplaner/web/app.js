@@ -3373,3 +3373,27 @@ document.getElementById('purchase-price-form').addEventListener('submit',async e
   filamentData=await api('filaments');renderFilaments();window.ppFilamentStats?.refresh?.(true);await loadMaterialDetail();flash('Einkaufspreis korrigiert. Bestand unverändert.');
  }catch(ex){status.textContent=ex.message||'Korrektur fehlgeschlagen.';}finally{button.disabled=false;}
 });
+
+
+// Optional inventory bridge. No additional Etsy or Bambu calls.
+let lagerSyncEnabled=false;
+const lagerSyncButton=$('lager-sync-toggle');
+async function loadLagerSync(){
+ if(!lagerSyncButton)return;
+ try{
+  const result=await api('lager-sync');
+  lagerSyncEnabled=result.enabled;
+  lagerSyncButton.textContent=result.enabled?'Abgleich deaktivieren':'Abgleich aktivieren';
+  $('lager-sync-message').textContent=result.enabled?(result.available?'Aktiv · letzter Export: '+new Date(result.modified*1000).toLocaleString('de-DE'):'Aktiv · Datei noch nicht vorhanden'):'Nicht aktiv';
+ }catch(e){$('lager-sync-message').textContent=e.message;}
+}
+if(lagerSyncButton){
+ $('audit-panel').addEventListener('toggle',()=>{if($('audit-panel').open)loadLagerSync();});
+ lagerSyncButton.addEventListener('click',async()=>{
+  lagerSyncButton.disabled=true;
+  $('lager-sync-message').textContent='Synchronisationsdatei wird verarbeitet …';
+  try{await api('lager-sync',{enabled:!lagerSyncEnabled});await loadLagerSync();}
+  catch(e){$('lager-sync-message').textContent=e.message;}
+  finally{lagerSyncButton.disabled=false;}
+ });
+}
