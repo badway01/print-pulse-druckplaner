@@ -73,6 +73,7 @@ def schema(db):
         db.execute('ALTER TABLE pp_filament_quick_receipts ADD COLUMN total_price_cents INTEGER')
     if 'vendor' not in {r[1] for r in db.execute('PRAGMA table_info(pp_filament_quick_receipts)')}:
         db.execute("ALTER TABLE pp_filament_quick_receipts ADD COLUMN vendor TEXT NOT NULL DEFAULT ''")
+    invoice_document_schema(db)
 
 
 
@@ -190,6 +191,8 @@ def mail_import_position(db,data):
     return {'imported':1,'duplicate':False,'quantity':quantity}
 
 def mail_matches(line,spool):
+    if 'invoice_filament_id' in line.keys() and line['invoice_filament_id'] is not None:
+        return line['invoice_filament_id']==spool['id'] and line['grams']==spool['spool_g']
     if brand_key(line['brand'])!=brand_key(spool['brand']) or material_key(line['material'])!=material_key(spool['material']): return False
     if line['grams']!=spool['spool_g']: return False
     if line['manufacturer_code'] and spool['manufacturer_code']:
@@ -1108,3 +1111,235 @@ def correct_quick_price(db,data):
                     line['gross_cents']=price;changed=True
             if changed:db.execute('UPDATE pp_invoice_imports SET lines_json=? WHERE reference=?',(json.dumps(lines),inv['reference']))
     return {'gld_cents':prior}
+
+
+# Document intake is deliberately separate from every stock mutation.
+def invoice_document_schema(db):
+    invoice_schema(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS pp_invoice_documents (
+      fingerprint TEXT PRIMARY KEY, pdf BLOB NOT NULL, extracted_text TEXT NOT NULL,
+      details_json TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
+      updated INTEGER NOT NULL)""")
+    if 'invoice_filament_id' not in {r[1] for r in db.execute('PRAGMA table_info(pp_mail_purchase_lines)')}:
+        db.execute('ALTER TABLE pp_mail_purchase_lines ADD COLUMN invoice_filament_id INTEGER')
+
+def document_keys(vendor,item):
+    # Learn supplier-specific SKU and manufacturer/material/color code; no fuzzy binding.
+    seller=brand_key(vendor)
+    if not seller or seller=='unbekannterhandler':return []
+    sku=label(item.get('sku',''),100,'SKU').upper()
+    material=material_key(item.get('material',''))
+    code=label(item.get('manufacturer_code',''),24,'Farbcode')
+    keys=[]
+    if sku:keys.append('sku:'+seller+':'+sku)
+    if material and code:
+        keys.append(invoice_source_key(item['material'],code) if seller=='bambulab' else 'code:'+seller+':'+material+':'+code.upper())
+    return keys
+
+def document_suggest(db,vendor,item):
+    found=set()
+    for k in document_keys(vendor,item):
+        row=db.execute('SELECT a.filament_id FROM pp_invoice_aliases a JOIN filament_spools f ON f.id=a.filament_id WHERE a.source_key=?',(k,)).fetchone()
+        if row:found.add(row[0])
+    if len(found)==1:return found.pop(),True
+    if len(found)>1:return None,False
+    if not item.get('material') or not (item.get('color') or item.get('manufacturer_code')):return None,False
+    match,_=suggest_matches(db,{'brand':item.get('brand') or vendor,**item})
+    return (match['id'] if match else None),False
+
+def parse_invoice_document(source,db):
+    """Best-effort extraction. Missing identifiers and unsupported layouts are valid drafts."""
+    invoice_document_schema(db)
+    source=source.replace('\r','').replace('\u00a0',' ')
+    vendor=detect_vendor(source)
+    if vendor=='Unbekannter Händler':vendor=''
+    def field(pattern):
+        m=re.search(pattern,source,re.I)
+        return m.group(1).strip() if m else ''
+    ref=field(r'(?:Invoice\s+Number|Rechnungsnummer|Rechnungsnr\.?)\s*[:#]?\s*([A-Z0-9][A-Z0-9./-]{2,99})')
+    order=field(r'(?:Order\s+Number|Bestellnummer|Bestellnr\.?)\s*[:#]?\s*([A-Z0-9][A-Z0-9./-]{2,99})')
+    date=field(r'(?:Invoice\s+Date|Rechnungsdatum|Bestelldatum|Order\s+Date)\s*:?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})')
+    try:
+        if '.' in date:date=dt.datetime.strptime(date,'%d.%m.%Y').date().isoformat()
+        elif date:date=dt.date.fromisoformat(date).isoformat()
+    except ValueError:date=''
+    lines=source.splitlines()
+    starts=[i for i,line in enumerate(lines) if re.search(r'\b(?:SKU|Artikelnummer|Artikel-Nr\.?|Art\.-Nr\.?|ASIN)\s*:',line,re.I)]
+    items=[]
+    for n,i in enumerate(starts[:100]):
+        end=starts[n+1] if n+1<len(starts) else len(lines)
+        segment='\n'.join(lines[i:min(end,i+14)])
+        sku=''
+        m=re.search(r'(?:SKU|Artikelnummer|Artikel-Nr\.?|Art\.-Nr\.?|ASIN)\s*:\s*([A-Z0-9][A-Z0-9._/-]*)(?:[^\n]*\n\s*(SPLFREE|SPL|REFILL)\b)?',segment,re.I)
+        if m:
+            sku=m.group(1).rstrip('-')+('-'+m.group(2) if m.group(2) else '')
+        title=next((x.strip() for x in reversed(lines[max(0,i-3):i]) if x.strip()),'')
+        title=re.split(r'\s{2,}',title)[0][:180]
+        material=''
+        mm=re.search(r'\b(?:PLA(?:\s+(?:Basic|Matte|Silk\+?|Metal|Marble|Wood|Galaxy|Sparkle|Tough|CF|Aero|Plus))?\+?|PETG(?:\s+(?:Basic|Matte|HF|CF|Translucent))?|ABS(?:-GF)?|ASA(?:-CF)?|TPU(?:\s+\d{2,3}A)?|PA(?:-CF)?|PC|PVA|HIPS|PPS|PPA)\b',title,re.I)
+        if mm:material=mm.group(0)
+        # PDF line wraps may separate the name, numeric code and slash.
+        vm=re.search(r'(?:Variant|Variante|Farbe|Color)\s*:\s*([^(\n]{1,70}?)(?:\s*\n\s*)?\s*\((\d{4,6})\)',segment,re.I)
+        color=vm.group(1).strip() if vm else ''
+        code=vm.group(2) if vm else ''
+        if not color:
+            cm=re.search(r'(?:Variant|Variante|Farbe|Color)\s*:\s*([^/\n]{1,70})',segment,re.I)
+            if cm:color=cm.group(1).strip()
+        weight=re.search(r'(\d+(?:[.,]\d+)?)\s*(kg|g)\b',segment,re.I)
+        grams=round(float(weight.group(1).replace(',','.'))*(1000 if weight.group(2).lower()=='kg' else 1)) if weight else None
+        if grams is not None and not 1<=grams<=100000:grams=None
+        candidates=[]
+        for row in lines[max(0,i-1):min(end,i+8)]:
+            hit=re.search(r'(?<!\S)(\d{1,3})\s+€\s*\d',row)
+            amounts=re.findall(r'€\s*(\d{1,6}[.,]\d{2})',row)
+            if hit and len(amounts) in (3,4):
+                qty=int(hit.group(1));values=[money_to_cents(a) for a in amounts]
+                if all(v is not None for v in values) and 1<=qty<=500 and qty*values[0]-(values[1] if len(values)==4 else 0)==values[-1]:
+                    candidates.append((qty,values[-1]))
+        qty,price=candidates[0] if len(candidates)==1 else (None,None)
+        accessory=bool(not material and re.search(r'\b(?:AMS|Hotend|Düse|Nozzle|Build Plate|Druckplatte|Extruder|Cutter|Wiper)\b',title,re.I))
+        item={'sku':sku[:100],'description':title,'brand':vendor,'material':material,'color':color[:70],
+              'manufacturer_code':code,'grams':grams,'quantity':qty,'gross_cents':price,'skip':accessory}
+        fid,learned=document_suggest(db,vendor,item) if not accessory else (None,False)
+        item.update(filament_id=fid,learned=learned)
+        items.append(item)
+    # A different invoice layout may not contain any SKU column. Preserve
+    # recognizable material lines as editable hints; do not assume price or quantity.
+    if not items and source.strip():
+        for row in lines:
+            m=re.search(r'\b(?:PLA(?:\s+(?:Basic|Matte|Silk|Plus|CF))?\+?|PETG(?:\s+(?:HF|Matte|CF))?|ABS|ASA|TPU|PA|PC)\b',row,re.I)
+            if not m or len(row.strip())<5:continue
+            item={'sku':'','description':row.strip()[:180],'brand':vendor,'material':m.group(0),
+                  'color':'','manufacturer_code':'','grams':None,'quantity':None,'gross_cents':None,
+                  'filament_id':None,'learned':False,'skip':False}
+            items.append(item)
+            if len(items)>=100:break
+    return {'vendor':vendor,'reference':ref,'order_reference':order,'ordered_on':date,'items':items,
+            'warnings':([] if items else ['Keine Positionen eindeutig erkannt. PDF bleibt gespeichert; Positionen manuell ergänzen.'])+
+                       (['Mehr als 100 Positionen erkannt. Weitere Positionen bitte separat prüfen.'] if len(starts)>100 else [])}
+
+def invoice_document_get(db,fingerprint):
+    invoice_document_schema(db)
+    row=db.execute('SELECT fingerprint,details_json,revision,extracted_text FROM pp_invoice_documents WHERE fingerprint=?',(fingerprint,)).fetchone()
+    if not row:raise ValueError('Rechnung nicht gefunden.')
+    result=json.loads(row['details_json'])
+    result.update(fingerprint=row['fingerprint'],revision=row['revision'],extracted_text=row['extracted_text'])
+    for item in result['items']:
+        oid=item.get('offer_id')
+        offer=db.execute('SELECT received FROM pp_mail_purchase_lines WHERE id=?',(oid,)).fetchone() if oid else None
+        item['received']=offer['received'] if offer else 0
+    return result
+
+def invoice_document_upload(db,pdf,source):
+    invoice_document_schema(db)
+    fingerprint=hashlib.sha256(pdf).hexdigest()
+    if db.execute('SELECT 1 FROM pp_invoice_documents WHERE fingerprint=?',(fingerprint,)).fetchone():
+        return invoice_document_get(db,fingerprint)
+    try:details=parse_invoice_document(source,db)
+    except (ValueError,TypeError,OverflowError):
+        details={'vendor':'','reference':'','order_reference':'','ordered_on':'','items':[],
+                 'warnings':['Automatische Erkennung unvollständig. PDF gespeichert; bitte manuell ergänzen.']}
+    now=int(time.time())
+    db.execute('INSERT INTO pp_invoice_documents VALUES(?,?,?,?,0,?,?)',(fingerprint,pdf,source[:200000],json.dumps(details),now,now))
+    return invoice_document_get(db,fingerprint)
+
+def invoice_document_list(db):
+    invoice_document_schema(db)
+    out=[]
+    for row in db.execute('SELECT fingerprint,details_json,revision,created FROM pp_invoice_documents ORDER BY updated DESC LIMIT 200'):
+        d=json.loads(row['details_json'])
+        out.append({'fingerprint':row['fingerprint'],'vendor':d['vendor'],'reference':d['reference'],'ordered_on':d['ordered_on'],
+                    'positions':len(d['items']),'open':sum(not i.get('skip') and not i.get('offer_id') for i in d['items']),
+                    'revision':row['revision']})
+    return out
+
+def invoice_document_save(db,data,create_filament):
+    invoice_document_schema(db)
+    fingerprint=label(data.get('fingerprint',''),64,'PDF-Kennung',True)
+    prior=invoice_document_get(db,fingerprint)
+    if num(data.get('revision'),0,999999999,'Dokumentversion')!=prior['revision']:
+        raise ValueError('Rechnung wurde inzwischen geändert. Bitte erneut öffnen.')
+    vendor=label(data.get('vendor',''),100,'Händler')
+    reference=label(data.get('reference',''),100,'Rechnungsnummer')
+    order_reference=label(data.get('order_reference',''),100,'Bestellnummer')
+    date=label(data.get('ordered_on',''),10,'Datum')
+    if date:dt.date.fromisoformat(date)
+    raw=data.get('items')
+    if not isinstance(raw,list) or len(raw)>100:raise ValueError('Maximal 100 Positionen.')
+    olditems=prior['items']
+    if len(raw)<len(olditems):raise ValueError('Positionen bitte als Zubehör/ignoriert markieren, nicht entfernen.')
+    own={i.get('offer_id') for i in olditems if i.get('offer_id')}
+    refs={v.upper() for v in (reference,order_reference) if v}
+    duplicate=False
+    if db.execute('SELECT 1 FROM pp_invoice_imports WHERE fingerprint=?',(fingerprint,)).fetchone():duplicate=True
+    if vendor and refs:
+        for row in db.execute('SELECT fingerprint,details_json FROM pp_invoice_documents WHERE fingerprint<>? AND revision>0',(fingerprint,)):
+            other=json.loads(row['details_json'])
+            if brand_key(other.get('vendor'))==brand_key(vendor) and refs.intersection(v.upper() for v in (other.get('reference',''),other.get('order_reference','')) if v):
+                duplicate=True;break
+        for table in ('pp_filament_orders','pp_mail_purchase_lines'):
+            for row in db.execute('SELECT id,vendor,reference FROM '+table):
+                if table=='pp_mail_purchase_lines' and row['id'] in own:continue
+                if brand_key(row['vendor'])==brand_key(vendor) and row['reference'].upper() in refs:duplicate=True;break
+        if brand_key(vendor)=='bambulab':
+            for row in db.execute('SELECT reference,order_reference FROM pp_invoice_imports'):
+                if refs.intersection((row['reference'].upper(),row['order_reference'].upper())):duplicate=True;break
+    clean=[];warnings=[];bindings={}
+    if duplicate:warnings.append('Mögliche doppelte Rechnung/Bestellung. Dokument bleibt gespeichert; keine neuen Preisvorschläge daraus.')
+    for index,line in enumerate(raw):
+        if not isinstance(line,dict):raise ValueError('Ungültige Position.')
+        item={k:label(line.get(k) or '',limit,k) for k,limit in [('sku',100),('description',180),('brand',70),('material',45),('color',70),('manufacturer_code',24)]}
+        for k,lo,hi in [('grams',1,100000),('quantity',1,500),('gross_cents',0,250000000)]:
+            item[k]=None if line.get(k) is None else num(line[k],lo,hi,k)
+        item['skip']=line.get('skip') is True
+        item['learned']=False
+        fid=line.get('filament_id')
+        if fid is not None:fid=num(fid,1,999999999,'Farbzuordnung')
+        if line.get('new') is True and not item['skip']:
+            product=line.get('new_product') or {}
+            color=label(product.get('color') or item['color'],70,'Interner Name')
+            if color and item['brand'] and item['material'] and item['grams']:
+                code=item['manufacturer_code']
+                if not re.fullmatch(r'[A-Za-z0-9._/-]*',code):code=''
+                fid=create_filament({'action':'save','brand':item['brand'],'material':item['material'],'color':color,
+                    'manufacturer_code':code,'color_hex':product.get('color_hex','#808080'),'spool_g':item['grams'],
+                    'stock_qty':0,'open_qty':0,'internal_code':product.get('internal_code') or 'I-AUTO','price':'','purchase_url':''},transaction=db)
+            else:
+                warnings.append('Neue Farbe: Hersteller, Material, Name und Gewicht ergänzen.')
+                item['new']=True;item['new_product']=product
+        spool=db.execute('SELECT * FROM filament_spools WHERE id=?',(fid,)).fetchone() if fid else None
+        if not spool:fid=None
+        item['filament_id']=fid
+        if fid and not item['skip']:
+            for key in document_keys(vendor,item):
+                if key in bindings and bindings[key]!=fid:
+                    warnings.append('Widersprüchliche SKU-Zuordnung: '+item['sku']);continue
+                bindings[key]=fid
+                db.execute("""INSERT INTO pp_invoice_aliases VALUES(?,?,?,?,?)
+                    ON CONFLICT(source_key) DO UPDATE SET material=excluded.material,color=excluded.color,sku=excluded.sku,filament_id=excluded.filament_id""",
+                    (key,item['material'],item['color'],item['sku'],fid))
+        old=olditems[index] if index<len(olditems) else {}
+        oid=old.get('offer_id')
+        offer=db.execute('SELECT * FROM pp_mail_purchase_lines WHERE id=?',(oid,)).fetchone() if oid else None
+        ready=bool(not item['skip'] and fid and vendor and item['quantity'] and item['gross_cents'] is not None)
+        if ready and item['gross_cents']>500000*item['quantity']:raise ValueError('Positionspreis zu hoch.')
+        if ready and item['grams'] and item['grams']!=spool['spool_g']:
+            ready=False;warnings.append('Rollengewicht abweichend: '+(item['sku'] or item['color']))
+        if offer and offer['received']:
+            if not ready or fid!=offer['invoice_filament_id'] or item['quantity']!=offer['quantity'] or item['gross_cents']!=offer['paid_cents'] or vendor!=offer['vendor']:
+                raise ValueError('Eine bereits teilweise erhaltene Position kann hier nicht umgebucht werden.')
+            item['offer_id']=oid
+        elif ready and not duplicate:
+            # The explicit internal ID, not inferred color names, controls matching.
+            vals=(vendor,'PDF-'+fingerprint, date,index+1,spool['brand'],spool['material'],spool['color'],spool['manufacturer_code'],'unknown',spool['spool_g'],item['quantity'],item['gross_cents'],fid)
+            if offer:
+                db.execute("""UPDATE pp_mail_purchase_lines SET vendor=?,reference=?,ordered_on=?,line_no=?,brand=?,material=?,color=?,manufacturer_code=?,packaging=?,grams=?,quantity=?,paid_cents=?,invoice_filament_id=? WHERE id=?""",(*vals,oid))
+            else:
+                oid=db.execute("""INSERT INTO pp_mail_purchase_lines(vendor,reference,ordered_on,line_no,brand,material,color,manufacturer_code,packaging,grams,quantity,paid_cents,invoice_filament_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",vals).lastrowid
+            item['offer_id']=oid
+        elif offer:
+            db.execute('DELETE FROM pp_mail_purchase_lines WHERE id=?',(oid,))
+        clean.append(item)
+    result={'vendor':vendor,'reference':reference,'order_reference':order_reference,'ordered_on':date,'items':clean,'warnings':list(dict.fromkeys(warnings))}
+    db.execute('UPDATE pp_invoice_documents SET details_json=?,revision=revision+1,updated=? WHERE fingerprint=?',(json.dumps(result),int(time.time()),fingerprint))
+    return invoice_document_get(db,fingerprint)

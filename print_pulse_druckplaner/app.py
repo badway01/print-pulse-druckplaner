@@ -4120,7 +4120,28 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/versions': return self.send(200,version_history())
         if path=='/api/filaments': return self.send(200,filament_overview())
         if path=='/api/filament-invoice-overview':
-            with connect() as db:return self.send(200,filament_purchases.invoice_overview(db))
+            with connect() as db:
+                result=filament_purchases.invoice_overview(db)
+                result['documents']=filament_purchases.invoice_document_list(db)
+                return self.send(200,result)
+        if path in ('/api/filament-invoice-document','/api/filament-invoice-original'):
+            fingerprint=(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('fingerprint') or [''])[0]
+            if not re.fullmatch(r'[a-f0-9]{64}',fingerprint):return self.send(400,{'error':'Ungültige PDF-Kennung.'})
+            with connect() as db:
+                if path.endswith('-original'):
+                    filament_purchases.invoice_document_schema(db)
+                    row=db.execute('SELECT pdf FROM pp_invoice_documents WHERE fingerprint=?',(fingerprint,)).fetchone()
+                    if not row:return self.send(404,{'error':'PDF nicht gefunden.'})
+                    body=row['pdf']
+                    self.send_response(200)
+                    self.send_header('Content-Type','application/pdf')
+                    self.send_header('Content-Disposition','attachment; filename="Rechnung.pdf"')
+                    self.send_header('Content-Length',str(len(body)))
+                    self.send_header('Cache-Control','no-store')
+                    self.send_header('X-Content-Type-Options','nosniff')
+                    self.end_headers();self.wfile.write(body);return
+                try:return self.send(200,filament_purchases.invoice_document_get(db,fingerprint))
+                except ValueError as exc:return self.send(404,{'error':str(exc)})
         if path=='/api/filament-detail':
             args=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             fid=(args.get('id') or [''])[0];period=(args.get('period') or ['all'])[0]
@@ -4550,15 +4571,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.connection.settimeout(30)
                 source=self.rfile.read(length)
                 if len(source)!=length or not source.startswith(b'%PDF-'):raise ValueError('Keine gültige PDF-Datei.')
-                proc=subprocess.run(['pdftotext','-f','1','-l','30','-layout','-enc','UTF-8','-','-'],input=source,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15,check=False)
-                if proc.returncode:raise ValueError('PDF konnte nicht gelesen werden.')
-                text=proc.stdout[:200000].decode('utf-8','replace').strip()
-                if not text:raise ValueError('PDF enthält keinen lesbaren Text. Bitte die Position manuell bestätigen.')
-                if urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('batch')==['1']:
+                batch=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('batch')==['1']
+                try:
+                    proc=subprocess.run(['pdftotext','-f','1','-l','30','-layout','-enc','UTF-8','-','-'],input=source,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15,check=False)
+                    text=proc.stdout[:200000].decode('utf-8','replace').strip() if not proc.returncode else ''
+                except (OSError,subprocess.TimeoutExpired):
+                    text=''
+                if batch:
                     with connect() as db:
-                        result=filament_purchases.parse_bambu_invoice(text,db)
-                    result['fingerprint']=hashlib.sha256(source).hexdigest()
+                        db.execute('BEGIN IMMEDIATE')
+                        result=filament_purchases.invoice_document_upload(db,source,text)
                     return self.send(200,result)
+                if not text:raise ValueError('PDF enthält keinen lesbaren Text.')
                 return self.send(200,{'text':text})
             except ValueError as exc:
                 return self.send(400,{'error':str(exc)})
@@ -4743,10 +4767,12 @@ class Handler(BaseHTTPRequestHandler):
                     row=db.execute('SELECT * FROM filament_spools WHERE id=?',(integer(data.get('id'),1,999999999),)).fetchone()
                 if not row: raise ValueError('Filament nicht gefunden.')
                 return self.send(200,filament_shop_link(row,True))
-            if path in ('/api/filament-invoice-book','/api/filament-invoice-alias','/api/filament-price-correct'):
+            if path=='/api/filament-invoice-book':
+                return self.send(410,{'error':'Rechnungsimport bucht keine Rollen mehr. Bitte die Seite aktualisieren.'})
+            if path in ('/api/filament-invoice-save','/api/filament-invoice-alias','/api/filament-price-correct'):
                 with connect() as db:
                     db.execute('BEGIN IMMEDIATE')
-                    if path.endswith('-book'):result=filament_purchases.invoice_book(db,data,filament_mutate)
+                    if path.endswith('-save'):result=filament_purchases.invoice_document_save(db,data,filament_mutate)
                     elif path.endswith('-alias'):result=filament_purchases.invoice_alias_change(db,data)
                     else:result=filament_purchases.correct_quick_price(db,data)
                 return self.send(200,result)

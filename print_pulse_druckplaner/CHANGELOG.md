@@ -1,3 +1,9 @@
+## Nächstes Update – Rechnungsimport ohne Lagerbuchung
+
+- PDF beliebiger Händler lokal archivieren, auch ohne lesbaren Text oder vollständige Farbzuordnung. Unbekannte Angaben bleiben editierbar, Original-PDF bleibt verfügbar.
+- Gespeicherte Positionen liefern nach Zuordnung Preisvorschläge bei separater Rollenerfassung. Der Import verändert weder Bestand noch Einkaufspreis; alte Import-Buchungsroute deaktiviert.
+- Lieferantenbezogene SKU-Zuordnung, Rechnungshistorie und Schutz vor mehrfachen Preisvorschlägen.
+
 ## 0.14.64 – Rechnungsimport-Webdatei freigeben und ntfy-Push nach erfolgreichem HA-Release ergänzen
 
 - Änderungen: Rechnungsimport-Webdatei freigeben und ntfy-Push nach erfolgreichem HA-Release ergänzen.

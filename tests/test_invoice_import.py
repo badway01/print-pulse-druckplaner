@@ -52,3 +52,43 @@ Variant: H2D
         row=self.db.execute('SELECT stock_qty,price_cents FROM filament_spools').fetchone()
         self.assertEqual(tuple(row),(2,1000))
         self.assertEqual(fp.invoice_overview(self.db)['imports'][0]['total_cents'],700)
+
+
+    def test_document_partial_import_does_not_book_stock(self):
+        src=self.source.replace('Kastanienrot (10205) /','Kastanienrot /').replace('€18.01','€18.02')
+        data=fp.invoice_document_upload(self.db,b'%PDF-synthetic-partial',src)
+        self.assertEqual(len(data['items']),3)
+        self.assertEqual(data['items'][1]['manufacturer_code'],'')
+        self.assertIsNone(data['items'][0]['gross_cents'])
+        self.assertEqual(self.db.execute('SELECT stock_qty FROM filament_spools WHERE id=1').fetchone()[0],0)
+        data['items'][1]['filament_id']=1
+        data['items'][1]['gross_cents']=900
+        data['items'][1]['quantity']=1
+        saved=fp.invoice_document_save(self.db,data,None)
+        self.assertEqual(self.db.execute('SELECT stock_qty,price_cents FROM filament_spools WHERE id=1').fetchone()[:],(0,None))
+        self.assertEqual(len(fp.mail_offers(self.db,1)),1)
+        same=fp.invoice_document_upload(self.db,b'%PDF-synthetic-partial','')
+        self.assertEqual(same['revision'],saved['revision'])
+        offer=fp.mail_offers(self.db,1)[0]
+        fp.mail_quick_book(self.db,{'filament_id':1,'mail_line_id':offer['id'],'mail_expected_received':0,'quantity':1,'total_price_cents':900,'request_key':'document_manual_receipt'})
+        self.assertEqual(self.db.execute('SELECT stock_qty FROM filament_spools WHERE id=1').fetchone()[0],1)
+        self.assertEqual(fp.mail_offers(self.db,1),[])
+        self.assertEqual(fp.invoice_document_get(self.db,data['fingerprint'])['items'][1]['received'],1)
+
+    def test_unknown_vendor_and_empty_text_still_saved(self):
+        data=fp.invoice_document_upload(self.db,b'%PDF-synthetic-unknown','')
+        self.assertEqual(data['items'],[])
+        self.assertTrue(data['warnings'])
+        saved=fp.invoice_document_save(self.db,data,None)
+        self.assertEqual(saved['revision'],1)
+        self.assertEqual(len(fp.invoice_document_list(self.db)),1)
+        self.assertEqual(self.db.execute('SELECT COUNT(*) FROM pp_filament_quick_receipts').fetchone()[0],0)
+
+    def test_sku_alias_without_color_code(self):
+        src=self.source.replace('Kastanienrot (10205) /','Kastanienrot /')
+        doc=fp.invoice_document_upload(self.db,b'%PDF-one',src)
+        doc['items'][1]['filament_id']=1
+        fp.invoice_document_save(self.db,doc,None)
+        next_doc=fp.invoice_document_upload(self.db,b'%PDF-two',src.replace('TESTINV001','TESTINV002').replace('TESTORD001','TESTORD002'))
+        self.assertEqual(next_doc['items'][1]['filament_id'],1)
+        self.assertTrue(next_doc['items'][1]['learned'])
