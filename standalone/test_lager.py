@@ -1,4 +1,4 @@
-import json, os, sqlite3, sys, tempfile, threading, urllib.request, zipfile
+import base64, http.client, json, os, sqlite3, ssl, sys, tempfile, threading, urllib.request, zipfile
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 import unittest
@@ -52,6 +52,26 @@ class TestStandalone(unittest.TestCase):
                 req=urllib.request.Request(url+"/api/backup",data=b"{}",headers={"Content-Type":"application/json","Origin":"https://example.com"})
                 with self.assertRaises(urllib.error.HTTPError) as e:urllib.request.urlopen(req)
                 self.assertEqual(e.exception.code,403)
+            finally:s.shutdown();thread.join()
+
+
+    def test_local_https_requires_password(self):
+        ctx,password,cert=lager.prepare_lan("192.168.123.45")
+        self.assertTrue(cert.is_file())
+        with ThreadingHTTPServer(("127.0.0.1",0),lager.Handler) as s:
+            s.lan_host="192.168.123.45";s.lan_password=password
+            s.socket=ctx.wrap_socket(s.socket,server_side=True)
+            thread=threading.Thread(target=s.serve_forever,daemon=True);thread.start()
+            try:
+                trust=ssl.create_default_context(cafile=str(cert.parent/"root.pem"))
+                # Test loopback transport against a certificate issued for the private LAN IP.
+                trust.check_hostname=False
+                for auth,status in [(None,401),("Basic "+base64.b64encode(("lager:"+password).encode()).decode(),200)]:
+                    c=http.client.HTTPSConnection("127.0.0.1",s.server_port,context=trust)
+                    headers={"Host":"192.168.123.45:"+str(s.server_port)}
+                    if auth:headers["Authorization"]=auth
+                    c.request("GET","/api/inventory",headers=headers)
+                    r=c.getresponse();self.assertEqual(r.status,status);r.read();c.close()
             finally:s.shutdown();thread.join()
 
 if __name__=="__main__":unittest.main()
